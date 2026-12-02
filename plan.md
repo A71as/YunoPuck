@@ -33,7 +33,7 @@ State lives in this file. A fresh session should be able to continue from it alo
 | Warehouse | Snowflake | `RAW` → `STAGING` → `MARTS` schemas; loaded with `COPY INTO` from an external S3 stage (storage integration + IAM role) |
 | Transform | dbt Core (`dbt-snowflake`) | Staging, intermediate, marts; tests, source freshness, docs site |
 | Orchestration | Apache Airflow (Docker Compose, LocalExecutor) | Daily DAG, season backfill DAG; dbt rendered as tasks with `astronomer-cosmos` |
-| Data quality | dbt tests + custom checks | Results in `MARTS.DQ_RESULTS`; Slack/email alert on failure or threshold breach |
+| Data quality | dbt tests + custom checks | Results in `MARTS.DQ_RESULTS`; Discord webhook alert on failure or threshold breach (D6) |
 | ML | scikit-learn | Expected-goals (xG) model on a feature mart; metrics saved as files and a table |
 | App DB | PostgreSQL | Stays as the app's OLTP store (users, auth, served predictions); fed from marts by an Airflow export task |
 | App | FastAPI | Reads served tables only; no pipeline logic in the web app |
@@ -78,21 +78,12 @@ The mapping from current files is a starting guess from file names. T0.2 confirm
 
 Resolved answers move to the Decisions section. Ask in rounds (the `grilling` skill): each round asks every question whose prerequisites are settled, numbered, each with a recommended answer. Questions that depend on an open one wait for a later round.
 
-Round 1 (no prerequisites):
+Rounds 1 and 2 are settled (D2–D9). Round 3 (open):
 
-1. Apply date: submit by Fri 2026-12-04 with the honest current resume (recommended in the hiring-manager chat), or wait? This decides whether T0.7 jumps the queue.
-2. Time budget: how many weeks and hours per week after applying? (Sets when to start the Snowflake trial, since it is time-limited.)
-3. Hockey depth: game-level only, or play-by-play and shots (xG model)? The plan assumes play-by-play.
-4. Alerts: Slack webhook, email, or both?
-5. Public repo or private until it is finished? (The resume links to it, so a private repo hides PuckIQ from the hiring manager.)
-6. Keep GPT-4o narratives, or drop them and keep stats only?
-7. Which host is live: the Digital Ocean droplet (`deploy.yml`, `docker-compose.prod.yml` with Postgres) or Render (`render.yaml`, no database declared)? Keep one and retire the other.
-
-Later rounds (wait on round 1):
-
-8. Which season(s) to backfill? (after 2, 3)
-9. Terraform for AWS/Snowflake setup, or a documented SQL + console setup? (after 2)
-10. After the Snowflake trial ends: pay for minimal credits, or switch the dbt target to Postgres/DuckDB and keep Snowflake as a documented profile? (after 2). Recommendation either way: keep the dbt project adapter-portable with a local target from T3.1, so dbt work is never blocked on the trial.
+1. Narratives: stats and model output only (a), or Claude Haiku 5.5 writing short previews from the model's output (b)? Leaning a or b-with-Haiku. Recommendation: ship (a) first; add (b) as T5.5 once T5.3 works.
+2. Which seasons to backfill? Recommendation: train on 2021-22, 2022-23 and 2023-24, test on 2024-25, run live on 2025-26. Skip 2020-21 (56-game season, mostly no fans, so home ice behaved differently).
+3. Terraform for AWS/Snowflake setup, or a documented SQL + console setup? Recommendation: the SQL script (T1.4), with Terraform as a stretch, since the posting doesn't name it.
+4. After the Snowflake trial ends: pay for minimal credits, or switch the dbt target to DuckDB/Postgres and keep Snowflake as a documented profile? Recommendation: keep the dbt project adapter-portable with a local target from T3.1, switch to DuckDB when the trial ends, and keep the Snowflake run logs and credit numbers in `metrics.md` as evidence.
 
 ## Decisions
 
@@ -100,6 +91,11 @@ Later rounds (wait on round 1):
 - D2 (2026-12-02, round 1 Q2): No fixed time budget. Work continuously, task by task. Start the Snowflake trial only when T1.4 is the next open task, so trial days aren't spent on earlier phases.
 - D3 (2026-12-02, round 1 Q3): Go down to play-by-play and shots, with an xG model.
 - D4 (2026-12-02, round 1 Q5): Repo stays public the whole time. The README must say plainly what is built and what is roadmap.
+- D5 (2026-12-02, round 2 Q1): Apply ASAP, Friday 2026-12-04 at the latest. Critical path before applying: T0.2 → T0.3 → T0.7, then resolve the resume's `% VERIFY` lines. Everything else continues after submitting.
+- D6 (2026-12-02, round 2 Q4): Alerts stay, because the posting names "monitoring and alert systems". Channel: a Discord webhook (the user's preference) instead of Slack. Proof is a forced failure showing up in Discord.
+- D7 (2026-12-02, round 2 Q6a): Win probabilities come from a custom trained game model (T5.3), not an LLM. GPT-4o's regex-parsed percentages and the heuristic fallback get retired.
+- D8 (2026-12-02, round 2 Q6b, provisional): OpenAI is out either way (the user no longer pays for it). Narrative text is either dropped or written by Claude Haiku 5.5 from the model's output. Final pick is round 3 Q1.
+- D9 (2026-12-02, round 2 Q7): Nobody knows what happened to the old droplet. Build a new Digital Ocean droplet from scratch with `docker-compose.prod.yml` (app + Postgres) after T0.3. Retire Render (`render.yaml`). Airflow runs locally, not on the droplet.
 
 ## Acceptance criteria (project is done when)
 
@@ -130,7 +126,8 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 - T0.4 `open` (after T0.3) Restructure into the `src/puckiq/` layout with `pyproject.toml`; move code without changing behavior; tests stay green.
 - T0.5 `open` (after T0.4) Rename SkateIQ to PuckIQ in code, config (`APP_NAME`), docs and Docker names. Remote repo rename goes to the Human queue.
 - T0.6 `open` (after T0.5) CI: GitHub Actions running `ruff` and `pytest` on every push to the branch. Add a new workflow file; never edit `deploy.yml`, which deploys to Digital Ocean on any push to `main` (so merging this branch into `main` is a deploy and goes to the Human queue).
-- T0.7 `open` (after T0.3; jumps the queue if decision 1 says apply by Friday) Pre-apply README: describe what PuckIQ does today (ingest, validate, reconcile, test), with a simple diagram, plus a Roadmap section (S3, Snowflake, dbt, Airflow, DQ alerts, xG). GPT-4o moves down and is labeled as narrative, not a model. Claims only what T0.2 confirmed.
+- T0.7 `open` (after T0.3; **jumps the queue per D5: do T0.2 → T0.3 → T0.7 before anything else**) Pre-apply README: describe what PuckIQ does today (ingest, validate, reconcile, test), with a simple diagram, plus a Roadmap section (S3, Snowflake, dbt, Airflow, Discord DQ alerts, xG, trained win-probability model replacing the GPT-4o percentages). Say plainly that today's percentages are GPT-generated and are being replaced (D7). Claims only what T0.2 confirmed.
+- T0.9 `human` (after T0.3, per D9) Create a new Digital Ocean droplet (the user does the signup and billing), add the deploy secrets to GitHub, and deploy `docker-compose.prod.yml`. Delete `render.yaml` in the same change. Needs the user's OK before any push to `main`.
 - T0.8 `open` (after T0.2) Domain model: start `GLOSSARY.md` with the terms the pipeline joins on and the hiring manager will probe: game (NHL `gameId` vs MoneyPuck game id), season (`20232024` format), team (renames and relocations), player identity, shot attempt (unblocked: goal, shot on goal, miss), xG, prediction vs narrative. No implementation details in it. Write `docs/adr/0001-warehouse-vs-app-db.md` for D1.
 
 ### Phase 1: infrastructure
@@ -160,14 +157,17 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 - T4.1 `open` (after T3.1, T1.1) Daily DAG: land → `COPY INTO` → `dbt build` (via Cosmos) → DQ → export served tables to Postgres. DAG import tests in pytest.
 - T4.2 `open` (after T4.1) DQ task: row counts, freshness, duplicates, schema drift on raw JSON keys, null thresholds. Write results to `DQ_RESULTS`.
-- T4.3 `open` (after T4.2) Alerts via Airflow failure callbacks and DQ threshold breaches. Prove it with a forced failure. (Webhook goes to the Human queue.)
+- T4.3 `open` (after T4.2) Alerts to a Discord webhook (D6) via Airflow failure callbacks and DQ threshold breaches. Prove it with a forced failure and a screenshot in the Log. (The webhook URL goes to the Human queue and lives only in `.env`.)
 - T4.4 `open` (after T4.1) Parameterized backfill DAG by season, safe to re-run.
 - T4.5 `open` (after T4.1) Point the FastAPI app at served Postgres tables only; remove pipeline code from the app; Alembic migrations for app tables.
 
 ### Phase 5: statistics and ML
 
 - T5.1 `open` (after T3.3) Feature mart for shots (distance, angle, shot type, strength state, rebound, rush). Train an xG model (scikit-learn), evaluate on a held-out season, save log loss and calibration as files and a `ML_METRICS` table.
-- T5.2 `open` (after T5.1) Score shots and game predictions in the pipeline; write to marts and the served predictions table. Keep GPT-4o text only if the grill-me decision says so, and label it as narrative, not a model.
+- T5.2 `open` (after T5.1) Score shots with the xG model in the pipeline; write to marts.
+- T5.3 `open` (after T5.2, per D7) Game win-probability model: logistic regression on team xG for and against (rolling), goalie goals saved above expected, rest days, back-to-backs and home ice. Train on past seasons, test on a held-out season. Report log loss, Brier score and a calibration curve against two baselines: "home team always wins" and the current points/goal-diff/last-10 heuristic. Save metrics as files and in `ML_METRICS`.
+- T5.4 `open` (after T5.3) Serve the model's probabilities in the predictions table and the app. Remove the GPT-4o call, the regex percentage parsing and the `openai` dependency. Accuracy stats now measure the trained model.
+- T5.5 `open` (only if round 3 Q1 picks b) Narratives with Claude Haiku 5.5: one daily batch inside the DAG, structured JSON output, generated only from the model's output and stats. Add a DQ check that fails if a narrative contains a number not present in its input. The user sets up Anthropic API billing (separate from a claude.ai subscription).
 
 ### Phase 6: documentation and resume
 
@@ -194,7 +194,9 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Any merge into `main` (it triggers the Digital Ocean deploy).
 - AWS bucket and IAM credentials (T1.2). Type them yourself.
 - Snowflake trial signup and credentials (T1.3). Type them yourself.
-- Slack webhook URL or email credentials for alerts (type them yourself).
+- Discord webhook URL for alerts (D6). Type it into `.env` yourself.
+- New Digital Ocean droplet and GitHub deploy secrets (T0.9).
+- Anthropic API key with billing, only if T5.5 happens.
 - Final OK before any push.
 
 ## Log
