@@ -21,7 +21,8 @@ State lives in this file. A fresh session should be able to continue from it alo
 - Be polite to public APIs: cache, back off on errors, and keep a request delay. Never hammer the NHL API.
 - Every write path is idempotent and re-runnable (upserts / `INSERT OR REPLACE` / dbt incremental `delete+insert`, not blind inserts).
 - Keep the tests green. Never delete or weaken a test to pass.
-- Tell the user honestly about AI assistance. Do not hide it in docs or commit messages.
+- Never `git push`, and never add `Co-Authored-By` Claude or any similar AI attribution to commit messages (user rule, 2026-12-02; supersedes the earlier "AI assistance in commit messages" line). Commit locally without asking.
+- Be honest with the user about what was AI-generated when asked; how to present it publicly is the user's call.
 
 ## Target stack
 
