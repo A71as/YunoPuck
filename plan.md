@@ -1,108 +1,197 @@
 # PuckIQ: pipeline-first rebuild (plan.md)
 
-Goal: turn the SkateIQ prediction app (github.com/A71as/SkateIQ) into **PuckIQ**, a hockey data-engineering project that proves the skills in the New Jersey Devils Data Engineer posting: ingestion, validation, orchestration (Airflow), transformation (dbt), data-quality monitoring with alerts, cloud storage, and data prepared for statistical and ML work, with real documentation.
+Goal: refactor the SkateIQ prediction app (github.com/A71as/SkateIQ) into **PuckIQ**, a hockey data-engineering project built on the stack the New Jersey Devils Data Engineer posting names: **Python and SQL ingestion, AWS (S3) landing, Snowflake warehouse, dbt transformation, Airflow orchestration, data-quality monitoring with alerts, and data prepared for statistical and ML work**, with real documentation.
 
 State lives in this file. A fresh session should be able to continue from it alone.
 
 ## Protocol (one task per iteration)
 
 1. Read this file. Pick the first task whose status is `open` and whose dependencies are `done`.
-2. Preflight: confirm the repo is cloned, the branch is `puckiq-pipeline`, and the baseline tests pass.
-3. Implement only that task. Split it if it is too big for one sitting, and add the pieces below it.
-4. Verify by running it (tests, a real run, or a forced failure). Show the real output.
+2. Preflight: confirm the repo is cloned, the branch is `puckiq-pipeline`, and the full suite passes with bare `pytest` (not a single file).
+3. Implement only that task. Split it if it is too big for one sitting, and add the pieces below it. For code, go test-first: write the failing test, run it and watch it fail for the expected reason, then write the minimum code to pass. For a bug fix, the failing test reproduces the bug.
+4. Verify by running it (tests, a real run, or a forced failure). Show the real output. Run bare `pytest` again, not just the new test, and record the pass and warning counts. For a regression test, prove it red-green: revert the fix, watch the test fail, restore. No "should pass" in the Log, only output.
 5. Log the result in the Log section: date, task id, what changed, evidence (command and result), numbers for `metrics.md`.
 6. Commit locally on the branch with a clear message. Stop.
 
 ## User directives (hard rules, never undo)
 
-- The resume may only claim what exists in the repo and is logged in `metrics.md`. No Airflow, dbt, S3 or ML claim before its task is `done` with evidence.
+- The resume may only claim what exists in the repo and is logged in `metrics.md`. No Airflow, dbt, S3, Snowflake or ML claim before its task is `done` with evidence.
 - No secrets in the repo. Only `.env.example` is committed. Credentials are typed by the user, never pasted into chat or logs.
 - No push, no GitHub repo rename, and no deploy changes without the user's explicit OK. Local commits on the branch are fine.
 - Be polite to public APIs: cache, back off on errors, and keep a request delay. Never hammer the NHL API.
-- Every write path is idempotent and re-runnable (upserts, not blind inserts).
+- Every write path is idempotent and re-runnable (upserts / `MERGE`, not blind inserts).
 - Keep the tests green. Never delete or weaken a test to pass.
 - Tell the user honestly about AI assistance. Do not hide it in docs or commit messages.
 
+## Target stack
+
+| Layer | Tool | Notes |
+|---|---|---|
+| Sources | NHL API (`api-web.nhle.com`), MoneyPuck CSVs | Schedule, standings, rosters, boxscores, play-by-play; team and shot data |
+| Ingestion | Python (`httpx`, `pydantic`) | Typed clients with retry/backoff, request delay, cache; pydantic models validate payloads at the edge |
+| Landing (raw) | AWS S3 | Immutable raw JSON/CSV, partitioned `source/entity/season=/date=/`; MinIO in Docker for offline dev |
+| Warehouse | Snowflake | `RAW` → `STAGING` → `MARTS` schemas; loaded with `COPY INTO` from an external S3 stage (storage integration + IAM role) |
+| Transform | dbt Core (`dbt-snowflake`) | Staging, intermediate, marts; tests, source freshness, docs site |
+| Orchestration | Apache Airflow (Docker Compose, LocalExecutor) | Daily DAG, season backfill DAG; dbt rendered as tasks with `astronomer-cosmos` |
+| Data quality | dbt tests + custom checks | Results in `MARTS.DQ_RESULTS`; Slack/email alert on failure or threshold breach |
+| ML | scikit-learn | Expected-goals (xG) model on a feature mart; metrics saved as files and a table |
+| App DB | PostgreSQL | Stays as the app's OLTP store (users, auth, served predictions); fed from marts by an Airflow export task |
+| App | FastAPI | Reads served tables only; no pipeline logic in the web app |
+| CI | GitHub Actions | `ruff`, `pytest`, `sqlfluff`, `dbt parse` (no warehouse credentials in CI) |
+| IaC (stretch) | Terraform | S3 bucket, IAM role, Snowflake warehouse/db/roles |
+
+Why Postgres stays: separating the app's transactional store from the analytics warehouse is a real architecture decision worth explaining in the interview, and it keeps the app cheap to run after the Snowflake trial ends.
+
+## Cost and safety conventions (plan conventions, not user directives)
+
+- Snowflake: one `XSMALL` warehouse, `AUTO_SUSPEND = 60`, `AUTO_RESUME = TRUE`, a resource monitor that suspends at the trial's credit limit. Check the trial length and credits when signing up and log them in Decisions.
+- Everything in Snowflake must be rebuildable from S3 + dbt with one command, so a new trial or account can be stood up from scratch.
+- S3: one bucket, lifecycle rule on `raw/` dev prefixes, least-privilege IAM role for Snowflake and a separate user/role for Airflow.
+
+## Target repo layout
+
+```
+puckiq/
+├── src/puckiq/
+│   ├── clients/        # nhl_api.py, moneypuck.py (from api_utils.py, moneypuck_service.py, caching.py)
+│   ├── ingest/         # schedule, standings, rosters, boxscore, play_by_play, results (from game_result_scraper.py, live_scores.py)
+│   ├── models/         # pydantic schemas for each payload (from validators.py)
+│   ├── land/           # S3 writer (local MinIO / AWS)
+│   ├── load/           # Snowflake COPY INTO + Postgres export
+│   ├── quality/        # custom DQ checks, dq_results writer, alerting
+│   ├── ml/             # features, train, evaluate, score
+│   └── app/            # FastAPI: main.py, routes, auth.py, middleware.py, templates (from nhl_daily_predictions.py, nhl_html.py, analytics_html.py)
+├── dags/               # puckiq_daily.py, puckiq_backfill.py
+├── dbt/puckiq/         # models/{staging,intermediate,marts}, tests, macros, snapshots
+├── infra/              # docker-compose.yml, Airflow image, sql/snowflake_setup.sql, terraform/ (stretch)
+├── alembic/            # Postgres app-DB migrations
+├── tests/              # unit (fixtures), integration, DAG import tests
+├── docs/               # architecture.md, data_dictionary.md, runbook.md, adr/ (numbered ADRs)
+├── GLOSSARY.md         # domain terms only (game, season, shot attempt, xG, prediction, narrative)
+├── metrics.md
+└── plan.md
+```
+
+The mapping from current files is a starting guess from file names. T0.2 confirms it against the code.
+
 ## Open decisions (grill-me queue)
 
-Resolved answers move to the Decisions section. Ask one at a time.
+Resolved answers move to the Decisions section. Ask in rounds (the `grilling` skill): each round asks every question whose prerequisites are settled, numbered, each with a recommended answer. Questions that depend on an open one wait for a later round.
 
-1. Time budget: how many weeks and hours per week before applying?
-2. Cloud target: AWS S3 + RDS, Snowflake trial, or local-only for now?
-3. Hockey depth: game-level only, or play-by-play and shots (xG model)?
+Round 1 (no prerequisites):
+
+1. Apply date: submit by Fri 2026-12-04 with the honest current resume (recommended in the hiring-manager chat), or wait? This decides whether T0.7 jumps the queue.
+2. Time budget: how many weeks and hours per week after applying? (Sets when to start the Snowflake trial, since it is time-limited.)
+3. Hockey depth: game-level only, or play-by-play and shots (xG model)? The plan assumes play-by-play.
 4. Alerts: Slack webhook, email, or both?
-5. Public repo or private until it is finished?
-6. Which season(s) to backfill?
-7. Keep GPT-4o narratives, or drop them and keep stats only?
+5. Public repo or private until it is finished? (The resume links to it, so a private repo hides PuckIQ from the hiring manager.)
+6. Keep GPT-4o narratives, or drop them and keep stats only?
+7. Which host is live: the Digital Ocean droplet (`deploy.yml`, `docker-compose.prod.yml` with Postgres) or Render (`render.yaml`, no database declared)? Keep one and retire the other.
+
+Later rounds (wait on round 1):
+
+8. Which season(s) to backfill? (after 2, 3)
+9. Terraform for AWS/Snowflake setup, or a documented SQL + console setup? (after 2)
+10. After the Snowflake trial ends: pay for minimal credits, or switch the dbt target to Postgres/DuckDB and keep Snowflake as a documented profile? (after 2). Recommendation either way: keep the dbt project adapter-portable with a local target from T3.1, so dbt work is never blocked on the trial.
 
 ## Decisions
 
-(none yet)
+- D1 (2026-12-02): Target stack is the posting's stack: S3 landing, Snowflake warehouse, dbt, Airflow, with Postgres kept as the app DB. Replaces the old "cloud target" question. Source: user asked to refactor PuckIQ around that stack.
 
 ## Acceptance criteria (project is done when)
 
-- [ ] One command brings up Postgres, Airflow and the app locally (`docker compose up`).
-- [ ] A daily DAG ingests, validates, loads, runs dbt, and runs data-quality checks, and a backfill DAG takes a season parameter.
-- [ ] dbt has staging and mart layers with passing tests.
-- [ ] Data-quality checks write to a `dq_results` table, and a forced failure triggers an alert.
-- [ ] A feature table and a trained, evaluated model exist, with metrics saved (not just claimed).
-- [ ] README explains the architecture with a diagram, a data dictionary and a runbook.
-- [ ] `metrics.md` holds real numbers (games, rows, checks, runtimes, test counts) and the resume matches it.
+- [ ] One command brings up Postgres, MinIO, Airflow and the app locally (`docker compose up`).
+- [ ] A daily DAG lands raw data in S3, loads Snowflake `RAW` with `COPY INTO`, runs `dbt build`, runs DQ checks, exports served tables to Postgres; a backfill DAG takes a season parameter.
+- [ ] dbt has staging, intermediate and mart layers on Snowflake with passing tests, source freshness, and a generated docs site.
+- [ ] DQ results land in `DQ_RESULTS`, and a forced failure triggers an alert (screenshot or log in the Log).
+- [ ] A feature mart and a trained, evaluated xG model exist, with metrics saved (not just claimed).
+- [ ] The whole Snowflake side rebuilds from S3 + dbt with one command.
+- [ ] README explains the architecture with a diagram, plus a data dictionary and a runbook.
+- [ ] CI is green (lint, tests, `dbt parse`).
+- [ ] `metrics.md` holds real numbers (games, rows, checks, runtimes, test counts, Snowflake credits used) and the resume matches it.
+- [ ] `GLOSSARY.md` defines the domain terms, and ADRs exist for the hard-to-reverse choices (stack split, storage integration vs keys, local vs Snowflake dbt target).
+
+A box is ticked only when a Log entry shows the evidence (command and output) for it. Re-read this list line by line before calling the project done.
 
 ## Tasks
 
 Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume one evening each.
 
-### Phase 0: cleanup and baseline
+### Phase 0: cleanup, audit and baseline
 
-- T0.1 `done` Clone the repo, create branch `puckiq-pipeline`, run the existing tests, record the baseline (37 tests in `test_suite.py`).
-- T0.2 `open` (after T0.1) Hygiene: set the local git author name, remove `skateiq.db` from tracking and ignore it, delete dead files, fix README claims that no longer match the code.
-- T0.3 `open` (after T0.2) Rename SkateIQ to PuckIQ in code, config (`APP_NAME`), docs and Docker names. Remote repo rename goes to the Human queue.
-- T0.4 `open` (after T0.3) Rewrite the README around the pipeline, with a draft mermaid architecture diagram.
+- T0.1 `done` Clone the repo, create branch `puckiq-pipeline`, run the existing tests, record the baseline (37 tests in `test_suite.py`; also check `test_accuracy.py`).
+- T0.2 `open` (after T0.1) Audit current state and log it: which storage is live (README says JSON, repo has `skateiq.db` and `database.py`, resume says PostgreSQL via SQLAlchemy), which deploy target is live (`render.yaml` vs Digital Ocean scripts), what each module does. Flag any resume claim the code does not support. Facts already found in the plan audit (2026-12-02), to confirm and extend: `database.py` falls back to `sqlite:///./skateiq.db` when `DATABASE_URL` is unset; `docker-compose.prod.yml` runs `postgres:15-alpine` and sets `DATABASE_URL` for the app (supports the Postgres claim if that is what runs on the droplet); `render.yaml` declares no database; `.github/workflows/deploy.yml` deploys to Digital Ocean on every push to `main`; `data/predictions.json` is still committed; `alembic` is in `requirements.txt` but there is no `alembic/` folder; there is no LICENSE file.
+- T0.2a `open` (after T0.2) Test honesty, test-first: `test_accuracy.py` catches every exception and returns True/False, so it can never fail (pytest warns "return instead of assert"), and it runs on the real `skateiq.db`. Make it assert on real behavior against a temp SQLite DB fixture. Prove it can fail: break `update_accuracy_stats` locally, watch it go red, restore. This strengthens a test; it does not weaken one.
+- T0.2b `open` (after T0.2a) Pydantic v2 and warnings: move `@validator` → `@field_validator` and `class Config` → `model_config` in `validators.py` and `config.py`, `declarative_base` import → `sqlalchemy.orm`, set `asyncio_default_fixture_loop_scope`. Goal: bare `pytest` reports 0 warnings (baseline: 9).
+- T0.3 `open` (after T0.2) Hygiene: set the local git author name, untrack and ignore `skateiq.db`, consolidate `CODE_AUDIT_REPORT.md`, `FEATURES.md`, `IMPLEMENTATION_GUIDE.md`, `DOCKER_QUICKSTART.md`, `DEPLOYMENT.md` into `docs/`, remove dead files, add the missing LICENSE file the README refers to, fix README endpoint inconsistencies.
+- T0.4 `open` (after T0.3) Restructure into the `src/puckiq/` layout with `pyproject.toml`; move code without changing behavior; tests stay green.
+- T0.5 `open` (after T0.4) Rename SkateIQ to PuckIQ in code, config (`APP_NAME`), docs and Docker names. Remote repo rename goes to the Human queue.
+- T0.6 `open` (after T0.5) CI: GitHub Actions running `ruff` and `pytest` on every push to the branch. Add a new workflow file; never edit `deploy.yml`, which deploys to Digital Ocean on any push to `main` (so merging this branch into `main` is a deploy and goes to the Human queue).
+- T0.7 `open` (after T0.3; jumps the queue if decision 1 says apply by Friday) Pre-apply README: describe what PuckIQ does today (ingest, validate, reconcile, test), with a simple diagram, plus a Roadmap section (S3, Snowflake, dbt, Airflow, DQ alerts, xG). GPT-4o moves down and is labeled as narrative, not a model. Claims only what T0.2 confirmed.
+- T0.8 `open` (after T0.2) Domain model: start `GLOSSARY.md` with the terms the pipeline joins on and the hiring manager will probe: game (NHL `gameId` vs MoneyPuck game id), season (`20232024` format), team (renames and relocations), player identity, shot attempt (unblocked: goal, shot on goal, miss), xG, prediction vs narrative. No implementation details in it. Write `docs/adr/0001-warehouse-vs-app-db.md` for D1.
 
-### Phase 1: data model and ingestion
+### Phase 1: infrastructure
 
-- T1.1 `open` Design the schema in layers: raw, staging, marts. Tables for games, teams, players, standings, play-by-play events, MoneyPuck team stats. Add Alembic migrations.
-- T1.2 `open` (after T1.1) Ingest schedule and standings from the NHL API into raw, with retry and backoff, idempotent upserts, and fixture-based unit tests.
-- T1.3 `open` (after T1.2) Ingest play-by-play for completed games with a resumable journal and a `--season` backfill option.
-- T1.4 `open` (after T1.1) Ingest MoneyPuck team CSVs into raw and staging, with schema validation.
+- T1.1 `open` (after T0.5) Docker Compose: Postgres, MinIO, Airflow (webserver, scheduler, metadata DB), app. `.env.example` lists every variable.
+- T1.2 `human` AWS: create the S3 bucket and IAM user/role (or approve Terraform in T1.4). User types credentials.
+- T1.3 `human` Snowflake: start the trial when the time budget says so; record trial length and credits in Decisions.
+- T1.4 `open` (after T1.2, T1.3) `infra/sql/snowflake_setup.sql` (or Terraform if chosen): warehouse with auto-suspend and resource monitor, database, `RAW`/`STAGING`/`MARTS` schemas, roles, storage integration, external stage, file formats. Write the storage integration by hand (it is an interview question) and record why in `docs/adr/0002-storage-integration-not-keys.md`.
 
-### Phase 2: dbt
+### Phase 2: ingestion and landing
 
-- T2.1 `open` (after T1.2) Set up a dbt project on Postgres with staging models for each source.
-- T2.2 `open` (after T2.1) Build marts: `game_facts`, `team_form`, `shot_events`.
-- T2.3 `open` (after T2.2) dbt tests: unique, not_null, relationships, accepted_values, plus a custom test for events per game.
+- T2.1 `open` (after T0.4) Typed NHL API client: retry with backoff, request delay, cache, pydantic models; fixture-based unit tests.
+- T2.2 `open` (after T2.1, T1.1) Land schedule, standings and rosters as raw JSON in S3/MinIO with deterministic keys (re-runs overwrite the same object).
+- T2.3 `open` (after T2.2) Land boxscores and play-by-play for completed games with a resumable journal and a `--season` backfill option.
+- T2.4 `open` (after T2.2) Land MoneyPuck team and shot CSVs with schema validation.
+- T2.5 `open` (after T2.2, T1.4) Load S3 into Snowflake `RAW` with `COPY INTO` (VARIANT for JSON), idempotent by file; record load metadata (file, rows, loaded_at).
 
-### Phase 3: orchestration and data quality
+### Phase 3: dbt on Snowflake
 
-- T3.1 `open` (after T2.1) Airflow in Docker Compose (LocalExecutor). Daily DAG: extract, validate, load, `dbt run`, `dbt test`.
-- T3.2 `open` (after T3.1) Data-quality task: row counts, freshness, duplicates, schema drift, null thresholds. Write results to `dq_results`.
-- T3.3 `open` (after T3.2) Alerts on failure or threshold breach. Prove it with a forced failure. (Webhook goes to the Human queue.)
-- T3.4 `open` (after T3.1) Parameterized backfill DAG by season.
+- T3.1 `open` (after T2.5) dbt project with `dbt-snowflake`; sources with freshness; staging models flattening JSON (`LATERAL FLATTEN`) for each source.
+- T3.2 `open` (after T3.1) Intermediate models: player identity resolution (name normalization, IDs across NHL API and MoneyPuck), team renames/relocations.
+- T3.3 `open` (after T3.2) Marts: `fct_games`, `fct_shot_events`, `dim_teams`, `dim_players`, `team_form`; incremental models with `MERGE`.
+- T3.4 `open` (after T3.3) dbt tests: unique, not_null, relationships, accepted_values, plus custom tests (events per game, goals in play-by-play match the boxscore). Generate dbt docs.
+- T3.5 `open` (after T3.1, T0.6) CI: `sqlfluff` and `dbt parse` in GitHub Actions without warehouse credentials.
 
-### Phase 4: statistics and ML
+### Phase 4: orchestration and data quality
 
-- T4.1 `open` (after T2.2) Build a feature table and train a simple expected-goals model (scikit-learn). Save evaluation metrics (log loss, calibration) as files.
-- T4.2 `open` (after T4.1) Write model outputs into the predictions table. Keep GPT-4o text only if the grill-me decision says so.
+- T4.1 `open` (after T3.1, T1.1) Daily DAG: land → `COPY INTO` → `dbt build` (via Cosmos) → DQ → export served tables to Postgres. DAG import tests in pytest.
+- T4.2 `open` (after T4.1) DQ task: row counts, freshness, duplicates, schema drift on raw JSON keys, null thresholds. Write results to `DQ_RESULTS`.
+- T4.3 `open` (after T4.2) Alerts via Airflow failure callbacks and DQ threshold breaches. Prove it with a forced failure. (Webhook goes to the Human queue.)
+- T4.4 `open` (after T4.1) Parameterized backfill DAG by season, safe to re-run.
+- T4.5 `open` (after T4.1) Point the FastAPI app at served Postgres tables only; remove pipeline code from the app; Alembic migrations for app tables.
 
-### Phase 5: cloud and documentation
+### Phase 5: statistics and ML
 
-- T5.1 `open` Land raw files in S3 with boto3, local-first with an S3-compatible fallback. (Credentials go to the Human queue.)
-- T5.2 `open` (after T3.3) Data dictionary, runbook, final architecture diagram.
-- T5.3 `open` (after all) Fill `metrics.md` with measured numbers only.
-- T5.4 `open` (after T5.3) Update the resume bullets from `metrics.md`. Claim only what is `done`.
+- T5.1 `open` (after T3.3) Feature mart for shots (distance, angle, shot type, strength state, rebound, rush). Train an xG model (scikit-learn), evaluate on a held-out season, save log loss and calibration as files and a `ML_METRICS` table.
+- T5.2 `open` (after T5.1) Score shots and game predictions in the pipeline; write to marts and the served predictions table. Keep GPT-4o text only if the grill-me decision says so, and label it as narrative, not a model.
+
+### Phase 6: documentation and resume
+
+- T6.1 `open` (after T4.3) Architecture diagram (mermaid), data dictionary from dbt docs, runbook (what to do when a DAG fails, how to backfill, how to rebuild Snowflake).
+- T6.2 `open` (after all) Fill `metrics.md` with measured numbers only, including Snowflake credits used.
+- T6.3 `open` (after T6.2) Update the resume from `metrics.md`. Claim only what is `done`. The resumes live in `private/` (excluded from git). The commented-out bullets in `private/resume.tex` already use this plan's task ids and say "dbt on Snowflake"; uncomment each one only when its tasks are `done`, fill every `[N]` from `metrics.md`, and swap in the new PuckIQ heading. Resolve the two `% VERIFY` comments from T0.2's findings before any send.
 
 ## Skills to use
 
-- `everything-claude-code:tdd-workflow` for tests-first work on each ingest and DQ task.
-- `everything-claude-code:backend-patterns` and `everything-claude-code:security-review` for API handling, retries, and secrets.
-- `engineering:testing-strategy` and `engineering:documentation` for T3.2 and T5.2.
+Only skills installed on this Claude instance (checked 2026-12-02). The old names (`everything-claude-code:*`, `engineering:*`) are not installed.
+
+- `test-driven-development`: every code task (red, green, refactor; watch it fail first).
+- `verification-before-completion`: before any `done`, Log entry, commit or resume claim.
+- `systematic-debugging`: any failing test, failed DAG run or unexpected data.
+- `grilling`: the Open decisions queue, in rounds.
+- `domain-modeling`: `GLOSSARY.md` and `docs/adr/` (T0.8, T3.2, T1.4).
+- `supabase-postgres-best-practices`: app-DB schema and Alembic migrations (T4.5), the Postgres export (T4.1).
+- `sentry-security-review` and `find-bugs`: IAM, storage integration, secrets, auth code, before each phase's last commit.
+- `research`: facts with a source (Snowflake trial terms, NHL API endpoints, MoneyPuck terms of use), saved as Markdown in `docs/`.
 
 ## Human queue
 
 - GitHub repo rename (SkateIQ to PuckIQ) and any Digital Ocean or Render changes.
+- Any merge into `main` (it triggers the Digital Ocean deploy).
+- AWS bucket and IAM credentials (T1.2). Type them yourself.
+- Snowflake trial signup and credentials (T1.3). Type them yourself.
 - Slack webhook URL or email credentials for alerts (type them yourself).
-- AWS or Snowflake credentials, if chosen.
 - Final OK before any push.
 
 ## Log
@@ -114,4 +203,10 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 - Finding: on `main` the suite did not run. Collection failed with `PydanticUserError: regex is removed. use pattern instead` (`validators.py:160`). The code was written for Pydantic v1, but `requirements.txt` installs v2.
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
-- Metrics: baseline tests = 38 (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix.
+- Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-02 · plan audit (no task id)
+
+- Replaced plan.md with the Snowflake version (D1), keeping T0.1's status and log.
+- Audited it against the installed skills (`test-driven-development`, `verification-before-completion`, `domain-modeling`, `grilling`) and the repo. Changes: the protocol now requires red-first tests, a full bare-`pytest` run and red-green proof for regressions; acceptance boxes need a Log entry as evidence; the decisions queue runs in rounds with dependencies, adding apply date (1) and live host (7); new tasks T0.2a (test that can't fail), T0.2b (Pydantic v2, 0 warnings), T0.7 (pre-apply README, since the new plan had dropped it), T0.8 (glossary + ADR); T0.2 seeded with facts already found; T0.6 warns that `deploy.yml` deploys on push to `main`; T6.3 points at `private/` and no longer describes stale bullets; Skills section lists only installed skills.
+- Resumes: copies of `resume.tex`/`.pdf` and `resume_target_DO_NOT_SEND.tex`/`.pdf` live in `private/`, which is excluded through `.git/info/exclude` (local only, never committed).
