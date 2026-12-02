@@ -78,12 +78,11 @@ The mapping from current files is a starting guess from file names. T0.2 confirm
 
 Resolved answers move to the Decisions section. Ask in rounds (the `grilling` skill): each round asks every question whose prerequisites are settled, numbered, each with a recommended answer. Questions that depend on an open one wait for a later round.
 
-Rounds 1 and 2 are settled (D2–D9). Round 3 (open):
+Rounds 1–3 are mostly settled (D2–D11). Round 4 (open):
 
-1. Narratives: stats and model output only (a), or Claude Haiku 5.5 writing short previews from the model's output (b)? Leaning a or b-with-Haiku. Recommendation: ship (a) first; add (b) as T5.5 once T5.3 works.
-2. Which seasons to backfill? Recommendation: train on 2021-22, 2022-23 and 2023-24, test on 2024-25, run live on 2025-26. Skip 2020-21 (56-game season, mostly no fans, so home ice behaved differently).
-3. Terraform for AWS/Snowflake setup, or a documented SQL + console setup? Recommendation: the SQL script (T1.4), with Terraform as a stretch, since the posting doesn't name it.
-4. After the Snowflake trial ends: pay for minimal credits, or switch the dbt target to DuckDB/Postgres and keep Snowflake as a documented profile? Recommendation: keep the dbt project adapter-portable with a local target from T3.1, switch to DuckDB when the trial ends, and keep the Snowflake run logs and credit numbers in `metrics.md` as evidence.
+1. Do 2012-13 (48-game lockout) and 2019-20 (cut short) count as complete seasons for training?
+2. Terraform: blocked on reading the posting (teamworkonline.com shows a bot check; the user passes it or pastes the text). Save the posting text to `private/job_posting.md` so later sessions don't need the site.
+3. DuckDB vs Snowflake (user leaning "DuckDB from now on and talk about the similarities in interviews"). Recommendation: DuckDB as the everyday dbt target from T3.1, plus one real Snowflake target run near the end on the trial, so the resume can say "ran on Snowflake" instead of "similar to Snowflake". Decide after the posting is read: if it names Snowflake as required, the Snowflake run matters more.
 
 ## Decisions
 
@@ -95,6 +94,8 @@ Rounds 1 and 2 are settled (D2–D9). Round 3 (open):
 - D6 (2026-12-02, round 2 Q4): Alerts stay, because the posting names "monitoring and alert systems". Channel: a Discord webhook (the user's preference) instead of Slack. Proof is a forced failure showing up in Discord.
 - D7 (2026-12-02, round 2 Q6a): Win probabilities come from a custom trained game model (T5.3), not an LLM. GPT-4o's regex-parsed percentages and the heuristic fallback get retired.
 - D8 (2026-12-02, round 2 Q6b, provisional): OpenAI is out either way (the user no longer pays for it). Narrative text is either dropped or written by Claude Haiku 5.5 from the model's output. Final pick is round 3 Q1.
+- D10 (2026-12-02, round 3 Q1): Build the plumbing for both outputs now: the stats/model path and a narrative slot in the schema and DAG. Raw stats and the model ship first; the Claude Haiku 5.5 narratives (T5.5) come later. Supersedes D8.
+- D11 (2026-12-02, round 3 Q2): Modern era (2005-06 onward). Train on every complete season, skipping 2020-21; test on 2024-25; run live on 2025-26. Open sub-questions in round 4: whether 2012-13 (48-game lockout season) and 2019-20 (cut short by COVID) count as complete, and the first season with reliable shot locations for the xG model (T2.3 checks this against the data; the game model can still use 2005-06 onward).
 - D9 (2026-12-02, round 2 Q7): Nobody knows what happened to the old droplet. Build a new Digital Ocean droplet from scratch with `docker-compose.prod.yml` (app + Postgres) after T0.3. Retire Render (`render.yaml`). Airflow runs locally, not on the droplet.
 
 ## Acceptance criteria (project is done when)
