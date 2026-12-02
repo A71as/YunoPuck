@@ -157,7 +157,7 @@ class GameAnalysisRequest(BaseModel):
     """Request model for game analysis"""
     home_team: str = Field(..., min_length=1, max_length=100)
     away_team: str = Field(..., min_length=1, max_length=100)
-    game_date: Optional[str] = Field(None, regex=r"^\d{4}-\d{2}-\d{2}$")
+    game_date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     
     @validator("home_team", "away_team")
     def validate_team_names(cls, v):
@@ -177,8 +177,8 @@ class GameAnalysisRequest(BaseModel):
 
 class UserRegistrationRequest(BaseModel):
     """Request model for user registration"""
-    username: str = Field(..., min_length=3, max_length=50, regex=r"^[a-zA-Z0-9_-]+$")
-    email: str = Field(..., regex=r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+    username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_-]+$")
+    email: str = Field(..., pattern=r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
     password: str = Field(..., min_length=8, max_length=128)
     
     @validator("username")
@@ -222,8 +222,8 @@ class PredictionUpdateRequest(BaseModel):
 
 class DateRangeRequest(BaseModel):
     """Request model for date range queries"""
-    start_date: str = Field(..., regex=r"^\d{4}-\d{2}-\d{2}$")
-    end_date: str = Field(..., regex=r"^\d{4}-\d{2}-\d{2}$")
+    start_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
+    end_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
     
     @validator("start_date", "end_date")
     def validate_dates(cls, v):
