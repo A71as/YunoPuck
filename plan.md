@@ -1,6 +1,6 @@
 # PuckIQ: pipeline-first rebuild (plan.md)
 
-Goal: refactor the SkateIQ prediction app (github.com/A71as/SkateIQ) into **PuckIQ**, a hockey data-engineering project built on the stack the New Jersey Devils Data Engineer posting names: **Python and SQL ingestion, AWS (S3) landing, Snowflake warehouse, dbt transformation, Airflow orchestration, data-quality monitoring with alerts, and data prepared for statistical and ML work**, with real documentation.
+Goal: refactor the SkateIQ prediction app (github.com/A71as/SkateIQ) into **PuckIQ**, a hockey data-engineering project built on the stack the New Jersey Devils Data Engineer posting names: **Python and SQL ingestion, AWS (S3) landing, a DuckDB warehouse (D14; Snowflake is an optional extra), dbt transformation, Airflow orchestration, data-quality monitoring with alerts, and data prepared for statistical and ML work**, with real documentation.
 
 State lives in this file. A fresh session should be able to continue from it alone.
 
@@ -15,11 +15,11 @@ State lives in this file. A fresh session should be able to continue from it alo
 
 ## User directives (hard rules, never undo)
 
-- The resume may only claim what exists in the repo and is logged in `metrics.md`. No Airflow, dbt, S3, Snowflake or ML claim before its task is `done` with evidence.
+- The resume may only claim what exists in the repo and is logged in `metrics.md`. No Airflow, dbt, S3, DuckDB, Snowflake or ML claim before its task is `done` with evidence.
 - No secrets in the repo. Only `.env.example` is committed. Credentials are typed by the user, never pasted into chat or logs.
 - No push, no GitHub repo rename, and no deploy changes without the user's explicit OK. Local commits on the branch are fine.
 - Be polite to public APIs: cache, back off on errors, and keep a request delay. Never hammer the NHL API.
-- Every write path is idempotent and re-runnable (upserts / `MERGE`, not blind inserts).
+- Every write path is idempotent and re-runnable (upserts / `INSERT OR REPLACE` / dbt incremental `delete+insert`, not blind inserts).
 - Keep the tests green. Never delete or weaken a test to pass.
 - Tell the user honestly about AI assistance. Do not hide it in docs or commit messages.
 
@@ -30,23 +30,26 @@ State lives in this file. A fresh session should be able to continue from it alo
 | Sources | NHL API (`api-web.nhle.com`), MoneyPuck CSVs | Schedule, standings, rosters, boxscores, play-by-play; team and shot data |
 | Ingestion | Python (`httpx`, `pydantic`) | Typed clients with retry/backoff, request delay, cache; pydantic models validate payloads at the edge |
 | Landing (raw) | AWS S3 | Immutable raw JSON/CSV, partitioned `source/entity/season=/date=/`; MinIO in Docker for offline dev |
-| Warehouse | Snowflake | `RAW` → `STAGING` → `MARTS` schemas; loaded with `COPY INTO` from an external S3 stage (storage integration + IAM role) |
-| Transform | dbt Core (`dbt-snowflake`) | Staging, intermediate, marts; tests, source freshness, docs site |
-| Orchestration | Apache Airflow (Docker Compose, LocalExecutor) | Daily DAG, season backfill DAG; dbt rendered as tasks with `astronomer-cosmos` |
-| Data quality | dbt tests + custom checks | Results in `MARTS.DQ_RESULTS`; Discord webhook alert on failure or threshold breach (D6) |
+| Warehouse | DuckDB (D14) | One `warehouse/puckiq.duckdb` file (gitignored) with `raw` → `staging` → `marts` schemas; raw tables loaded straight from S3/MinIO with DuckDB's `httpfs` and `read_json`/`read_csv`; a `raw.load_manifest` table records which files were loaded, so loads are idempotent by file. Single writer: pipeline tasks that write run one at a time |
+| Warehouse (optional extra) | Snowflake | Only if time allows near the end: the same dbt project run once against a Snowflake trial via a second dbt target, with run logs and credits kept as evidence |
+| Transform | dbt Core (`dbt-duckdb`) | Staging, intermediate, marts; tests, source freshness, docs site |
+| Orchestration | Apache Airflow (Docker Compose, LocalExecutor) | Daily DAG, season backfill DAG; dbt rendered as tasks with `astronomer-cosmos` (one dbt thread because of DuckDB's single writer) |
+| Data quality | dbt tests + custom checks | Results in `marts.dq_results`; Discord webhook alert on failure or threshold breach (D6) |
 | ML | scikit-learn | Expected-goals (xG) model on a feature mart; metrics saved as files and a table |
 | App DB | PostgreSQL | Stays as the app's OLTP store (users, auth, served predictions); fed from marts by an Airflow export task |
 | App | FastAPI | Reads served tables only; no pipeline logic in the web app |
 | CI | GitHub Actions | `ruff`, `pytest`, `sqlfluff`, `dbt parse` (no warehouse credentials in CI) |
-| IaC (stretch) | Terraform | S3 bucket, IAM role, Snowflake warehouse/db/roles |
+| IaC (stretch, D12) | Terraform | S3 bucket and IAM user/policy. Not in the posting |
 
-Why Postgres stays: separating the app's transactional store from the analytics warehouse is a real architecture decision worth explaining in the interview, and it keeps the app cheap to run after the Snowflake trial ends.
+Why Postgres stays: separating the app's transactional store from the analytics warehouse is a real architecture decision worth explaining in the interview. The web app and its users write to Postgres concurrently, which DuckDB (single writer, embedded) is not built for; the warehouse is rebuilt by the pipeline.
+
+Why DuckDB (D14): the posting names Snowflake only as an "e.g." cloud platform next to AWS. DuckDB is free, runs anywhere, and is columnar and SQL-first like Snowflake, with first-class dbt support; S3 landing covers the AWS line. Interview talking points: same layered dbt project, same idempotent loads, different engine; what would change on Snowflake (`COPY INTO` + storage integration instead of `read_json`, `LATERAL FLATTEN` instead of `unnest`, warehouses and credits instead of a local file).
 
 ## Cost and safety conventions (plan conventions, not user directives)
 
-- Snowflake: one `XSMALL` warehouse, `AUTO_SUSPEND = 60`, `AUTO_RESUME = TRUE`, a resource monitor that suspends at the trial's credit limit. Check the trial length and credits when signing up and log them in Decisions.
-- Everything in Snowflake must be rebuildable from S3 + dbt with one command, so a new trial or account can be stood up from scratch.
-- S3: one bucket, lifecycle rule on `raw/` dev prefixes, least-privilege IAM role for Snowflake and a separate user/role for Airflow.
+- The warehouse must be rebuildable from S3 + dbt with one command (delete the `.duckdb` file, run the backfill load and `dbt build`).
+- S3: one bucket, lifecycle rule on `raw/` dev prefixes, a least-privilege IAM user for the pipeline (read/write on the bucket prefix only). DuckDB reads S3 through a `CREATE SECRET` that uses the AWS credential chain, so no keys go in SQL files.
+- Optional Snowflake run: one `XSMALL` warehouse, `AUTO_SUSPEND = 60`, a resource monitor at the trial's credit limit; start the trial only when that task is next (D2).
 
 ## Target repo layout
 
@@ -57,13 +60,14 @@ puckiq/
 │   ├── ingest/         # schedule, standings, rosters, boxscore, play_by_play, results (from game_result_scraper.py, live_scores.py)
 │   ├── models/         # pydantic schemas for each payload (from validators.py)
 │   ├── land/           # S3 writer (local MinIO / AWS)
-│   ├── load/           # Snowflake COPY INTO + Postgres export
+│   ├── load/           # S3 → DuckDB raw loader with load manifest + Postgres export
 │   ├── quality/        # custom DQ checks, dq_results writer, alerting
 │   ├── ml/             # features, train, evaluate, score
 │   └── app/            # FastAPI: main.py, routes, auth.py, middleware.py, templates (from nhl_daily_predictions.py, nhl_html.py, analytics_html.py)
 ├── dags/               # puckiq_daily.py, puckiq_backfill.py
 ├── dbt/puckiq/         # models/{staging,intermediate,marts}, tests, macros, snapshots
-├── infra/              # docker-compose.yml, Airflow image, sql/snowflake_setup.sql, terraform/ (stretch)
+├── infra/              # docker-compose.yml, Airflow image, sql/duckdb_setup.sql, aws/ IAM policy JSON, terraform/ (stretch)
+├── warehouse/          # puckiq.duckdb (gitignored)
 ├── alembic/            # Postgres app-DB migrations
 ├── tests/              # unit (fixtures), integration, DAG import tests
 ├── docs/               # architecture.md, data_dictionary.md, runbook.md, adr/ (numbered ADRs)
@@ -78,15 +82,14 @@ The mapping from current files is a starting guess from file names. T0.2 confirm
 
 Resolved answers move to the Decisions section. Ask in rounds (the `grilling` skill): each round asks every question whose prerequisites are settled, numbered, each with a recommended answer. Questions that depend on an open one wait for a later round.
 
-Rounds 1–3 are mostly settled (D2–D11). Round 4 (open):
+Rounds 1–4 are settled (D2–D14).
 
-1. Do 2012-13 (48-game lockout) and 2019-20 (cut short) count as complete seasons for training?
-2. DuckDB vs Snowflake (user leaning "DuckDB from now on and talk about the similarities in interviews"). The posting (`private/job_posting.md`) lists Snowflake only as an "e.g." cloud platform next to AWS, so it isn't a hard requirement. Recommendation: DuckDB as the everyday dbt target from T3.1, with S3 landing as the AWS evidence; one real Snowflake run near the end stays optional, a plus but not a must.
+None open. Add new questions here as they come up.
 
 ## Decisions
 
 - D1 (2026-12-02): Target stack is the posting's stack: S3 landing, Snowflake warehouse, dbt, Airflow, with Postgres kept as the app DB. Replaces the old "cloud target" question. Source: user asked to refactor PuckIQ around that stack.
-- D2 (2026-12-02, round 1 Q2): No fixed time budget. Work continuously, task by task. Start the Snowflake trial only when T1.4 is the next open task, so trial days aren't spent on earlier phases.
+- D2 (2026-12-02, round 1 Q2): No fixed time budget. Work continuously, task by task. Start the Snowflake trial only when the optional Snowflake task (T6.4) is next, so trial days aren't spent on earlier phases.
 - D3 (2026-12-02, round 1 Q3): Go down to play-by-play and shots, with an xG model.
 - D4 (2026-12-02, round 1 Q5): Repo stays public the whole time. The README must say plainly what is built and what is roadmap.
 - D5 (2026-12-02, round 2 Q1): Apply ASAP, Friday 2026-12-04 at the latest. Critical path before applying: T0.2 → T0.3 → T0.7, then resolve the resume's `% VERIFY` lines. Everything else continues after submitting.
@@ -96,20 +99,22 @@ Rounds 1–3 are mostly settled (D2–D11). Round 4 (open):
 - D10 (2026-12-02, round 3 Q1): Build the plumbing for both outputs now: the stats/model path and a narrative slot in the schema and DAG. Raw stats and the model ship first; the Claude Haiku 5.5 narratives (T5.5) come later. Supersedes D8.
 - D11 (2026-12-02, round 3 Q2): Modern era (2005-06 onward). Train on every complete season, skipping 2020-21; test on 2024-25; run live on 2025-26. Open sub-questions in round 4: whether 2012-13 (48-game lockout season) and 2019-20 (cut short by COVID) count as complete, and the first season with reliable shot locations for the xG model (T2.3 checks this against the data; the game model can still use 2005-06 onward).
 - D12 (2026-12-02, round 4 Q2): The posting does not mention Terraform or infrastructure as code (checked against the full text, saved in `private/job_posting.md`). Infrastructure setup stays a SQL script plus console steps (T1.4); Terraform is a stretch only.
+- D13 (2026-12-02, round 4 Q1): 2012-13 (48-game lockout) and 2019-20 (stopped early) stay in training; the game model gets a games-played-so-far feature. The xG model starts at the first season with reliable shot locations, found from the data in T2.3.
+- D14 (2026-12-02, round 4 Q2): Warehouse is DuckDB reading raw files from S3, from now on. Supersedes D1's Snowflake warehouse: the posting lists Snowflake only as an "e.g." cloud platform. One real Snowflake run (T6.4) is an optional extra, and the resume claims Snowflake only if T6.4 is `done`.
 - D9 (2026-12-02, round 2 Q7): Nobody knows what happened to the old droplet. Build a new Digital Ocean droplet from scratch with `docker-compose.prod.yml` (app + Postgres) after T0.3. Retire Render (`render.yaml`). Airflow runs locally, not on the droplet.
 
 ## Acceptance criteria (project is done when)
 
 - [ ] One command brings up Postgres, MinIO, Airflow and the app locally (`docker compose up`).
-- [ ] A daily DAG lands raw data in S3, loads Snowflake `RAW` with `COPY INTO`, runs `dbt build`, runs DQ checks, exports served tables to Postgres; a backfill DAG takes a season parameter.
-- [ ] dbt has staging, intermediate and mart layers on Snowflake with passing tests, source freshness, and a generated docs site.
+- [ ] A daily DAG lands raw data in S3, loads DuckDB `raw` from S3 (idempotent by file), runs `dbt build`, runs DQ checks, exports served tables to Postgres; a backfill DAG takes a season parameter.
+- [ ] dbt has staging, intermediate and mart layers on DuckDB with passing tests, source freshness, and a generated docs site.
 - [ ] DQ results land in `DQ_RESULTS`, and a forced failure triggers an alert (screenshot or log in the Log).
 - [ ] A feature mart and a trained, evaluated xG model exist, with metrics saved (not just claimed).
-- [ ] The whole Snowflake side rebuilds from S3 + dbt with one command.
+- [ ] The whole warehouse rebuilds from S3 + dbt with one command.
 - [ ] README explains the architecture with a diagram, plus a data dictionary and a runbook.
 - [ ] CI is green (lint, tests, `dbt parse`).
-- [ ] `metrics.md` holds real numbers (games, rows, checks, runtimes, test counts, Snowflake credits used) and the resume matches it.
-- [ ] `GLOSSARY.md` defines the domain terms, and ADRs exist for the hard-to-reverse choices (stack split, storage integration vs keys, local vs Snowflake dbt target).
+- [ ] `metrics.md` holds real numbers (games, rows, checks, runtimes, test counts, and Snowflake credits used if T6.4 ran) and the resume matches it.
+- [ ] `GLOSSARY.md` defines the domain terms, and ADRs exist for the hard-to-reverse choices (warehouse vs app DB, DuckDB instead of Snowflake, S3 access through the credential chain instead of keys).
 
 A box is ticked only when a Log entry shows the evidence (command and output) for it. Re-read this list line by line before calling the project done.
 
@@ -127,7 +132,7 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 - T0.4 `open` (after T0.3) Restructure into the `src/puckiq/` layout with `pyproject.toml`; move code without changing behavior; tests stay green.
 - T0.5 `open` (after T0.4) Rename SkateIQ to PuckIQ in code, config (`APP_NAME`), docs and Docker names. Remote repo rename goes to the Human queue.
 - T0.6 `open` (after T0.5) CI: GitHub Actions running `ruff` and `pytest` on every push to the branch. Add a new workflow file; never edit `deploy.yml`, which deploys to Digital Ocean on any push to `main` (so merging this branch into `main` is a deploy and goes to the Human queue).
-- T0.7 `open` (after T0.3; **jumps the queue per D5: do T0.2 → T0.3 → T0.7 before anything else**) Pre-apply README: describe what PuckIQ does today (ingest, validate, reconcile, test), with a simple diagram, plus a Roadmap section (S3, Snowflake, dbt, Airflow, Discord DQ alerts, xG, trained win-probability model replacing the GPT-4o percentages). Say plainly that today's percentages are GPT-generated and are being replaced (D7). Claims only what T0.2 confirmed.
+- T0.7 `open` (after T0.3; **jumps the queue per D5: do T0.2 → T0.3 → T0.7 before anything else**) Pre-apply README: describe what PuckIQ does today (ingest, validate, reconcile, test), with a simple diagram, plus a Roadmap section (S3, DuckDB, dbt, Airflow, Discord DQ alerts, xG, trained win-probability model replacing the GPT-4o percentages). Say plainly that today's percentages are GPT-generated and are being replaced (D7). Claims only what T0.2 confirmed.
 - T0.9 `human` (after T0.3, per D9) Create a new Digital Ocean droplet (the user does the signup and billing), add the deploy secrets to GitHub, and deploy `docker-compose.prod.yml`. Delete `render.yaml` in the same change. Needs the user's OK before any push to `main`.
 - T0.8 `open` (after T0.2) Domain model: start `GLOSSARY.md` with the terms the pipeline joins on and the hiring manager will probe: game (NHL `gameId` vs MoneyPuck game id), season (`20232024` format), team (renames and relocations), player identity, shot attempt (unblocked: goal, shot on goal, miss), xG, prediction vs narrative. No implementation details in it. Write `docs/adr/0001-warehouse-vs-app-db.md` for D1.
 
@@ -135,8 +140,7 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 - T1.1 `open` (after T0.5) Docker Compose: Postgres, MinIO, Airflow (webserver, scheduler, metadata DB), app. `.env.example` lists every variable.
 - T1.2 `human` AWS: create the S3 bucket and IAM user/role (or approve Terraform in T1.4). User types credentials.
-- T1.3 `human` Snowflake: start the trial when the time budget says so; record trial length and credits in Decisions.
-- T1.4 `open` (after T1.2, T1.3) `infra/sql/snowflake_setup.sql` (or Terraform if chosen): warehouse with auto-suspend and resource monitor, database, `RAW`/`STAGING`/`MARTS` schemas, roles, storage integration, external stage, file formats. Write the storage integration by hand (it is an interview question) and record why in `docs/adr/0002-storage-integration-not-keys.md`.
+- T1.4 `open` (after T1.1) `infra/sql/duckdb_setup.sql`: `raw`/`staging`/`marts` schemas, `raw.load_manifest`, `httpfs` and a `CREATE SECRET` using the AWS credential chain (MinIO endpoint for local dev). Least-privilege IAM policy JSON in `infra/aws/`. Record why in `docs/adr/0002-duckdb-instead-of-snowflake.md` and `docs/adr/0003-s3-credential-chain-not-keys.md`.
 
 ### Phase 2: ingestion and landing
 
@@ -144,19 +148,19 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 - T2.2 `open` (after T2.1, T1.1) Land schedule, standings and rosters as raw JSON in S3/MinIO with deterministic keys (re-runs overwrite the same object).
 - T2.3 `open` (after T2.2) Land boxscores and play-by-play for completed games with a resumable journal and a `--season` backfill option.
 - T2.4 `open` (after T2.2) Land MoneyPuck team and shot CSVs with schema validation.
-- T2.5 `open` (after T2.2, T1.4) Load S3 into Snowflake `RAW` with `COPY INTO` (VARIANT for JSON), idempotent by file; record load metadata (file, rows, loaded_at).
+- T2.5 `open` (after T2.2, T1.4) Load S3 into DuckDB `raw` tables (`read_json` / `read_csv` over `s3://` paths), idempotent by file through `raw.load_manifest` (file key, ETag, rows, loaded_at); a changed ETag reloads that file. Prove it: run the load twice and log identical row counts.
 
-### Phase 3: dbt on Snowflake
+### Phase 3: dbt on DuckDB
 
-- T3.1 `open` (after T2.5) dbt project with `dbt-snowflake`; sources with freshness; staging models flattening JSON (`LATERAL FLATTEN`) for each source.
+- T3.1 `open` (after T2.5) dbt project with `dbt-duckdb`; sources with freshness; staging models unnesting JSON (`unnest`, `json_extract`) for each source. Keep Snowflake-specific SQL out of models, or behind macros, so T6.4 stays possible.
 - T3.2 `open` (after T3.1) Intermediate models: player identity resolution (name normalization, IDs across NHL API and MoneyPuck), team renames/relocations.
-- T3.3 `open` (after T3.2) Marts: `fct_games`, `fct_shot_events`, `dim_teams`, `dim_players`, `team_form`; incremental models with `MERGE`.
+- T3.3 `open` (after T3.2) Marts: `fct_games`, `fct_shot_events`, `dim_teams`, `dim_players`, `team_form`; incremental models keyed on a unique key (`delete+insert`).
 - T3.4 `open` (after T3.3) dbt tests: unique, not_null, relationships, accepted_values, plus custom tests (events per game, goals in play-by-play match the boxscore). Generate dbt docs.
 - T3.5 `open` (after T3.1, T0.6) CI: `sqlfluff` and `dbt parse` in GitHub Actions without warehouse credentials.
 
 ### Phase 4: orchestration and data quality
 
-- T4.1 `open` (after T3.1, T1.1) Daily DAG: land → `COPY INTO` → `dbt build` (via Cosmos) → DQ → export served tables to Postgres. DAG import tests in pytest.
+- T4.1 `open` (after T3.1, T1.1) Daily DAG: land → load DuckDB raw → `dbt build` (via Cosmos, one thread) → DQ → export served tables to Postgres. DAG import tests in pytest.
 - T4.2 `open` (after T4.1) DQ task: row counts, freshness, duplicates, schema drift on raw JSON keys, null thresholds. Write results to `DQ_RESULTS`.
 - T4.3 `open` (after T4.2) Alerts to a Discord webhook (D6) via Airflow failure callbacks and DQ threshold breaches. Prove it with a forced failure and a screenshot in the Log. (The webhook URL goes to the Human queue and lives only in `.env`.)
 - T4.4 `open` (after T4.1) Parameterized backfill DAG by season, safe to re-run.
@@ -172,9 +176,10 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 ### Phase 6: documentation and resume
 
-- T6.1 `open` (after T4.3) Architecture diagram (mermaid), data dictionary from dbt docs, runbook (what to do when a DAG fails, how to backfill, how to rebuild Snowflake).
-- T6.2 `open` (after all) Fill `metrics.md` with measured numbers only, including Snowflake credits used.
-- T6.3 `open` (after T6.2) Update the resume from `metrics.md`. Claim only what is `done`. The resumes live in `private/` (excluded from git). The commented-out bullets in `private/resume.tex` already use this plan's task ids and say "dbt on Snowflake"; uncomment each one only when its tasks are `done`, fill every `[N]` from `metrics.md`, and swap in the new PuckIQ heading. Resolve the two `% VERIFY` comments from T0.2's findings before any send.
+- T6.1 `open` (after T4.3) Architecture diagram (mermaid), data dictionary from dbt docs, runbook (what to do when a DAG fails, how to backfill, how to rebuild the warehouse from S3).
+- T6.2 `open` (after all) Fill `metrics.md` with measured numbers only (Snowflake credits too, if T6.4 ran).
+- T6.3 `open` (after T6.2) Update the resume from `metrics.md`. Claim only what is `done`. The resumes live in `private/` (excluded from git). The commented-out bullets in `private/resume.tex` were written for the old Snowflake plan: rewrite them for DuckDB + S3 (and add Snowflake only if T6.4 is `done`), uncomment each one only when its tasks are `done`, fill every `[N]` from `metrics.md`, and swap in the new PuckIQ heading. Resolve the two `% VERIFY` comments from T0.2's findings before any send.
+- T6.4 `open` (optional, D14; after T3.4) One real Snowflake run: start the trial, `infra/sql/snowflake_setup.sql` (XSMALL warehouse, auto-suspend, resource monitor, storage integration written by hand), `COPY INTO` from S3, then `dbt build` with a `snowflake` target. Log run output and credits used.
 
 ## Skills to use
 
@@ -186,15 +191,15 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - `grilling`: the Open decisions queue, in rounds.
 - `domain-modeling`: `GLOSSARY.md` and `docs/adr/` (T0.8, T3.2, T1.4).
 - `supabase-postgres-best-practices`: app-DB schema and Alembic migrations (T4.5), the Postgres export (T4.1).
-- `sentry-security-review` and `find-bugs`: IAM, storage integration, secrets, auth code, before each phase's last commit.
-- `research`: facts with a source (Snowflake trial terms, NHL API endpoints, MoneyPuck terms of use), saved as Markdown in `docs/`.
+- `sentry-security-review` and `find-bugs`: IAM, S3 access, secrets, auth code, before each phase's last commit.
+- `research`: facts with a source (NHL API endpoints, MoneyPuck terms of use, first season with reliable shot locations, Snowflake trial terms if T6.4 happens), saved as Markdown in `docs/`.
 
 ## Human queue
 
 - GitHub repo rename (SkateIQ to PuckIQ) and any Digital Ocean or Render changes.
 - Any merge into `main` (it triggers the Digital Ocean deploy).
 - AWS bucket and IAM credentials (T1.2). Type them yourself.
-- Snowflake trial signup and credentials (T1.3). Type them yourself.
+- Snowflake trial signup and credentials, only for the optional T6.4. Type them yourself.
 - Discord webhook URL for alerts (D6). Type it into `.env` yourself.
 - New Digital Ocean droplet and GitHub deploy secrets (T0.9).
 - Anthropic API key with billing, only if T5.5 happens.
