@@ -9,30 +9,24 @@ from datetime import datetime, timedelta
 from typing import List, Dict, Optional
 from database import get_db, Prediction, update_accuracy_stats
 from sqlalchemy.orm import Session
-import requests
 import logging
 
-# Configure logging
-logging.basicConfig(level=logging.INFO)
+from api_utils import fetch_json
+
 logger = logging.getLogger(__name__)
 
 class NHLResultScraper:
     """Scrapes NHL game results and updates prediction accuracy"""
-    
+
     def __init__(self):
+        # HTTP goes through api_utils.fetch_json (retry/backoff, shared User-Agent)
         self.base_url = "https://api-web.nhle.com/v1"
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'SkateIQ-ResultScraper/1.0'
-        })
     
     def get_completed_games(self, date: str) -> List[Dict]:
         """Fetch completed games for a specific date"""
         try:
             url = f"{self.base_url}/score/{date}"
-            response = self.session.get(url, timeout=15)
-            response.raise_for_status()
-            data = response.json()
+            data = fetch_json(url, timeout=15)
             
             completed_games = []
             for game in data.get("games", []):

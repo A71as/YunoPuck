@@ -4,15 +4,14 @@ Fetches real-time game scores and status updates
 Handles prediction locking when games start
 """
 import asyncio
-import aiohttp
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Tuple
 from database import get_db, Prediction
 from sqlalchemy.orm import Session
 import logging
 
-# Configure logging
-logging.basicConfig(level=logging.INFO)
+from api_utils import HTTPStatusError, fetch_json_async
+
 logger = logging.getLogger(__name__)
 
 class LiveScoreService:
@@ -32,49 +31,47 @@ class LiveScoreService:
     async def get_live_scores(self, date: str) -> List[Dict]:
         """Fetch live scores for games on a specific date"""
         try:
-            async with aiohttp.ClientSession() as session:
-                url = f"{self.base_url}/score/{date}"
-                
-                async with session.get(url, timeout=10) as response:
-                    if response.status != 200:
-                        logger.error(f"API request failed with status {response.status}")
-                        return []
-                    
-                    data = await response.json()
-                    games = data.get("games", [])
-                    
-                    live_games = []
-                    for game in games:
-                        home_team = game.get("homeTeam", {})
-                        away_team = game.get("awayTeam", {})
-                        
-                        game_info = {
-                            "game_id": str(game.get("id", "")),
-                            "home_team": home_team.get("name", {}).get("default", ""),
-                            "away_team": away_team.get("name", {}).get("default", ""),
-                            "home_score": home_team.get("score", 0),
-                            "away_score": away_team.get("score", 0),
-                            "game_state": game.get("gameState", "FUT"),
-                            "game_state_display": self.game_states.get(game.get("gameState", "FUT"), "Unknown"),
-                            "period": game.get("period", 0),
-                            "time_remaining": game.get("clock", {}).get("timeRemaining", ""),
-                            "start_time": game.get("startTimeUTC", ""),
-                            "venue": game.get("venue", {}).get("default", ""),
-                            "is_live": game.get("gameState") in ["LIVE", "CRIT"],
-                            "is_finished": game.get("gameState") in ["OFF", "FINAL"],
-                            "is_started": game.get("gameState") not in ["FUT", "PRE"]
-                        }
-                        
-                        # Add period information for live games
-                        if game_info["is_live"]:
-                            period_info = self._format_period_info(game_info["period"], game_info["time_remaining"])
-                            game_info["period_display"] = period_info
-                        
-                        live_games.append(game_info)
-                    
-                    logger.info(f"Fetched {len(live_games)} games for {date}")
-                    return live_games
-                    
+            url = f"{self.base_url}/score/{date}"
+            try:
+                data = await fetch_json_async(url, timeout=10)
+            except HTTPStatusError as e:
+                logger.error(f"API request failed with status {e.status}")
+                return []
+
+            games = data.get("games", [])
+
+            live_games = []
+            for game in games:
+                home_team = game.get("homeTeam", {})
+                away_team = game.get("awayTeam", {})
+
+                game_info = {
+                    "game_id": str(game.get("id", "")),
+                    "home_team": home_team.get("name", {}).get("default", ""),
+                    "away_team": away_team.get("name", {}).get("default", ""),
+                    "home_score": home_team.get("score", 0),
+                    "away_score": away_team.get("score", 0),
+                    "game_state": game.get("gameState", "FUT"),
+                    "game_state_display": self.game_states.get(game.get("gameState", "FUT"), "Unknown"),
+                    "period": game.get("period", 0),
+                    "time_remaining": game.get("clock", {}).get("timeRemaining", ""),
+                    "start_time": game.get("startTimeUTC", ""),
+                    "venue": game.get("venue", {}).get("default", ""),
+                    "is_live": game.get("gameState") in ["LIVE", "CRIT"],
+                    "is_finished": game.get("gameState") in ["OFF", "FINAL"],
+                    "is_started": game.get("gameState") not in ["FUT", "PRE"]
+                }
+
+                # Add period information for live games
+                if game_info["is_live"]:
+                    period_info = self._format_period_info(game_info["period"], game_info["time_remaining"])
+                    game_info["period_display"] = period_info
+
+                live_games.append(game_info)
+
+            logger.info(f"Fetched {len(live_games)} games for {date}")
+            return live_games
+
         except Exception as e:
             logger.error(f"Error fetching live scores for {date}: {e}")
             return []
@@ -187,49 +184,47 @@ class LiveScoreService:
     async def get_game_summary(self, game_id: str) -> Optional[Dict]:
         """Get detailed game summary including scoring plays, penalties, etc."""
         try:
-            async with aiohttp.ClientSession() as session:
-                url = f"{self.base_url}/game/{game_id}/summary"
-                
-                async with session.get(url, timeout=10) as response:
-                    if response.status != 200:
-                        return None
-                    
-                    data = await response.json()
-                    
-                    # Extract key information
-                    summary = {
-                        "game_id": game_id,
-                        "home_team": data.get("homeTeam", {}).get("name", {}).get("default", ""),
-                        "away_team": data.get("awayTeam", {}).get("name", {}).get("default", ""),
-                        "home_score": data.get("homeTeam", {}).get("score", 0),
-                        "away_score": data.get("awayTeam", {}).get("score", 0),
-                        "period": data.get("period", 0),
-                        "game_state": data.get("gameState", ""),
-                        "scoring_plays": [],
-                        "penalties": [],
-                        "shots": {
-                            "home": data.get("homeTeam", {}).get("sog", 0),
-                            "away": data.get("awayTeam", {}).get("sog", 0)
-                        }
-                    }
-                    
-                    # Extract scoring plays
-                    for play in data.get("scoring", []):
-                        summary["scoring_plays"].append({
-                            "period": play.get("period", 0),
-                            "time": play.get("time", ""),
-                            "team": play.get("team", {}).get("abbrev", ""),
-                            "scorer": play.get("scorer", {}).get("player", {}).get("name", {}).get("default", ""),
-                            "assists": [
-                                assist.get("player", {}).get("name", {}).get("default", "")
-                                for assist in play.get("assists", [])
-                            ],
-                            "strength": play.get("strength", ""),
-                            "game_winner": play.get("gameWinner", False)
-                        })
-                    
-                    return summary
-                    
+            url = f"{self.base_url}/game/{game_id}/summary"
+            try:
+                data = await fetch_json_async(url, timeout=10)
+            except HTTPStatusError as e:
+                return None
+
+
+            # Extract key information
+            summary = {
+                "game_id": game_id,
+                "home_team": data.get("homeTeam", {}).get("name", {}).get("default", ""),
+                "away_team": data.get("awayTeam", {}).get("name", {}).get("default", ""),
+                "home_score": data.get("homeTeam", {}).get("score", 0),
+                "away_score": data.get("awayTeam", {}).get("score", 0),
+                "period": data.get("period", 0),
+                "game_state": data.get("gameState", ""),
+                "scoring_plays": [],
+                "penalties": [],
+                "shots": {
+                    "home": data.get("homeTeam", {}).get("sog", 0),
+                    "away": data.get("awayTeam", {}).get("sog", 0)
+                }
+            }
+
+            # Extract scoring plays
+            for play in data.get("scoring", []):
+                summary["scoring_plays"].append({
+                    "period": play.get("period", 0),
+                    "time": play.get("time", ""),
+                    "team": play.get("team", {}).get("abbrev", ""),
+                    "scorer": play.get("scorer", {}).get("player", {}).get("name", {}).get("default", ""),
+                    "assists": [
+                        assist.get("player", {}).get("name", {}).get("default", "")
+                        for assist in play.get("assists", [])
+                    ],
+                    "strength": play.get("strength", ""),
+                    "game_winner": play.get("gameWinner", False)
+                })
+
+            return summary
+
         except Exception as e:
             logger.error(f"Error fetching game summary for {game_id}: {e}")
             return None

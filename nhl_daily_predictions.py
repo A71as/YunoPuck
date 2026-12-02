@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 import uvicorn
 import os
 from datetime import datetime, timedelta
-import requests
+from api_utils import fetch_json
+from logging_config import setup_logging
 from openai import OpenAI
 from dotenv import load_dotenv
 import hashlib
@@ -40,6 +41,10 @@ from auth import (
 
 # Load environment variables
 load_dotenv()
+
+# Structured logging: one JSON object per line (LOG_FORMAT=text for colored console output)
+setup_logging(log_level=os.getenv("LOG_LEVEL", "INFO"))
+logger = logging.getLogger("puckiq.app")
 
 # Configuration
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
@@ -204,22 +209,22 @@ async def startup_event():
     global live_score_updater
     
     # Start live score monitoring
-    print("🚀 Starting live score updater...")
+    logger.info("🚀 Starting live score updater...")
     live_score_updater = LiveScoreUpdater(live_score_service, manager)
     asyncio.create_task(live_score_updater.start_monitoring())
     
     # Start daily result scraper in background thread
-    print("📅 Starting daily result scraper scheduler...")
+    logger.info("📅 Starting daily result scraper scheduler...")
     scraper_thread = threading.Thread(target=run_scheduler, daemon=True)
     scraper_thread.start()
-    print("✅ Daily scraper will run automatically at 2:00 AM every day")
+    logger.info("✅ Daily scraper will run automatically at 2:00 AM every day")
 
 @app.on_event("shutdown")
 async def shutdown_event():
     """Clean shutdown of live score updater"""
     global live_score_updater
     if live_score_updater:
-        print("🛑 Stopping live score updater...")
+        logger.info("🛑 Stopping live score updater...")
         await live_score_updater.stop_monitoring()
 
 class MatchupRequest(BaseModel):
@@ -245,7 +250,7 @@ class NHLDataFetcher:
     def __init__(self):
         self.base_url = NHL_API_BASE
         self.moneypuck = MoneyPuckService()
-        self.session = requests.Session()
+        # HTTP goes through api_utils.fetch_json (retry/backoff, shared User-Agent)
         self.team_abbrevs = {
             "Anaheim Ducks": "ANA", "Boston Bruins": "BOS", "Buffalo Sabres": "BUF",
             "Calgary Flames": "CGY", "Carolina Hurricanes": "CAR", "Chicago Blackhawks": "CHI",
@@ -266,19 +271,17 @@ class NHLDataFetcher:
             today = datetime.now().strftime("%Y-%m-%d")
             
             # Try NHL official API first
-            print(f"🔍 Fetching games from NHL API for {today}")
+            logger.debug(f"🔍 Fetching games from NHL API for {today}")
             url = f"{self.base_url}/score/{today}"
             
-            response = self.session.get(url, timeout=10)
-            response.raise_for_status()
-            data = response.json()
+            data = fetch_json(url, timeout=10)
             
-            print(f"📊 NHL API Response keys: {data.keys() if data else 'None'}")
+            logger.debug(f"📊 NHL API Response keys: {data.keys() if data else 'None'}")
             
             games = []
             game_list = data.get("games", [])
             
-            print(f"📅 Found {len(game_list)} games")
+            logger.info(f"📅 Found {len(game_list)} games")
             
             for game in game_list:
                 away_team = game.get("awayTeam", {})
@@ -299,34 +302,30 @@ class NHLDataFetcher:
                     "away_abbrev": away_team.get("abbrev", "")
                 }
                 
-                print(f"🏒 Game: {game_data['away_team']} @ {game_data['home_team']} ({game_data['game_state']})")
+                logger.debug(f"🏒 Game: {game_data['away_team']} @ {game_data['home_team']} ({game_data['game_state']})")
                 games.append(game_data)
             
-            print(f"✅ Returning {len(games)} NHL games")
+            logger.info(f"✅ Returning {len(games)} NHL games")
             return games
             
         except Exception as e:
-            print(f"❌ Error fetching today's games from NHL API: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.exception(f"❌ Error fetching today's games from NHL API: {e}")
             
             # Fallback to TheSportsDB
-            print("🔄 Trying TheSportsDB as fallback...")
+            logger.info("🔄 Trying TheSportsDB as fallback...")
             try:
                 today = datetime.now().strftime("%Y-%m-%d")
                 url = f"{self.sportsdb_url}/eventsday.php?d={today}&l=4380"
                 
-                print(f"🔍 Fetching games from: {url}")
-                response = self.session.get(url, timeout=10)
-                response.raise_for_status()
-                data = response.json()
+                logger.debug(f"🔍 Fetching games from: {url}")
+                data = fetch_json(url, timeout=10)
                 
-                print(f"📊 TheSportsDB Response: {data}")
+                logger.debug(f"📊 TheSportsDB Response: {data}")
                 
                 games = []
                 events = data.get("events", [])
                 
-                print(f"📅 Found {len(events) if events else 0} events")
+                logger.info(f"📅 Found {len(events) if events else 0} events")
                 
                 if events:
                     for event in events:
@@ -339,13 +338,13 @@ class NHLDataFetcher:
                                 "date": event.get("dateEvent", today),
                                 "event_id": event.get("idEvent", "")
                             }
-                            print(f"🏒 Game: {game['away_team']} @ {game['home_team']} at {game['time']}")
+                            logger.debug(f"🏒 Game: {game['away_team']} @ {game['home_team']} at {game['time']}")
                             games.append(game)
                 
-                print(f"✅ Returning {len(games)} NHL games from TheSportsDB")
+                logger.info(f"✅ Returning {len(games)} NHL games from TheSportsDB")
                 return games
             except Exception as e2:
-                print(f"❌ TheSportsDB also failed: {e2}")
+                logger.error(f"❌ TheSportsDB also failed: {e2}")
                 return []
     
     def get_team_abbrev(self, team_name: str) -> str:
@@ -368,7 +367,7 @@ class NHLDataFetcher:
             return {"team_name": team_name, "error": "Team not found"}
             
         except Exception as e:
-            print(f"Error fetching team stats from MoneyPuck: {e}")
+            logger.error(f"Error fetching team stats from MoneyPuck: {e}")
             return {"team_name": team_name, "error": str(e)}
     
     def get_team_roster_summary(self, team_abbrev: str) -> Dict[str, Any]:
@@ -380,15 +379,13 @@ class NHLDataFetcher:
             
             # If MoneyPuck returns valid data, use it
             if roster and (roster.get('top_forwards') or roster.get('goalies')):
-                print(f"✅ Using MoneyPuck roster for {team_name}")
+                logger.info(f"✅ Using MoneyPuck roster for {team_name}")
                 return roster
             
             # Fallback to NHL API if MoneyPuck has no data
-            print(f"⚠️ MoneyPuck roster empty, trying NHL API for {team_abbrev}")
+            logger.warning(f"⚠️ MoneyPuck roster empty, trying NHL API for {team_abbrev}")
             url = f"{NHL_API_BASE}/roster/{team_abbrev}/current"
-            response = requests.get(url, timeout=10)
-            response.raise_for_status()
-            data = response.json()
+            data = fetch_json(url, timeout=10)
             
             forwards = []
             defense = []
@@ -408,7 +405,7 @@ class NHLDataFetcher:
                         else:  # F, L, R, C
                             forwards.append(player_name)
             
-            print(f"✅ Using NHL API roster for {team_abbrev}")
+            logger.info(f"✅ Using NHL API roster for {team_abbrev}")
             return {
                 "top_forwards": forwards[:3] if forwards else [],
                 "top_defense": defense[:2] if defense else [],
@@ -416,7 +413,7 @@ class NHLDataFetcher:
             }
             
         except Exception as e:
-            print(f"❌ Error fetching roster for {team_abbrev}: {e}")
+            logger.error(f"❌ Error fetching roster for {team_abbrev}: {e}")
             # Final fallback to MoneyPuck placeholder
             team_name = self.moneypuck.abbrev_to_name.get(team_abbrev, team_abbrev)
             return self.moneypuck.get_team_roster(team_name)
@@ -543,14 +540,14 @@ class MatchupAnalyzer:
     def analyze_matchup(self, home_team: str, away_team: str, game_date: Optional[str] = None) -> Dict[str, Any]:
         """Analyze matchup and generate AI prediction with win probabilities"""
         
-        print(f"📊 Fetching stats for: {home_team} (home) vs {away_team} (away)")
+        logger.info(f"📊 Fetching stats for: {home_team} (home) vs {away_team} (away)")
         
         # Fetch team stats
         home_stats = self.fetcher.get_team_stats(home_team)
         away_stats = self.fetcher.get_team_stats(away_team)
         
-        print(f"🏠 Home stats: {home_stats}")
-        print(f"✈️  Away stats: {away_stats}")
+        logger.debug(f"🏠 Home stats: {home_stats}")
+        logger.debug(f"✈️  Away stats: {away_stats}")
         
         if "error" in home_stats or "error" in away_stats:
             return {
@@ -563,8 +560,8 @@ class MatchupAnalyzer:
         home_roster = self.fetcher.get_team_roster_summary(home_stats.get("abbrev", ""))
         away_roster = self.fetcher.get_team_roster_summary(away_stats.get("abbrev", ""))
         
-        print(f"🎯 Home roster ({home_team}): Forwards: {', '.join(home_roster.get('top_forwards', [])[:3])}, Defense: {', '.join(home_roster.get('top_defense', [])[:2])}, Goalies: {', '.join(home_roster.get('goalies', []))}") 
-        print(f"🎯 Away roster ({away_team}): Forwards: {', '.join(away_roster.get('top_forwards', [])[:3])}, Defense: {', '.join(away_roster.get('top_defense', [])[:2])}, Goalies: {', '.join(away_roster.get('goalies', []))}")
+        logger.debug(f"🎯 Home roster ({home_team}): Forwards: {', '.join(home_roster.get('top_forwards', [])[:3])}, Defense: {', '.join(home_roster.get('top_defense', [])[:2])}, Goalies: {', '.join(home_roster.get('goalies', []))}") 
+        logger.debug(f"🎯 Away roster ({away_team}): Forwards: {', '.join(away_roster.get('top_forwards', [])[:3])}, Defense: {', '.join(away_roster.get('top_defense', [])[:2])}, Goalies: {', '.join(away_roster.get('goalies', []))}")
         
         # Build prompt for GPT
         prompt = self._build_analysis_prompt(home_stats, away_stats, home_roster, away_roster, game_date)
@@ -628,7 +625,7 @@ CRITICAL FORMATTING RULES:
             
             analysis = response.choices[0].message.content
             
-            print(f"🤖 AI Analysis:\n{analysis}\n")
+            logger.debug(f"🤖 AI Analysis:\n{analysis}\n")
             
             # Extract probabilities and confidence
             h_prob, a_prob, conf = self._extract_probs_and_confidence(
@@ -703,8 +700,8 @@ CRITICAL FORMATTING RULES:
                 "generated_at": datetime.now().isoformat()
             }
             
-            print(f"✅ Returning result: home={result['home_team']}, away={result['away_team']}")
-            print(f"   Parsed probs -> home: {h_prob}%, away: {a_prob}%, confidence: {conf if conf is not None else 'N/A'}")
+            logger.info(f"✅ Returning result: home={result['home_team']}, away={result['away_team']}")
+            logger.debug(f"   Parsed probs -> home: {h_prob}%, away: {a_prob}%, confidence: {conf if conf is not None else 'N/A'}")
             
             return result
             
@@ -828,9 +825,7 @@ async def get_games_by_date(date: str):
         
         # Fetch games for specific date
         url = f"{fetcher.base_url}/score/{date}"
-        response = fetcher.session.get(url, timeout=10)
-        response.raise_for_status()
-        data = response.json()
+        data = fetch_json(url, timeout=10)
         
         games = []
         game_list = data.get("games", [])
@@ -898,7 +893,7 @@ async def analyze_matchup(request: dict):
         away_team = normalize_team_name(request.get("away_team", ""))
         game_date = request.get("game_date") or datetime.now().strftime("%Y-%m-%d")
         
-        print(f"📝 Normalized teams: {request.get('away_team')} -> {away_team}, {request.get('home_team')} -> {home_team}")
+        logger.debug(f"📝 Normalized teams: {request.get('away_team')} -> {away_team}, {request.get('home_team')} -> {home_team}")
         
         # Check if predictions are locked for this game
         try:
@@ -915,15 +910,15 @@ async def analyze_matchup(request: dict):
             raise
         except Exception as e:
             # If live score service fails, log but don't block predictions
-            print(f"⚠️ Warning: Could not check prediction locks: {e}")
+            logger.warning(f"⚠️ Warning: Could not check prediction locks: {e}")
         
         # Check cache first
         cached_result = prediction_cache.get(home_team, away_team, game_date)
         if cached_result:
-            print(f"💾 Cache hit for {home_team} vs {away_team} on {game_date}")
+            logger.info(f"💾 Cache hit for {home_team} vs {away_team} on {game_date}")
             return cached_result
         
-        print(f"\n🔍 Analyzing: {home_team} vs {away_team}")
+        logger.info(f"\n🔍 Analyzing: {home_team} vs {away_team}")
         result = analyzer.analyze_matchup(
             home_team=home_team,
             away_team=away_team,
@@ -933,7 +928,7 @@ async def analyze_matchup(request: dict):
         # Store in cache if successful
         if "error" not in result:
             prediction_cache.set(home_team, away_team, game_date, result)
-            print(f"💾 Cached prediction for {home_team} vs {away_team}")
+            logger.info(f"💾 Cached prediction for {home_team} vs {away_team}")
             
             # Store prediction in database for accuracy tracking
             if result.get("home_prob") and result.get("away_prob") and result.get("confidence"):
@@ -977,7 +972,7 @@ async def analyze_matchup(request: dict):
                         db.add(prediction)
                     
                     db.commit()
-                    print(f"📊 Stored prediction in database")
+                    logger.info(f"📊 Stored prediction in database")
                     
                     # Add lock status and live scores to result
                     if existing:
@@ -987,16 +982,14 @@ async def analyze_matchup(request: dict):
                         result["live_away_score"] = existing.live_away_score
                 except Exception as db_error:
                     db.rollback()
-                    print(f"⚠️ Database error: {db_error}")
+                    logger.error(f"⚠️ Database error: {db_error}")
                 finally:
                     db.close()
         
-        print(f"✅ Analysis complete!")
+        logger.info(f"✅ Analysis complete!")
         return result
     except Exception as e:
-        print(f"❌ Error during analysis: {str(e)}")
-        import traceback
-        traceback.print_exc()
+        logger.exception(f"❌ Error during analysis: {str(e)}")
         raise HTTPException(
             status_code=500,
             detail=f"Analysis failed: {str(e)}"

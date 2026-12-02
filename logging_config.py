@@ -4,10 +4,23 @@ Structured logging with rotation and formatting
 """
 import logging
 import logging.handlers
+import os
 import sys
 from pathlib import Path
 from typing import Optional
 from datetime import datetime
+
+try:  # python-json-logger >= 3
+    from pythonjsonlogger.json import JsonFormatter as JSON_FORMATTER_CLASS
+except ImportError:  # python-json-logger 2.x
+    from pythonjsonlogger.jsonlogger import JsonFormatter as JSON_FORMATTER_CLASS
+
+# One JSON object per line; `extra={...}` fields become top-level keys.
+JSON_LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s %(funcName)s %(lineno)d"
+
+
+def _json_formatter() -> logging.Formatter:
+    return JSON_FORMATTER_CLASS(JSON_LOG_FORMAT, datefmt="%Y-%m-%dT%H:%M:%S%z")
 
 
 class ColoredFormatter(logging.Formatter):
@@ -37,16 +50,21 @@ class ColoredFormatter(logging.Formatter):
 def setup_logging(
     log_level: str = "INFO",
     log_file: Optional[str] = None,
-    log_format: Optional[str] = None
+    log_format: Optional[str] = None,
+    json_format: Optional[bool] = None,
 ) -> None:
     """
     Configure application logging
-    
+
     Args:
         log_level: Logging level (DEBUG, INFO, WARNING, ERROR, CRITICAL)
         log_file: Optional file path for log output
-        log_format: Optional custom log format string
+        log_format: Optional custom log format string (plain-text file handler only)
+        json_format: Emit one JSON object per line (structured logs). Defaults to
+            the LOG_FORMAT env var: "json" (default) or "text" for colored console output.
     """
+    if json_format is None:
+        json_format = os.getenv("LOG_FORMAT", "json").lower() == "json"
     # Create logs directory if logging to file
     if log_file:
         log_path = Path(log_file)
@@ -62,7 +80,7 @@ def setup_logging(
     # Console handler with colors
     console_handler = logging.StreamHandler(sys.stdout)
     console_handler.setLevel(logging.DEBUG)
-    console_handler.setFormatter(ColoredFormatter())
+    console_handler.setFormatter(_json_formatter() if json_format else ColoredFormatter())
     root_logger.addHandler(console_handler)
     
     # File handler with rotation if log_file specified
@@ -75,7 +93,9 @@ def setup_logging(
         )
         file_handler.setLevel(logging.DEBUG)
         
-        if log_format:
+        if json_format:
+            file_formatter = _json_formatter()
+        elif log_format:
             file_formatter = logging.Formatter(log_format)
         else:
             file_formatter = logging.Formatter(
@@ -92,7 +112,10 @@ def setup_logging(
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
     logging.getLogger("aiohttp").setLevel(logging.WARNING)
     
-    logging.info(f"Logging configured - Level: {log_level}, File: {log_file or 'Console only'}")
+    logging.info(
+        "Logging configured",
+        extra={"log_level": log_level, "log_file": log_file or "console", "json": json_format},
+    )
 
 
 def get_logger(name: str) -> logging.Logger:

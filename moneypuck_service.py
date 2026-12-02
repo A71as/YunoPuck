@@ -3,13 +3,14 @@ MoneyPuck.com Data Service
 Fetches NHL team and game data from MoneyPuck's comprehensive analytics platform
 Data source: https://moneypuck.com/data.htm
 """
-import requests
+import io
 import pandas as pd
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 import logging
 
-logging.basicConfig(level=logging.INFO)
+from api_utils import fetch_json, fetch_text
+
 logger = logging.getLogger(__name__)
 
 class MoneyPuckService:
@@ -105,7 +106,7 @@ class MoneyPuckService:
                 url = f"https://moneypuck.com/moneypuck/playerData/seasonSummary/{season}/regular/teams.csv"
                 logger.info(f"Fetching MoneyPuck team data from: {url}")
                 
-                df = pd.read_csv(url)
+                df = pd.read_csv(io.StringIO(fetch_text(url)))
                 self.team_data_cache = df
                 self.cache_timestamp = datetime.now()
                 
@@ -238,9 +239,7 @@ class MoneyPuckService:
             return stats
             
         except Exception as e:
-            logger.error(f"Error getting team stats for {team_name}: {e}")
-            import traceback
-            traceback.print_exc()
+            logger.exception(f"Error getting team stats for {team_name}: {e}")
             return self._get_default_stats(team_name, self.team_mapping.get(team_name, "UNK"))
     
     def _get_default_stats(self, team_name: str, abbrev: str) -> Dict:
@@ -293,9 +292,7 @@ class MoneyPuckService:
             
             # Use NHL API for schedule (MoneyPuck doesn't have this)
             nhl_api_url = f"https://api-web.nhle.com/v1/score/{today}"
-            response = requests.get(nhl_api_url, timeout=10)
-            response.raise_for_status()
-            data = response.json()
+            data = fetch_json(nhl_api_url, timeout=10)
             
             games = []
             game_list = data.get("games", [])
@@ -328,9 +325,7 @@ class MoneyPuckService:
         """Get games for a specific date"""
         try:
             nhl_api_url = f"https://api-web.nhle.com/v1/score/{date}"
-            response = requests.get(nhl_api_url, timeout=10)
-            response.raise_for_status()
-            data = response.json()
+            data = fetch_json(nhl_api_url, timeout=10)
             
             games = []
             game_list = data.get("games", [])

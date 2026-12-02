@@ -39,6 +39,24 @@ class RetryConfig:
         self.retry_on_status = retry_on_status or [408, 429, 500, 502, 503, 504]
 
 
+def _is_retryable(exc: Exception, config: RetryConfig) -> bool:
+    """HTTP errors are retried only for transient statuses; everything else is retried."""
+    if isinstance(exc, requests.HTTPError) and getattr(exc, "response", None) is not None:
+        return exc.response.status_code in config.retry_on_status
+    if isinstance(exc, HTTPStatusError):
+        return exc.status in config.retry_on_status
+    return True
+
+
+class HTTPStatusError(Exception):
+    """Non-2xx response from the async client."""
+
+    def __init__(self, status: int, url: str):
+        super().__init__(f"HTTP {status} for {url}")
+        self.status = status
+        self.url = url
+
+
 def retry_with_backoff(config: RetryConfig = None):
     """
     Decorator for retrying functions with exponential backoff
@@ -66,7 +84,11 @@ def retry_with_backoff(config: RetryConfig = None):
                 
                 except Exception as e:
                     last_exception = e
-                    
+
+                    if not _is_retryable(e, config):
+                        # 4xx and other permanent errors: retrying only hammers the API
+                        raise
+
                     if attempt < config.max_retries:
                         # Calculate backoff time
                         backoff = min(
@@ -279,6 +301,62 @@ class AsyncAPIClient:
                     else:
                         logger.error(f"Request failed after {self.max_retries + 1} attempts: {e}")
                         raise
+
+
+# ---------------------------------------------------------------------------
+# Shared fetch helpers used by the app (NHL API, MoneyPuck, TheSportsDB).
+# Every external GET goes through these, so retry/backoff and the User-Agent
+# are applied in one place. Tests replace _http_get / _async_http_get_json.
+# ---------------------------------------------------------------------------
+
+USER_AGENT = "PuckIQ/0.1 (+https://github.com/A71as/SkateIQ)"
+HTTP_RETRY = RetryConfig(max_retries=3, backoff_factor=2.0, max_backoff=30.0)
+
+_session = requests.Session()
+_session.headers.update({"User-Agent": USER_AGENT})
+
+
+def _http_get(url: str, params: Optional[Dict] = None, timeout: float = 10):
+    return _session.get(url, params=params, timeout=timeout)
+
+
+@retry_with_backoff(HTTP_RETRY)
+def _get_ok(url: str, params: Optional[Dict], timeout: float):
+    response = _http_get(url, params=params, timeout=timeout)
+    response.raise_for_status()
+    return response
+
+
+def fetch_json(url: str, params: Optional[Dict] = None, timeout: float = 10) -> Any:
+    """GET a URL and return parsed JSON, retrying transient failures with backoff."""
+    return _get_ok(url, params, timeout).json()
+
+
+def fetch_text(url: str, params: Optional[Dict] = None, timeout: float = 30) -> str:
+    """GET a URL and return the body as text (e.g. a CSV), retrying transient failures."""
+    return _get_ok(url, params, timeout).text
+
+
+async def _async_http_get_json(url: str, timeout: float = 10) -> Any:
+    async with aiohttp.ClientSession(headers={"User-Agent": USER_AGENT}) as session:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout)) as response:
+            if response.status != 200:
+                raise HTTPStatusError(response.status, url)
+            return await response.json()
+
+
+async def fetch_json_async(url: str, timeout: float = 10, config: RetryConfig = HTTP_RETRY) -> Any:
+    """Async GET returning JSON, with the same retry rules as fetch_json."""
+    for attempt in range(config.max_retries + 1):
+        try:
+            return await _async_http_get_json(url, timeout=timeout)
+        except Exception as e:
+            if not _is_retryable(e, config) or attempt == config.max_retries:
+                logger.error(f"GET {url} failed after {attempt + 1} attempt(s): {e}")
+                raise
+            backoff = min(config.backoff_factor ** attempt, config.max_backoff)
+            logger.warning(f"GET {url} attempt {attempt + 1} failed: {e}. Retrying in {backoff:.2f}s")
+            await asyncio.sleep(backoff)
 
 
 def circuit_breaker(failure_threshold: int = 5, timeout: int = 60):

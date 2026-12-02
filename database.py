@@ -6,10 +6,13 @@ from sqlalchemy import create_engine, Column, Integer, String, Float, Boolean, D
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, relationship
 from datetime import datetime
+import logging
 import os
 from dotenv import load_dotenv
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 # Database URL - supports both PostgreSQL and SQLite for development
 DATABASE_URL = os.getenv(
@@ -148,7 +151,7 @@ class AccuracyStats(Base):
 def init_db():
     """Initialize database tables"""
     Base.metadata.create_all(bind=engine)
-    print("✅ Database tables created successfully")
+    logger.info("✅ Database tables created successfully")
 
 
 def get_db():
