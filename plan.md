@@ -125,8 +125,11 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 ### Phase 0: cleanup, audit and baseline
 
 - T0.1 `done` Clone the repo, create branch `puckiq-pipeline`, run the existing tests, record the baseline (37 tests in `test_suite.py`; also check `test_accuracy.py`).
-- T0.2 `open` (after T0.1) Audit current state and log it: which storage is live (README says JSON, repo has `skateiq.db` and `database.py`, resume says PostgreSQL via SQLAlchemy), which deploy target is live (`render.yaml` vs Digital Ocean scripts), what each module does. Flag any resume claim the code does not support. Facts already found in the plan audit (2026-12-02), to confirm and extend: `database.py` falls back to `sqlite:///./skateiq.db` when `DATABASE_URL` is unset; `docker-compose.prod.yml` runs `postgres:15-alpine` and sets `DATABASE_URL` for the app (supports the Postgres claim if that is what runs on the droplet); `render.yaml` declares no database; `.github/workflows/deploy.yml` deploys to Digital Ocean on every push to `main`; `data/predictions.json` is still committed; the win probabilities are not a model: `nhl_daily_predictions.py` asks GPT-4o (hard-coded `model="gpt-4o"`, line 575) for a preview, then regex-parses "Home Team: XX%" out of the text, falling back to a points/goal-diff/last-10 heuristic when parsing fails; `alembic` is in `requirements.txt` but there is no `alembic/` folder; there is no LICENSE file.
+- T0.2 `done` (after T0.1) Audit current state and log it: which storage is live (README says JSON, repo has `skateiq.db` and `database.py`, resume says PostgreSQL via SQLAlchemy), which deploy target is live (`render.yaml` vs Digital Ocean scripts), what each module does. Flag any resume claim the code does not support. Facts already found in the plan audit (2026-12-02), to confirm and extend: `database.py` falls back to `sqlite:///./skateiq.db` when `DATABASE_URL` is unset; `docker-compose.prod.yml` runs `postgres:15-alpine` and sets `DATABASE_URL` for the app (supports the Postgres claim if that is what runs on the droplet); `render.yaml` declares no database; `.github/workflows/deploy.yml` deploys to Digital Ocean on every push to `main`; `data/predictions.json` is still committed; the win probabilities are not a model: `nhl_daily_predictions.py` asks GPT-4o (hard-coded `model="gpt-4o"`, line 575) for a preview, then regex-parses "Home Team: XX%" out of the text, falling back to a points/goal-diff/last-10 heuristic when parsing fails; `alembic` is in `requirements.txt` but there is no `alembic/` folder; there is no LICENSE file.
 - T0.2a `open` (after T0.2) Test honesty, test-first: `test_accuracy.py` catches every exception and returns True/False, so it can never fail (pytest warns "return instead of assert"), and it runs on the real `skateiq.db`. Make it assert on real behavior against a temp SQLite DB fixture. Prove it can fail: break `update_accuracy_stats` locally, watch it go red, restore. This strengthens a test; it does not weaken one.
+- T0.2c `open` (after T0.2; before applying, per D5) Real standings, test-first: `moneypuck_service.get_team_stats` invents wins, losses, OTL, points, point %, streak, last-10 and home/road records from goal differential (`moneypuck_service.py:181-232`), and those numbers feed the preview prompt and the fallback heuristic. Take real records from the NHL API standings endpoint (cached, polite), keep MoneyPuck for the xG/Corsi/Fenwick/PP/PK numbers, and delete the estimates. A test proves a known team's record matches a recorded standings fixture.
+- T0.2d `open` (after T0.2) Secure write endpoints, test-first: `POST /api/update-result` takes a raw `dict` with no authentication, so anyone can rewrite game results and the accuracy stats; `POST /api/predictions/lock` also has no auth; `POST /api/admin/scrape-results` accepts any logged-in user ("add admin role check" TODO). Require auth plus an admin flag on writes, validate bodies with pydantic models. Tests show 401/403 for anonymous and non-admin callers.
+- T0.2e `open` (after T0.2; decision pending, round 5) Make the resume's "retry with backoff" and "structured logging" claims true in the running app by wiring in the already-tested `api_utils` (retry/backoff) and `logging_config` (JSON logs), or drop those claims. Today only the test suite imports `api_utils`, `caching`, `validators`, `exceptions`; the app imports none of them, and `config`, `logging_config` and `middleware` are imported by nothing.
 - T0.2b `open` (after T0.2a) Pydantic v2 and warnings: move `@validator` → `@field_validator` and `class Config` → `model_config` in `validators.py` and `config.py`, `declarative_base` import → `sqlalchemy.orm`, set `asyncio_default_fixture_loop_scope`. Goal: bare `pytest` reports 0 warnings (baseline: 9).
 - T0.3 `open` (after T0.2) Hygiene: set the local git author name, untrack and ignore `skateiq.db`, consolidate `CODE_AUDIT_REPORT.md`, `FEATURES.md`, `IMPLEMENTATION_GUIDE.md`, `DOCKER_QUICKSTART.md`, `DEPLOYMENT.md` into `docs/`, remove dead files, add the missing LICENSE file the README refers to, fix README endpoint inconsistencies.
 - T0.4 `open` (after T0.3) Restructure into the `src/puckiq/` layout with `pyproject.toml`; move code without changing behavior; tests stay green.
@@ -215,6 +218,51 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-02 · T0.2 · audit (done)
+
+Method: read the import graph, entry points, routes and data paths with `Select-String`/`Grep` over every `.py`, `Dockerfile`, compose files, `render.yaml`, `deploy.yml` and `README.md`. No code changed.
+
+**Entry point.** `Dockerfile` runs `python nhl_daily_predictions.py` (FastAPI, 1,525 lines, 25 routes plus a websocket). `render.yaml` runs the same module with uvicorn.
+
+**Module map (who imports what).**
+- Used by the app: `nhl_daily_predictions.py` → `moneypuck_service`, `live_scores`, `game_result_scraper`, `database`, `auth`, `analytics`, `analytics_html`, `nhl_html`.
+- Used only by tests: `api_utils` (retry/backoff client), `caching` (TTL/LRU), `validators`, `exceptions`. `test_suite.py`'s 37 tests cover these four modules, which the running app never imports.
+- Used by nothing: `config`, `logging_config` (JSON logging), `middleware`. One-off scripts: `migrate_json_to_db.py`, `migrate_live_scores.py`.
+
+**Storage.** SQLAlchemy ORM (`database.py`): `Prediction`, `AccuracyStats`, `User`. `DATABASE_URL` decides the engine: unset → `sqlite:///./skateiq.db`; `docker-compose.prod.yml` sets a `postgres:15-alpine` URL. So Postgres was the production store on the droplet; SQLite is the local default. `data/predictions.json` and `migrate_json_to_db.py` are leftovers from an earlier JSON version. The README still says "JSON-based prediction history", lists "PostgreSQL database migration" as a future item, and points to a LICENSE file that doesn't exist.
+
+**Deploy.** `.github/workflows/deploy.yml` triggers a webhook on the Digital Ocean droplet on every push to `main` (the droplet is currently gone; D9). `render.yaml` declares no database. Both describe the same app; the Digital Ocean path is the one with Postgres.
+
+**Data sources actually called.** NHL API: `/score/{date}` (the daily schedule and results) and `/roster/{team}` (fallback). MoneyPuck: season team CSV via pandas. No NHL standings endpoint is called anywhere.
+
+**Serious findings.**
+1. Invented records: wins, losses, OTL, points, point %, streak, last-10 and home/road splits are estimated from goal differential (`moneypuck_service.py:181-232`, e.g. `estimated_wins = int(games_played * estimated_points_pct * 0.6)`), then shown to GPT-4o as fact and used by the fallback heuristic. → T0.2c.
+2. Win probabilities are GPT-4o text, regex-parsed (already logged). → T5.3/T5.4 (D7).
+3. Unauthenticated writes: `/api/update-result` (raw dict, no auth) and `/api/predictions/lock`; `/api/admin/scrape-results` allows any logged-in user. The analytics routes take an optional user and don't require one. → T0.2d.
+4. The tested code isn't the running code (see module map). → T0.2e.
+
+**Resume claims vs code** (`private/resume.tex`, PuckIQ bullets):
+
+| Claim | Verdict | Evidence |
+|---|---|---|
+| Ingests schedules from the NHL API | True | `/score/{date}` in `nhl_daily_predictions.py`, `game_result_scraper.py`, `live_scores.py` |
+| Ingests rosters | True | MoneyPuck primary, NHL `/roster/{team}` fallback |
+| Ingests standings | **False** | No standings endpoint; records are estimated (finding 1) |
+| MoneyPuck CSVs with pandas | True | `moneypuck_service.py:108` `pd.read_csv` |
+| TTL/LRU caching | Half | TTL caches in the app (`PredictionCache`, MoneyPuck cache); LRU exists only in unused `caching.py` |
+| Validates inputs | Weak | Pydantic request models for analyze/register; `validators.py` unused; `/api/update-result` takes a raw dict |
+| Predictions and accuracy stats in PostgreSQL via SQLAlchemy | True (in production) | ORM in `database.py`; Postgres in `docker-compose.prod.yml`; SQLite locally |
+| GPT-4o matchup analysis | True | `nhl_daily_predictions.py:574` |
+| Daily and weekly jobs reconcile games with predictions | True | `schedule` jobs: daily 02:00 scrape, Monday 03:00 cleanup (`game_result_scraper.py:230-233`) |
+| Team renames and name normalization | True (teams) | Team-name map incl. Arizona → Utah (`nhl_daily_predictions.py:49-86`) |
+| Retry with backoff | **False in the app** | Only in `api_utils.py`, which the app doesn't import; app calls use `timeout=10`, no retry |
+| Structured logging | **False in the app** | `logging_config.py` (JSON) is imported by nothing; app uses `print` and plain `logging` |
+| JWT authentication | True, partial | `auth.py` (python-jose, bcrypt); register/login/me routes; most routes don't require it |
+| 37-test pytest suite | True count, misleading | 37 tests, all on modules the app doesn't run; `test_accuracy.py` can't fail (T0.2a) |
+| Deployed with Docker Compose and GitHub Actions to Digital Ocean | Was true | Config exists; droplet is gone (D9) |
+
+Metrics: 20 Python files; 24 HTTP routes + 1 websocket; 3 ORM tables; resume claims checked = 15 (true 7, partial or outdated 5, false 3). Suite unchanged (no code touched): bare `pytest` → `38 passed, 9 warnings in 4.76s`.
 
 ### 2026-12-02 · plan audit (no task id)
 
