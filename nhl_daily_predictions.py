@@ -418,6 +418,44 @@ class NHLDataFetcher:
             team_name = self.moneypuck.abbrev_to_name.get(team_abbrev, team_abbrev)
             return self.moneypuck.get_team_roster(team_name)
 
+
+def _or_unavailable(value) -> str:
+    return "unavailable" if value is None else str(value)
+
+
+def _record_line(stats: Dict) -> str:
+    """'W-L-OTL (P pts)' from official standings, or 'unavailable' (never estimated)."""
+    if any(stats.get(k) is None for k in ("wins", "losses", "ot_losses", "points")):
+        return "unavailable"
+    return f"{stats['wins']}-{stats['losses']}-{stats['ot_losses']} ({stats['points']} pts)"
+
+
+def heuristic_probabilities(home_stats: Dict, away_stats: Dict) -> tuple:
+    """Fallback win probabilities (home %, away %) from point %, goal differential,
+    last-10 form and home ice. Missing record fields count as neutral (0.5)."""
+
+    def last10_winpct(s):
+        try:
+            w, l, o = (float(x) for x in str(s.get("last_10")).split("-"))
+            return w / max(1.0, w + l + o)
+        except (TypeError, ValueError):
+            return 0.5
+
+    def score(s):
+        pct = s.get("point_pct")
+        pct = 0.5 if pct is None else float(pct)                    # 0..1
+        gd = float(s.get("goal_diff") or 0)
+        gp = max(1.0, float(s.get("games_played") or 1))
+        gd_norm = 0.5 + 0.5 * max(-1.0, min(1.0, gd / max(10.0, gp)))  # 0..1
+        return 0.6 * pct + 0.25 * gd_norm + 0.15 * last10_winpct(s)
+
+    home_score = score(home_stats) + 0.05  # home-ice advantage
+    away_score = score(away_stats)
+    total = max(1e-6, home_score + away_score)
+    h_prob = int(round(home_score * 100 / total))
+    return h_prob, 100 - h_prob
+
+
 class MatchupAnalyzer:
     """AI-powered NHL matchup analysis"""
     
@@ -641,29 +679,7 @@ CRITICAL FORMATTING RULES:
             used_fallback = False
             if (h_prob, a_prob) == (50, 50) and conf is None:
                 used_fallback = True
-                # Heuristic: point percentage + goal differential + last-10, with home advantage
-                def last10_winpct(s):
-                    try:
-                        l10 = str(s.get("last_10", "0-0-0")).split("-")
-                        w = float(l10[0]); l = float(l10[1]); o = float(l10[2])
-                        tot = max(1.0, w + l + o)
-                        return w / tot
-                    except Exception:
-                        return 0.5
-
-                def score(s):
-                    pct = float(s.get("point_pct", 0))                   # 0..1
-                    gd = float(s.get("goal_diff", 0))
-                    gp = max(1.0, float(s.get("games_played", 1)))
-                    gd_norm = 0.5 + 0.5 * max(-1.0, min(1.0, gd / max(10.0, gp)))  # 0..1
-                    l10 = last10_winpct(s)                                 # 0..1
-                    return 0.6 * pct + 0.25 * gd_norm + 0.15 * l10
-
-                home_score = score(home_stats) + 0.05  # stronger home ice advantage
-                away_score = score(away_stats)
-                total = max(1e-6, home_score + away_score)
-                h_prob = int(round(home_score * 100 / total))
-                a_prob = 100 - h_prob
+                h_prob, a_prob = heuristic_probabilities(home_stats, away_stats)
                 # derive a simple confidence from margin
                 margin = abs(h_prob - a_prob)
                 conf = max(3, min(9, int(round(margin / 10)) + 4))
@@ -761,28 +777,28 @@ JSON: {{"home_prob": XX, "away_prob": YY, "confidence": X}}
 Use integers for percentages. Ensure XX + YY = 100.
 
 HOME: {home_stats['team_name']}
-Record: {home_stats['wins']}-{home_stats['losses']}-{home_stats['ot_losses']} ({home_stats['points']} pts)
-Home Record: {home_stats['home_record']}
+Record: {_record_line(home_stats)}
+Home Record: {_or_unavailable(home_stats.get('home_record'))}
 Goals: {home_stats['goals_for']} for, {home_stats['goals_against']} against
 Expected Goals (MoneyPuck): {home_stats.get('xGoalsFor', 'N/A')} xGF, {home_stats.get('xGoalsAgainst', 'N/A')} xGA
 Corsi For %: {home_stats.get('corsiFor', 'N/A')}%
 Shooting %: {home_stats.get('shooting_pct', 'N/A')}% | Save %: {home_stats.get('save_pct', 'N/A')}%
 Power Play: {home_stats.get('pp_pct', 'N/A')}% | Penalty Kill: {home_stats.get('pk_pct', 'N/A')}%
-Last 10: {home_stats['last_10']}
-Streak: {home_stats['streak']}
+Last 10: {_or_unavailable(home_stats.get('last_10'))}
+Streak: {_or_unavailable(home_stats.get('streak'))}
 
 AWAY: {away_stats['team_name']}
-Record: {away_stats['wins']}-{away_stats['losses']}-{away_stats['ot_losses']} ({away_stats['points']} pts)
-Road Record: {away_stats['road_record']}
+Record: {_record_line(away_stats)}
+Road Record: {_or_unavailable(away_stats.get('road_record'))}
 Goals: {away_stats['goals_for']} for, {away_stats['goals_against']} against
 Expected Goals (MoneyPuck): {away_stats.get('xGoalsFor', 'N/A')} xGF, {away_stats.get('xGoalsAgainst', 'N/A')} xGA
 Corsi For %: {away_stats.get('corsiFor', 'N/A')}%
 Shooting %: {away_stats.get('shooting_pct', 'N/A')}% | Save %: {away_stats.get('save_pct', 'N/A')}%
 Power Play: {away_stats.get('pp_pct', 'N/A')}% | Penalty Kill: {away_stats.get('pk_pct', 'N/A')}%
-Last 10: {away_stats['last_10']}
-Streak: {away_stats['streak']}
+Last 10: {_or_unavailable(away_stats.get('last_10'))}
+Streak: {_or_unavailable(away_stats.get('streak'))}
 
-Data source: MoneyPuck.com - Advanced NHL Analytics"""
+Data sources: NHL standings (records, last 10, streak, home/road), MoneyPuck.com (advanced analytics)"""
 
 # Initialize analyzer
 analyzer = MatchupAnalyzer(client) if client else None

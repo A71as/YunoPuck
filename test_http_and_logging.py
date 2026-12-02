@@ -249,8 +249,10 @@ def test_setup_logging_json_emits_parseable_json(restore_root_logging, capsys):
     assert record["games"] == 12
 
 
-def test_app_configures_json_logging(restore_root_logging):
+def test_app_configures_json_logging(restore_root_logging, monkeypatch):
+    """JSON is the default when LOG_FORMAT is not set."""
     import importlib
+    monkeypatch.delenv("LOG_FORMAT", raising=False)
     import nhl_daily_predictions as app
     importlib.reload(app)
     from logging_config import JSON_FORMATTER_CLASS

@@ -1,0 +1,115 @@
+{
+ "standings": [
+  {
+   "teamName": {
+    "default": "New Jersey Devils",
+    "fr": "Devils du New Jersey"
+   },
+   "teamAbbrev": {
+    "default": "NJD"
+   },
+   "teamCommonName": {
+    "default": "Devils"
+   },
+   "placeName": {
+    "default": "New Jersey"
+   },
+   "gamesPlayed": 28,
+   "wins": 20,
+   "losses": 8,
+   "otLosses": 0,
+   "points": 40,
+   "pointPctg": 0.714286,
+   "streakCode": "W",
+   "streakCount": 5,
+   "l10Wins": 7,
+   "l10Losses": 3,
+   "l10OtLosses": 0,
+   "homeWins": 13,
+   "homeLosses": 3,
+   "homeOtLosses": 0,
+   "roadWins": 7,
+   "roadLosses": 5,
+   "roadOtLosses": 0,
+   "goalFor": 106,
+   "goalAgainst": 83,
+   "goalDifferential": 23,
+   "date": "2026-12-02",
+   "seasonId": 20262027
+  },
+  {
+   "teamName": {
+    "default": "Utah Mammoth",
+    "fr": "Mammoth de l'Utah"
+   },
+   "teamAbbrev": {
+    "default": "UTA"
+   },
+   "teamCommonName": {
+    "default": "Mammoth"
+   },
+   "placeName": {
+    "default": "Utah"
+   },
+   "gamesPlayed": 29,
+   "wins": 15,
+   "losses": 11,
+   "otLosses": 3,
+   "points": 33,
+   "pointPctg": 0.568966,
+   "streakCode": "W",
+   "streakCount": 1,
+   "l10Wins": 5,
+   "l10Losses": 3,
+   "l10OtLosses": 2,
+   "homeWins": 7,
+   "homeLosses": 3,
+   "homeOtLosses": 2,
+   "roadWins": 8,
+   "roadLosses": 8,
+   "roadOtLosses": 1,
+   "goalFor": 97,
+   "goalAgainst": 100,
+   "goalDifferential": -3,
+   "date": "2026-12-02",
+   "seasonId": 20262027
+  },
+  {
+   "teamName": {
+    "default": "New York Rangers",
+    "fr": "Rangers de New York"
+   },
+   "teamAbbrev": {
+    "default": "NYR"
+   },
+   "teamCommonName": {
+    "default": "Rangers"
+   },
+   "placeName": {
+    "default": "NY Rangers"
+   },
+   "gamesPlayed": 27,
+   "wins": 14,
+   "losses": 12,
+   "otLosses": 1,
+   "points": 29,
+   "pointPctg": 0.537037,
+   "streakCode": "L",
+   "streakCount": 1,
+   "l10Wins": 5,
+   "l10Losses": 5,
+   "l10OtLosses": 0,
+   "homeWins": 10,
+   "homeLosses": 4,
+   "homeOtLosses": 0,
+   "roadWins": 4,
+   "roadLosses": 8,
+   "roadOtLosses": 1,
+   "goalFor": 72,
+   "goalAgainst": 75,
+   "goalDifferential": -3,
+   "date": "2026-12-02",
+   "seasonId": 20262027
+  }
+ ]
+}

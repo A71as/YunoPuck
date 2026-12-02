@@ -10,13 +10,16 @@ from typing import Dict, List, Optional
 import logging
 
 from api_utils import fetch_json, fetch_text
+from nhl_standings import StandingsService, default_standings, missing_record
 
 logger = logging.getLogger(__name__)
 
 class MoneyPuckService:
     """Service for fetching NHL data from MoneyPuck.com"""
-    
-    def __init__(self):
+
+    def __init__(self, standings: Optional[StandingsService] = None):
+        # Official W-L-OTL records come from the NHL standings endpoint, analytics from MoneyPuck
+        self.standings = standings or default_standings
         self.base_url = "https://moneypuck.com/moneypuck/playerData"
         self.season = self._get_current_season()
         self.team_data_cache = None
@@ -176,29 +179,23 @@ class MoneyPuckService:
                 pk_shots_against = float(pk_row.iloc[0].get('shotsOnGoalAgainst', 1))
                 pk_pct = ((pk_shots_against - pk_goals_against) / pk_shots_against * 100) if pk_shots_against > 0 else 75
             
-            # Extract key statistics
-            games_played = int(row.get('games_played', 30))
-            
-            # Estimate wins/losses from goal differential (rough approximation)
             goal_diff = goals_for - goals_against
-            estimated_points_pct = 0.5 + (goal_diff / games_played / 6.0) if games_played > 0 else 0.5
-            estimated_points_pct = max(0.2, min(0.8, estimated_points_pct))
-            
-            estimated_wins = int(games_played * estimated_points_pct * 0.6)
-            estimated_losses = int(games_played * (1 - estimated_points_pct) * 0.7)
-            estimated_ot_losses = games_played - estimated_wins - estimated_losses
-            
+
+            # Official record from NHL standings; None everywhere if unavailable (never estimated)
+            record = self.standings.get_record(team_abbrev)
+            record_source = "nhl_standings" if record else "unavailable"
+            record = record or missing_record()
+            if record["games_played"] is None:
+                record["games_played"] = int(row.get('games_played', 0)) or None
+
             stats = {
                 'team_name': team_name,
                 'abbrev': team_abbrev,
-                
-                # Record and standings (estimated from performance)
-                'wins': estimated_wins,
-                'losses': estimated_losses,
-                'ot_losses': max(0, estimated_ot_losses),
-                'games_played': games_played,
-                'points': estimated_wins * 2 + estimated_ot_losses,
-                
+
+                # Record, point %, streak, last-10, home/road splits (NHL standings)
+                **record,
+                'record_source': record_source,
+
                 # Actual scoring data from MoneyPuck
                 'goals_for': int(goals_for),
                 'goals_against': int(goals_against),
@@ -220,18 +217,7 @@ class MoneyPuckService:
                 'high_danger_shots_for': int(row.get('highDangerShotsFor', 0)),
                 'high_danger_shots_against': int(row.get('highDangerShotsAgainst', 0)),
                 'high_danger_goals_for': int(row.get('highDangerGoalsFor', 0)),
-                
-                # Point percentage
-                'point_pct': round(estimated_points_pct, 3),
-                
-                # Recent form (estimated)
-                'streak': 'W' if goal_diff > 5 else 'L' if goal_diff < -5 else 'OT',
-                'last_10': f"{min(estimated_wins, 10)}-{min(estimated_losses, 10)}-{min(estimated_ot_losses, 10)}",
-                
-                # Home/road splits (estimated 50/50)
-                'home_record': f"{estimated_wins//2}-{estimated_losses//2}-{estimated_ot_losses//2}",
-                'road_record': f"{estimated_wins - estimated_wins//2}-{estimated_losses - estimated_losses//2}-{estimated_ot_losses - estimated_ot_losses//2}",
-                
+
                 # MoneyPuck specific
                 'rating': None,  # Not in this dataset
             }
@@ -243,15 +229,12 @@ class MoneyPuckService:
             return self._get_default_stats(team_name, self.team_mapping.get(team_name, "UNK"))
     
     def _get_default_stats(self, team_name: str, abbrev: str) -> Dict:
-        """Return default stats when data is unavailable"""
+        """Return default stats when data is unavailable (no record is claimed)"""
         return {
             'team_name': team_name,
             'abbrev': abbrev,
-            'wins': 0,
-            'losses': 0,
-            'ot_losses': 0,
-            'games_played': 0,
-            'points': 0,
+            **missing_record(),
+            'record_source': 'unavailable',
             'goals_for': 0,
             'goals_against': 0,
             'goal_diff': 0,
@@ -263,11 +246,6 @@ class MoneyPuckService:
             'save_pct': 90.0,
             'pp_pct': 0.0,
             'pk_pct': 0.0,
-            'point_pct': 0.5,
-            'streak': 'N/A',
-            'last_10': '0-0-0',
-            'home_record': '0-0-0',
-            'road_record': '0-0-0',
             'rating': 0.0
         }
     
