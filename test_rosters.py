@@ -101,7 +101,7 @@ def test_prompt_without_roster_forbids_naming_players():
     stats = {"team_name": "New Jersey Devils", "goals_for": 1, "goals_against": 1}
     empty = {"top_forwards": [], "top_defense": [], "goalies": [], "source": "unavailable"}
 
-    prompt = app.MatchupAnalyzer(None)._build_analysis_prompt(stats, dict(stats, team_name="New York Rangers"),
+    prompt = app.MatchupAnalyzer()._build_analysis_prompt(stats, dict(stats, team_name="New York Rangers"),
                                                              empty, empty, None)
 
     assert "top-line forwards" not in prompt and "TBD" not in prompt

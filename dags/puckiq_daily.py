@@ -1,6 +1,7 @@
 """
 Daily PuckIQ pipeline: land new final games -> load DuckDB -> dbt build -> data-quality checks
--> score shots with the xG model -> forecast today's games (live forward test).
+-> score shots with the xG model (out-of-fold) -> forecast today's games (live forward test)
+-> export predictions to the app database.
 
 Every step is a function in ``puckiq.pipeline`` (tested without Airflow). Any
 task failure posts to Discord through ``on_failure_callback``; a failed data-
@@ -63,7 +64,12 @@ def puckiq_daily():
     def forecast() -> str:
         return pipeline.forecast()   # forward test: first prediction per upcoming game is kept
 
-    land() >> load_warehouse() >> dbt_build() >> data_quality() >> score_shots() >> forecast()
+    @task
+    def export_predictions() -> int:
+        return pipeline.export_predictions()   # into the app DB, where /api/analyze serves them
+
+    (land() >> load_warehouse() >> dbt_build() >> data_quality() >> score_shots() >> forecast()
+     >> export_predictions())
 
 
 puckiq_daily()

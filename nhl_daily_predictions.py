@@ -6,6 +6,7 @@ from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, Dict, Any, List, Literal
 from sqlalchemy.orm import Session
 import uvicorn
+import json
 import os
 from datetime import datetime, timedelta
 from api_utils import fetch_json
@@ -13,7 +14,6 @@ from logging_config import setup_logging
 from nhl_rosters import RosterService, default_rosters
 from nhl_html import get_html_template
 from teams import canonical_name, game_date_str, team_abbrev
-from openai import OpenAI
 from dotenv import load_dotenv
 import hashlib
 import asyncio
@@ -31,7 +31,7 @@ from game_result_scraper import run_scheduler
 import threading
 
 # Database and auth imports
-from database import get_db, Prediction, User, update_accuracy_stats
+from database import get_db, Prediction, ModelPrediction, User, update_accuracy_stats, SessionLocal
 from auth import (
     get_current_user, 
     require_current_user, 
@@ -50,7 +50,6 @@ setup_logging(log_level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("puckiq.app")
 
 # Configuration
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 NHL_API_BASE = "https://api-web.nhle.com/v1"  # For schedules and live scores
 MONEYPUCK_BASE = "https://moneypuck.com"  # For team stats and analytics
 
@@ -85,8 +84,6 @@ def store_prediction(db: Session, home_team: str, away_team: str, game_date, res
     db.commit()
     return row
 
-# Initialize OpenAI client
-client = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
 
 # Simple in-memory cache with TTL
 class PredictionCache:
@@ -382,275 +379,12 @@ def heuristic_probabilities(home_stats: Dict, away_stats: Dict) -> tuple:
 
 
 class MatchupAnalyzer:
-    """AI-powered NHL matchup analysis"""
-    
-    def __init__(self, openai_client):
-        self.client = openai_client
+    """Builds the narrative prompt for a matchup (planned Claude Haiku previews, T5.5).
+    Win probabilities never come from text: they come from the trained PuckIQ model (model_predictions)."""
+
+    def __init__(self):
         self.fetcher = NHLDataFetcher()
 
-    def _extract_probs_and_confidence(self, analysis: str, home_team: str, away_team: str):
-        """Best-effort extraction of probabilities and confidence from AI text.
-        Returns (home_prob:int, away_prob:int, confidence:Optional[int])."""
-        import re
-        if not analysis:
-            return 50, 50, None
-
-        text = analysis
-        home_prob = None
-        away_prob = None
-        confidence = None
-
-        # 1) Preferred explicit lines
-        m_home = re.search(r"Home\s*Team:\s*(\d{1,3})%", text, re.IGNORECASE)
-        m_away = re.search(r"Away\s*Team:\s*(\d{1,3})%", text, re.IGNORECASE)
-        if m_home and m_away:
-            home_prob = int(m_home.group(1))
-            away_prob = int(m_away.group(1))
-
-        # 2) JSON summary line e.g. JSON: {"home_prob":62, "away_prob":38, "confidence":8}
-        if home_prob is None or away_prob is None:
-            try:
-                import json
-                m_json_line = re.search(r"JSON:\s*(\{.*\})", text, re.IGNORECASE)
-                if m_json_line:
-                    jd = json.loads(m_json_line.group(1))
-                    if isinstance(jd, dict):
-                        if home_prob is None and isinstance(jd.get("home_prob"), (int, float)):
-                            home_prob = int(jd.get("home_prob"))
-                        if away_prob is None and isinstance(jd.get("away_prob"), (int, float)):
-                            away_prob = int(jd.get("away_prob"))
-                        if isinstance(jd.get("confidence"), (int, float)):
-                            confidence = int(jd.get("confidence"))
-            except Exception:
-                pass
-
-        # 3) Team-name anchored percentages
-        if home_prob is None:
-            pattern_home_name = re.escape(home_team)
-            m = re.search(rf"{pattern_home_name}[^\n%]*?(\d{{1,3}})%", text, re.IGNORECASE)
-            if m:
-                home_prob = int(m.group(1))
-        if away_prob is None:
-            pattern_away_name = re.escape(away_team)
-            m = re.search(rf"{pattern_away_name}[^\n%]*?(\d{{1,3}})%", text, re.IGNORECASE)
-            if m:
-                away_prob = int(m.group(1))
-
-        # 4) Any two percentages in order (fallback)
-        if home_prob is None or away_prob is None:
-            nums = [int(x) for x in re.findall(r"(\d{1,3})%", text)]
-            if len(nums) >= 2:
-                # assume first is home, second is away
-                home_prob = nums[0]
-                away_prob = nums[1]
-
-        # Confidence
-        if confidence is None:
-            m_conf = re.search(r"(\d{1,2})\s*/\s*10", text)
-            if m_conf:
-                confidence = int(m_conf.group(1))
-
-        # Defaults and normalization
-        if home_prob is None and away_prob is None:
-            home_prob, away_prob = 50, 50
-        elif home_prob is None and away_prob is not None:
-            away_prob = max(0, min(100, away_prob))
-            home_prob = max(0, min(100, 100 - away_prob))
-        elif home_prob is not None and away_prob is None:
-            home_prob = max(0, min(100, home_prob))
-            away_prob = max(0, min(100, 100 - home_prob))
-        else:
-            # Clamp and renormalize to sum 100 if off
-            home_prob = max(0, min(100, home_prob))
-            away_prob = max(0, min(100, away_prob))
-            total = home_prob + away_prob
-            if total != 100 and total > 0:
-                home_scaled = round(home_prob * 100 / total)
-                away_scaled = 100 - home_scaled
-                home_prob, away_prob = home_scaled, away_scaled
-
-        return int(home_prob), int(away_prob), (int(confidence) if confidence is not None else None)
-
-    def _extract_analysis_text(self, analysis: str) -> str:
-        """Extract only the ANALYSIS section (exclude percentages and confidence)."""
-        if not analysis:
-            return ""
-        import re
-        text = analysis
-        # Try to capture text under **ANALYSIS** heading until next heading or end
-        m = re.search(r"(?is)\*\*ANALYSIS\*\*\s*(.+?)(?:\n\s*\*\*[A-Z \-/]+\*\*|\Z)", text)
-        if m:
-            body = m.group(1).strip()
-        else:
-            # Fallback: drop lines that look like prob/conf and keep the rest
-            lines = []
-            for line in text.splitlines():
-                lt = line.strip()
-                if not lt:
-                    continue
-                if re.search(r"Home\s*Team:\s*\d+%", lt, re.IGNORECASE):
-                    continue
-                if re.search(r"Away\s*Team:\s*\d+%", lt, re.IGNORECASE):
-                    continue
-                if re.search(r"\bCONFIDENCE\b", lt, re.IGNORECASE):
-                    continue
-                if re.search(r"\d+\s*/\s*10", lt):
-                    continue
-                lines.append(line)
-            body = "\n".join(lines).strip()
-        return body
-    
-    def analyze_matchup(self, home_team: str, away_team: str, game_date: Optional[str] = None) -> Dict[str, Any]:
-        """Analyze matchup and generate AI prediction with win probabilities"""
-        
-        logger.info(f"📊 Fetching stats for: {home_team} (home) vs {away_team} (away)")
-        
-        # Fetch team stats
-        home_stats = self.fetcher.get_team_stats(home_team)
-        away_stats = self.fetcher.get_team_stats(away_team)
-        
-        logger.debug(f"🏠 Home stats: {home_stats}")
-        logger.debug(f"✈️  Away stats: {away_stats}")
-        
-        if "error" in home_stats or "error" in away_stats:
-            return {
-                "error": "Failed to fetch team data",
-                "home_stats": home_stats,
-                "away_stats": away_stats
-            }
-        
-        # Fetch roster info for player context
-        home_roster = self.fetcher.get_team_roster_summary(home_stats.get("abbrev", ""))
-        away_roster = self.fetcher.get_team_roster_summary(away_stats.get("abbrev", ""))
-        
-        logger.debug(f"🎯 Home roster ({home_team}): Forwards: {', '.join(home_roster.get('top_forwards', [])[:3])}, Defense: {', '.join(home_roster.get('top_defense', [])[:2])}, Goalies: {', '.join(home_roster.get('goalies', []))}") 
-        logger.debug(f"🎯 Away roster ({away_team}): Forwards: {', '.join(away_roster.get('top_forwards', [])[:3])}, Defense: {', '.join(away_roster.get('top_defense', [])[:2])}, Goalies: {', '.join(away_roster.get('goalies', []))}")
-        
-        # Build prompt for GPT
-        prompt = self._build_analysis_prompt(home_stats, away_stats, home_roster, away_roster, game_date)
-        
-        try:
-            # Use GPT-4o for advanced reasoning and analysis
-            response = self.client.chat.completions.create(
-                model="gpt-4o",
-                messages=[
-                    {
-                        "role": "system",
-                        "content": """You are an expert NHL analyst writing in the engaging style of a beat reporter. Provide matchup analysis with win probabilities.
-
-Your response MUST follow this EXACT format and structure:
-
-**WIN PROBABILITY**
-Home Team: XX%
-Away Team: YY%
-
-**ANALYSIS**
-[Opening paragraph: 2-3 sentences setting up the matchup like a game preview, mentioning teams, their status/streaks, and what makes this game compelling. Do NOT use bold text or bullets here.]
-
-**Current Form and Last-10 Trends:** [1-2 sentences comparing both teams' recent records and momentum]
-**Goal Differential and Goals Context:** [1-2 sentences on goals scored/conceded and what it reveals about each team's style]
-**Home vs Road Splits:** [1-2 sentences on home team's home record and away team's road record]
-**Schedule/Rest Factors:** [1 sentence on any momentum or rest implications from their records]
-**Style/Tempo Implications:** [1-2 sentences predicting game pace and style based on stats]
-
-**Projected Impact Players:**
-Home: [Pick specific names from the roster provided and explain why each player matters, e.g., "John Doe has been hot lately" or "Jane Smith excels on the power play"]
-Away: [Pick specific names from the roster provided and explain why each player matters]
-
-**Projected Starting Goalies:**
-Home: [Choose ONE goalie name from the goalies list provided] (projected starter based on roster)
-Away: [Choose ONE goalie name from the goalies list provided] (projected starter based on roster)
-Note: These are projections based on the roster; confirm with pregame reports.
-
-**Injuries/Notes:**
-[Only mention widely confirmed injuries; otherwise state: "No notable injuries confirmed as of today."]
-
-**CONFIDENCE**
-X/10 – [Brief reasoning in one sentence]
-
-CRITICAL FORMATTING RULES:
-- Use **Bold Text:** for all section headers (Current Form, Goal Differential, etc.)
-- Use bullet points (- ) ONLY for Projected Impact Players and Projected Starting Goalies sections
-- Do NOT use bullets or bold for the opening paragraph
-- Keep each section to 1-2 sentences maximum
-- Do NOT restate percentages or confidence scores in the ANALYSIS section
-- Use actual player names from the roster data provided
-- Percentages must add up to 100%
-- Be factual and grounded in provided stats only"""
-                    },
-                    {
-                        "role": "user",
-                        "content": prompt
-                    }
-                ],
-                max_completion_tokens=500
-            )
-            
-            analysis = response.choices[0].message.content
-            
-            logger.debug(f"🤖 AI Analysis:\n{analysis}\n")
-            
-            # Extract probabilities and confidence
-            h_prob, a_prob, conf = self._extract_probs_and_confidence(
-                analysis=analysis,
-                home_team=home_stats.get("team_name", home_team),
-                away_team=away_stats.get("team_name", away_team)
-            )
-
-            # Extract clean ANALYSIS text only (no percentages/confidence)
-            analysis_text = self._extract_analysis_text(analysis)
-
-            # Fallback simple model if parsing failed (e.g., 50/50 with no confidence)
-            if (h_prob, a_prob) == (50, 50) and conf is None:
-                h_prob, a_prob = heuristic_probabilities(home_stats, away_stats)
-                # derive a simple confidence from margin
-                margin = abs(h_prob - a_prob)
-                conf = max(3, min(9, int(round(margin / 10)) + 4))
-                if not analysis_text:
-                    winner = "home" if h_prob > a_prob else ("away" if a_prob > h_prob else "either")
-                    analysis_text = (
-                        "Key factors considered: current point percentage, normalized goal differential, recent (last-10) form, and home-ice advantage. "
-                        f"The model slightly favors the {winner} side based on these indicators."
-                    )
-
-            # Ensure we always have a confidence value
-            if conf is None:
-                margin = abs(h_prob - a_prob)
-                conf = max(3, min(9, int(round(margin / 10)) + 4))
-
-            # Ensure we always have a minimal analysis block
-            if not analysis_text or not str(analysis_text).strip():
-                analysis_text = (
-                    "Model returned no narrative; using calculated probabilities from standings, recent form, and goal differential."
-                )
-            
-            result = {
-                "success": True,
-                "home_team": home_stats.get("team_name", home_team),
-                "away_team": away_stats.get("team_name", away_team),
-                "game_date": game_date or "Next matchup",
-                "home_stats": home_stats,
-                "away_stats": away_stats,
-                "analysis": analysis,
-                "analysis_text": analysis_text,
-                "home_prob": h_prob,
-                "away_prob": a_prob,
-                "confidence": conf,
-                "generated_at": datetime.now().isoformat()
-            }
-            
-            logger.info(f"✅ Returning result: home={result['home_team']}, away={result['away_team']}")
-            logger.debug(f"   Parsed probs -> home: {h_prob}%, away: {a_prob}%, confidence: {conf if conf is not None else 'N/A'}")
-            
-            return result
-            
-        except Exception as e:
-            return {
-                "error": f"AI analysis failed: {str(e)}",
-                "home_stats": home_stats,
-                "away_stats": away_stats
-            }
-    
     def _build_analysis_prompt(self, home_stats: Dict, away_stats: Dict, home_roster: Dict, away_roster: Dict, game_date: Optional[str]) -> str:
         """Build prompt for AI analysis"""
         
@@ -725,8 +459,6 @@ Streak: {_or_unavailable(away_stats.get('streak'))}
 
 Data sources: NHL standings (records, last 10, streak, home/road), MoneyPuck.com (advanced analytics)"""
 
-# Initialize analyzer
-analyzer = MatchupAnalyzer(client) if client else None
 
 # Routes are defined in this file (nhl_html / analytics_html only hold page templates)
 
@@ -816,88 +548,101 @@ async def get_todays_games():
             detail=f"Failed to fetch today's games: {str(e)}"
         )
 
+def explain_prediction(home_team: str, away_team: str, home_prob: int, features: Dict[str, Any]) -> str:
+    """Plain-language summary of the model inputs behind a prediction."""
+    away_prob = 100 - home_prob
+    lines = [
+        "**PuckIQ model**: logistic regression on pre-game Elo, team expected goals for and against, "
+        "goal differential, form and rest. Trained on 2009-10 to 2024-25 and tested on 2025-26; "
+        "see metrics.md for its accuracy.",
+        "",
+        f"**Win probability:** {home_team} {home_prob}% · {away_team} {away_prob}%",
+        "",
+        "**What drives it:**",
+    ]
+    elo = features.get("elo_diff")
+    if elo is not None:
+        leader = home_team if elo >= 0 else away_team
+        lines.append(f"- Elo rating: {leader} is rated {abs(elo):.0f} points higher before home ice")
+    xf, xa = features.get("diff_xg_for"), features.get("diff_xg_against")
+    if xf is not None and xa is not None:
+        lines.append(f"- Expected goals, last 20 games: {home_team} creates {xf:+.2f} xG per game and allows "
+                     f"{xa:+.2f} compared with {away_team}")
+    hr, ar = features.get("home_rest"), features.get("away_rest")
+    if hr is not None and ar is not None:
+        def rest(days, b2b):
+            return "back-to-back" if b2b else f"{days:.0f} days' rest"
+        lines.append(f"- Rest: {home_team} {rest(hr, features.get('home_b2b'))}, "
+                     f"{away_team} {rest(ar, features.get('away_b2b'))}")
+    lines.append("- Home ice is built into the model")
+    return "\n".join(lines)
+
+
 @app.post("/api/analyze")
 async def analyze_matchup(request: dict):
-    """Analyze matchup and generate AI prediction"""
-    
-    if not analyzer:
-        raise HTTPException(
-            status_code=500,
-            detail="Analyzer not initialized. Please configure OPENAI_API_KEY."
-        )
-    
-    try:
-        # Normalize team names (e.g., "Mammoth" -> "Utah Hockey Club")
-        home_team = normalize_team_name(request.get("home_team", ""))
-        away_team = normalize_team_name(request.get("away_team", ""))
-        game_date = request.get("game_date") or datetime.now().strftime("%Y-%m-%d")
-        
-        logger.debug(f"📝 Normalized teams: {request.get('away_team')} -> {away_team}, {request.get('home_team')} -> {home_team}")
-        
-        # Check if predictions are locked for this game
-        try:
-            prediction_locks = await live_score_service.check_prediction_locks()
-            for lock in prediction_locks:
-                if (lock.get("home_team") == home_team and 
-                    lock.get("away_team") == away_team and 
-                    lock.get("is_locked", False)):
-                    raise HTTPException(
-                        status_code=423,  # 423 Locked
-                        detail=f"Predictions are locked for {away_team} @ {home_team}. Game has started or is in progress."
-                    )
-        except HTTPException:
-            raise
-        except Exception as e:
-            # If live score service fails, log but don't block predictions
-            logger.warning(f"⚠️ Warning: Could not check prediction locks: {e}")
-        
-        # Check cache first
-        cached_result = prediction_cache.get(home_team, away_team, game_date)
-        if cached_result:
-            logger.info(f"💾 Cache hit for {home_team} vs {away_team} on {game_date}")
-            return cached_result
-        
-        logger.info(f"\n🔍 Analyzing: {home_team} vs {away_team}")
-        result = analyzer.analyze_matchup(
-            home_team=home_team,
-            away_team=away_team,
-            game_date=game_date
-        )
-        
-        # Store in cache if successful
-        if "error" not in result:
-            prediction_cache.set(home_team, away_team, game_date, result)
-            logger.info(f"💾 Cached prediction for {home_team} vs {away_team}")
-            
-            # Store prediction in database for accuracy tracking
-            if result.get("home_prob") and result.get("away_prob") and result.get("confidence"):
-                # Get database session (use dependency injection pattern)
-                from database import SessionLocal
-                db = SessionLocal()
-                try:
-                    existing = store_prediction(db, home_team, away_team, game_date, result)
-                    logger.info("📊 Stored prediction in database")
+    """Serve the trained PuckIQ model's pre-game win probability for a game.
 
-                    # Add lock status and live scores to result
-                    if existing:
-                        result["is_locked"] = existing.is_locked
-                        result["game_status"] = existing.game_status
-                        result["live_home_score"] = existing.live_home_score
-                        result["live_away_score"] = existing.live_away_score
-                except Exception as db_error:
-                    db.rollback()
-                    logger.error(f"⚠️ Database error: {db_error}")
-                finally:
-                    db.close()
-        
-        logger.info("✅ Analysis complete!")
-        return result
+    Predictions are made each morning by the pipeline (forecast step) and exported to model_predictions;
+    this endpoint looks the game up by NHL game id, or by date and team names."""
+    home_team = normalize_team_name(request.get("home_team", ""))
+    away_team = normalize_team_name(request.get("away_team", ""))
+    game_date = game_date_str(request.get("game_date") or datetime.now().strftime("%Y-%m-%d"))
+    game_id = int(request.get("game_id") or 0)
+
+    # Check if predictions are locked for this game
+    try:
+        for lock in await live_score_service.check_prediction_locks():
+            if (lock.get("home_team") == home_team and lock.get("away_team") == away_team
+                    and lock.get("is_locked", False)):
+                raise HTTPException(status_code=423, detail=f"Predictions are locked for {away_team} @ {home_team}. "
+                                                            "Game has started or is in progress.")
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.exception(f"❌ Error during analysis: {str(e)}")
-        raise HTTPException(
-            status_code=500,
-            detail=f"Analysis failed: {str(e)}"
-        )
+        logger.warning(f"⚠️ Warning: Could not check prediction locks: {e}")
+
+    cached_result = prediction_cache.get(home_team, away_team, game_date)
+    if cached_result:
+        return cached_result
+
+    db = SessionLocal()
+    try:
+        row = db.get(ModelPrediction, game_id) if game_id else None
+        if row is None:
+            row = db.query(ModelPrediction).filter(
+                ModelPrediction.game_date == game_date,
+                ModelPrediction.home_team == home_team,
+                ModelPrediction.away_team == away_team,
+            ).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail=(
+                f"No PuckIQ prediction for {away_team} @ {home_team} on {game_date} yet. "
+                "The model predicts each day's games every morning (10:00 UTC)."))
+
+        home_prob = int(round(row.home_win_prob * 100))
+        away_prob = 100 - home_prob
+        confidence = max(1, min(10, 1 + round(abs(row.home_win_prob - 0.5) * 18)))
+        features = json.loads(row.features) if row.features else {}
+        text = explain_prediction(row.home_team, row.away_team, home_prob, features)
+        result = {
+            "success": True, "game_id": row.game_id, "game_date": row.game_date,
+            "home_team": row.home_team, "away_team": row.away_team,
+            "home_prob": home_prob, "away_prob": away_prob, "confidence": confidence,
+            "analysis_text": text, "analysis": text,
+            "source": "puckiq-model", "model_version": row.model_version, "features": features,
+        }
+        # record it for accuracy tracking (reconciled with the final score by the result scraper)
+        stored = store_prediction(db, row.home_team, row.away_team, row.game_date,
+                                  {"home_prob": home_prob, "away_prob": away_prob, "confidence": confidence,
+                                   "analysis": text})
+        result.update(is_locked=stored.is_locked, game_status=stored.game_status,
+                      live_home_score=stored.live_home_score, live_away_score=stored.live_away_score)
+    finally:
+        db.close()
+
+    prediction_cache.set(home_team, away_team, game_date, result)
+    return result
+
 
 @app.get("/api/accuracy")
 async def get_accuracy_stats(db: Session = Depends(get_db)):
@@ -1373,13 +1118,23 @@ async def get_prediction_locks():
             detail=f"Failed to check prediction locks: {str(e)}"
         )
 
+def _count_model_predictions() -> int:
+    db = SessionLocal()
+    try:
+        return db.query(ModelPrediction).count()
+    except Exception:
+        return 0
+    finally:
+        db.close()
+
+
 @app.get("/health")
 async def health_check():
     """Health check endpoint"""
     return {
         "status": "healthy",
         "service": "NHL Daily Predictions",
-        "openai_configured": client is not None,
+        "model_predictions": _count_model_predictions(),
         "live_scores_active": live_score_updater is not None,
         "timestamp": datetime.now().isoformat()
     }
@@ -1387,13 +1142,6 @@ async def health_check():
 if __name__ == "__main__":
     print("🏒 NHL Daily Predictions")
     print("=" * 50)
-    
-    if not OPENAI_API_KEY:
-        print("⚠️  WARNING: OPENAI_API_KEY not set!")
-        print("   Please add your OpenAI API key to .env file")
-        print()
-    else:
-        print("✅ OpenAI API configured")
     
     # Get port from environment variable (for Docker/cloud deployments)
     port = int(os.getenv("PORT", 8001))

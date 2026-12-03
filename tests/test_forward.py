@@ -46,6 +46,16 @@ def test_first_prediction_is_kept(setup):
     assert [r[0] for r in rows] == ["v1", "v1"] and all(r[1] != 0.99 for r in rows)
 
 
+def test_recorded_predictions_keep_the_model_inputs(setup):
+    import json
+    from puckiq.ml.forward import predict_upcoming, record_predictions
+    con, model, history, upcoming = setup
+    record_predictions(con, predict_upcoming(history, upcoming, model), model_version="v1")
+
+    features = json.loads(con.execute("select features from marts.forward_predictions order by game_id").fetchall()[0][0])
+    assert {"elo_diff", "diff_xg_for", "diff_xg_against", "home_rest", "away_rest"} <= set(features)
+
+
 def test_forward_scorecard_uses_final_results(setup):
     from puckiq.ml.forward import forward_scorecard, record_predictions
     con, model, history, upcoming = setup

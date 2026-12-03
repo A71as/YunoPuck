@@ -97,19 +97,23 @@ def _latest(artifacts: str, pattern: str) -> Optional[Path]:
 
 
 def score(warehouse: Optional[str] = None, artifacts: Optional[str] = None) -> str:
-    """Rescore every shot with the latest trained xG model (marts.shot_xg, marts.team_game_xg)."""
-    import joblib
-    from puckiq.ml.score import score_shots
+    """Rescore every shot out-of-fold with the selected xG recipe (each season by a model trained only on
+    the seasons before it), into marts.shot_xg and marts.team_game_xg. XGBoost runs on PUCKIQ_XGB_DEVICE
+    (default cpu; cuda where a GPU is available)."""
+    import json
+    from puckiq.ml.score import recipe_from_metrics, score_out_of_fold
     model_path = _latest(artifacts or str(REPO / "ml" / "artifacts"), "xg_test_*/model.pkl")
     if model_path is None:
         logger.warning("No trained xG model yet; skipping shot scoring")
         return "skipped: no xG model"
+    metrics = json.loads((model_path.parent / "metrics.json").read_text())
+    factory, window, version = recipe_from_metrics(metrics, device=os.getenv("PUCKIQ_XGB_DEVICE", "cpu"))
     con = tune(duckdb.connect(warehouse or warehouse_path()))
     try:
-        n = score_shots(con, joblib.load(model_path), model_version=model_path.parent.name)
+        plan = score_out_of_fold(con, factory, window=window, model_version=version)
     finally:
         con.close()
-    return f"scored {n} shots with {model_path.parent.name}"
+    return f"scored out-of-fold: {len(plan)} seasons with {version}"
 
 
 def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
@@ -132,6 +136,37 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     finally:
         con.close()
     return f"{new} new predictions for {len(upcoming)} upcoming games"
+
+
+def export_predictions(warehouse: Optional[str] = None, session_factory=None) -> int:
+    """Copy forward predictions from the warehouse into the app database (model_predictions), using the
+    app's canonical team names. Only games not exported yet are added. Returns how many were new."""
+    import sys
+    if str(REPO) not in sys.path:
+        sys.path.append(str(REPO))   # the app's modules (database, teams) live at the repo root
+    import database
+    from teams import canonical_name
+
+    con = duckdb.connect(warehouse or warehouse_path(), read_only=True)
+    try:
+        rows = con.execute("""select game_id, cast(game_date as varchar), home_team, away_team, home_win_prob,
+                                     model_version, features
+                              from marts.forward_predictions""").fetchall()
+    finally:
+        con.close()
+    database.Base.metadata.create_all(bind=database.engine) if session_factory is None else None
+    session = (session_factory or database.SessionLocal)()
+    try:
+        existing = {gid for (gid,) in session.query(database.ModelPrediction.game_id).all()}
+        new = [database.ModelPrediction(game_id=gid, game_date=day, home_team=canonical_name(home),
+                                        away_team=canonical_name(away), home_win_prob=p, model_version=version,
+                                        features=features)
+               for gid, day, home, away, p, version, features in rows if gid not in existing]
+        session.add_all(new)
+        session.commit()
+        return len(new)
+    finally:
+        session.close()
 
 
 def notify_failure(context: dict, webhook: Optional[str] = None, post: Callable = requests.post) -> bool:

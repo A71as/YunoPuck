@@ -86,6 +86,16 @@ def score_out_of_fold(con: duckdb.DuckDBPyConnection, factory: Factory, window: 
     return plan
 
 
+def recipe_from_metrics(metrics: dict, device: str = "cpu"):
+    """(factory, window, version) for the xG model described by a saved metrics.json."""
+    import re
+    from puckiq.ml.xg import logistic_factory, xgb_factory
+    hit = re.match(r"xgb_d(\d+)_lr([\d.]+)_n(\d+)", metrics["model_type"])
+    factory = xgb_factory(int(hit[1]), float(hit[2]), int(hit[3]), device=device) if hit else logistic_factory()
+    window = metrics.get("train_window") or 3
+    return factory, window, f"oof_{metrics['model_type']}_w{window}"
+
+
 def main(argv=None):
     import joblib
     parser = argparse.ArgumentParser(description="Score shots with an xG model")
@@ -101,14 +111,8 @@ def main(argv=None):
     try:
         if args.out_of_fold:
             import json
-            import re
-            from puckiq.ml.xg import logistic_factory, xgb_factory
-            m = json.loads(open(args.metrics).read())
-            hit = re.match(r"xgb_d(\d+)_lr([\d.]+)_n(\d+)", m["model_type"])
-            factory = (xgb_factory(int(hit[1]), float(hit[2]), int(hit[3]), device=args.device)
-                       if hit else logistic_factory())
-            plan = score_out_of_fold(con, factory, window=m.get("train_window") or 3,
-                                     model_version=f"oof_{m['model_type']}_w{m.get('train_window')}")
+            factory, window, version = recipe_from_metrics(json.loads(open(args.metrics).read()), device=args.device)
+            plan = score_out_of_fold(con, factory, window=window, model_version=version)
             for s, t in plan.items():
                 print(s, "<-", t)
         else:

@@ -124,7 +124,7 @@ def test_prompt_says_unavailable_instead_of_none():
                "goals_for": 95, "goals_against": 70}
     roster = {"top_forwards": [], "top_defense": [], "goalies": []}
 
-    prompt = app.MatchupAnalyzer(None)._build_analysis_prompt(missing, dict(missing, team_name="New York Rangers"),
+    prompt = app.MatchupAnalyzer()._build_analysis_prompt(missing, dict(missing, team_name="New York Rangers"),
                                                              roster, roster, None)
 
     assert "None" not in prompt

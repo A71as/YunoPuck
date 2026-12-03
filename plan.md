@@ -173,7 +173,7 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 ### Phase 4: orchestration and data quality
 
-- T4.1 `done` (full `airflow dags test` run succeeded 2026-12-03; Postgres export waits for T4.5) Daily DAG: land → load DuckDB raw → `dbt build` (via Cosmos, one thread) → DQ → export served tables to Postgres. DAG import tests in pytest.
+- T4.1 `done` (full `airflow dags test` run succeeded 2026-12-03; the export to the app DB is the DAG's last task since T5.4) Daily DAG: land → load DuckDB raw → `dbt build` (via Cosmos, one thread) → DQ → export served tables to Postgres. DAG import tests in pytest.
 - T4.2 `done` (checks run standalone via `python -m puckiq.quality`; wired into the DAG in T4.1) DQ task: row counts, freshness, duplicates, schema drift on raw JSON keys, null thresholds. Write results to `DQ_RESULTS`.
 - T4.3 `doing` (DQ alert code + tests done; Airflow failure callback and the live forced-failure screenshot need the DAG and the user's webhook) Alerts to a Discord webhook (D6) via Airflow failure callbacks and DQ threshold breaches. Prove it with a forced failure and a screenshot in the Log. (The webhook URL goes to the Human queue and lives only in `.env`.)
 - T4.4 `done` (after T4.1) Parameterized backfill DAG by season, safe to re-run.
@@ -184,7 +184,7 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 - T5.1 `done` (after T3.3) Feature mart for shots (distance, angle, shot type, strength state, rebound, rush). Train an xG model (scikit-learn), evaluate on a held-out season, save log loss and calibration as files and a `ML_METRICS` table.
 - T5.2 `done` (after T5.1) Score shots with the xG model in the pipeline; write to marts.
 - T5.3 `done` (after T5.2, per D7) Game win-probability model: logistic regression on team xG for and against (rolling), goalie goals saved above expected, rest days, back-to-backs and home ice. Train on past seasons, test on a held-out season. Report log loss, Brier score and a calibration curve against two baselines: "home team always wins" and the current points/goal-diff/last-10 heuristic. Save metrics as files and in `ML_METRICS`.
-- T5.4 `open` (after T5.3) Serve the model's probabilities in the predictions table and the app. Remove the GPT-4o call, the regex percentage parsing and the `openai` dependency. Accuracy stats now measure the trained model.
+- T5.4 `done` (2026-12-03) Serve the model's probabilities in the predictions table and the app. Remove the GPT-4o call, the regex percentage parsing and the `openai` dependency. Accuracy stats now measure the trained model.
 - T5.5 `open` (only if round 3 Q1 picks b) Narratives with Claude Haiku 5.5: one daily batch inside the DAG, structured JSON output, generated only from the model's output and stats. Add a DQ check that fails if a narrative contains a number not present in its input. The user sets up Anthropic API billing (separate from a claude.ai subscription).
 
 ### Phase 6: documentation and resume
@@ -228,6 +228,16 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-03 · T5.4 · the web app serves the trained model (GPT-4o removed)
+
+User: "start building the next steps of the project" (not the resume).
+- Test-first (`test_app_predictions.py`, 6 tests, plus 1 in `tests/test_forward.py` and 1 in `tests/test_pipeline.py`, all red first): the export copies predictions with canonical names and is idempotent; `/api/analyze` serves the model probability matched by game id or by date + team names, with no OpenAI key; 404 with a clear message when there's no prediction; records a `Prediction` for accuracy tracking; OpenAI is gone from the app and requirements.
+- Forward predictions now store their model inputs (`features` JSON). New app table `model_predictions` (`database.ModelPrediction`); `pipeline.export_predictions()` copies `marts.forward_predictions` into it; the daily DAG has a new last task, `export_predictions`.
+- `/api/analyze` rewritten: returns home/away %, a 1-10 confidence from the distance to 50/50, `source: "puckiq-model"`, `model_version`, and a plain-language explanation (Elo edge, xG for/against over the last 20 games, rest/back-to-backs, home ice). `MatchupAnalyzer` keeps only the narrative prompt builder (plumbing for the Haiku previews, T5.5). The OpenAI client, GPT-4o call, regex probability parsing and `openai` requirement are removed. `/health` reports the model prediction count. Front end sends the real NHL id when `game_id` is missing.
+- Daily `score_shots` is now out-of-fold (`pipeline.score` → `score_out_of_fold` with the recipe from the saved xG metrics; XGBoost device from `PUCKIQ_XGB_DEVICE`, default cpu). This keeps the audit's leak fix in the scheduled pipeline.
+- Real run: `forecast(2026-12-04)` → 4 new predictions with inputs; `export_predictions()` → 16 rows in the app DB; `POST /api/analyze` (NYI vs SJS) → 200, NYI 60 % / SJS 40 %, explanation: NYI Elo +58, xG +0.13 for / -0.17 against, both on 3 days' rest; `/health` → `model_predictions: 16`. The 12 predictions locked earlier for 2026-12-03 predate the `features` column, so their explanation has only the home-ice line.
+- Evidence: bare `pytest` → `230 passed, 1 skipped`; WSL DAG tests `10 passed`; `ruff check .` clean.
 
 ### 2026-12-03 · win-model audit: benchmarks, leak fix, Elo, why 2025-26 scored low
 

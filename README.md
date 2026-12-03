@@ -13,7 +13,7 @@ Every task, decision and piece of evidence is logged in [`plan.md`](plan.md), an
 | Full warehouse rebuild from raw files | **~34 s** (parallel batch load) |
 | dbt build on the full history | **33 / 33** models and tests passing in ~1m50s |
 | Data-quality checks (latest run) | **6 / 6** passing |
-| Automated tests | **222** passing, 0 warnings |
+| Automated tests | **230** passing, 0 warnings |
 
 **Expected goals (xG)**, tested on the held-out 2025-26 season (111,099 shots):
 
@@ -81,11 +81,11 @@ python -m puckiq.ml.xg --select --train 20222023 20232024 20242025 --test 202520
 
 Airflow (WSL/Linux): `bash scripts/airflow_wsl.sh test` runs the daily DAG once; `standalone` starts the UI.
 
-The web app: `python nhl_daily_predictions.py` (http://localhost:8001). It still shows GPT-4o previews until the trained model is wired in (roadmap). For Docker, set `JWT_SECRET_KEY` in `.env` first: the compose file runs in production mode and refuses a placeholder key.
+The web app: `python nhl_daily_predictions.py` (http://localhost:8001). It serves the model's predictions exported by the daily pipeline (`python -m puckiq.ml.forward` via the DAG's forecast + export steps). For Docker, set `JWT_SECRET_KEY` in `.env` first: the compose file runs in production mode and refuses a placeholder key.
 
 ## Tests
 
-`pytest`: 222 tests, all offline. Network calls are faked, real API payloads are captured once into `tests_fixtures/`, and dbt runs real builds against throwaway warehouses. Most new behavior was written test-first, and the bug fixes were each confirmed red-green. CI (`.github/workflows/ci.yml`) runs `ruff` and `pytest`.
+`pytest`: 230 tests, all offline. Network calls are faked, real API payloads are captured once into `tests_fixtures/`, and dbt runs real builds against throwaway warehouses. Most new behavior was written test-first, and the bug fixes were each confirmed red-green. CI (`.github/workflows/ci.yml`) runs `ruff` and `pytest`.
 
 ## Roadmap
 
@@ -101,7 +101,7 @@ Built (evidence in `plan.md`):
 
 Next:
 
-- [ ] Point the web app at the trained model's predictions (replaces the GPT-4o percentages)
+- [x] The web app serves the trained model's predictions with an explanation (GPT-4o removed)
 - [ ] Turn on the Discord alert (needs a webhook URL) and record a forced-failure test
 - [ ] S3 for the lake (a config switch; needs an AWS bucket)
 - [ ] Player identity across the NHL API and MoneyPuck

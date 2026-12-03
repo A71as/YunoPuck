@@ -6,6 +6,7 @@ earlier games), the trained win model predicts the home team's chance, and the
 first prediction per game is stored in ``marts.forward_predictions``. Once the
 game is final, ``forward_scorecard`` compares predictions with ``marts.fct_games``.
 """
+import json
 import math
 from typing import Optional
 
@@ -40,6 +41,8 @@ def predict_upcoming(history: pd.DataFrame, upcoming: pd.DataFrame, model) -> pd
         "game_id": rows["game_id"], "game_date": rows["game_date"],
         "home_team": rows["home_team"], "away_team": rows["away_team"],
         "home_win_prob": model.predict_proba(rows[FEATURES])[:, 1],
+        # the inputs behind each prediction, so the app can explain it
+        "features": [json.dumps({f: round(float(v), 4) for f, v in zip(FEATURES, r)}) for r in rows[FEATURES].to_numpy()],
     })
 
 
@@ -49,11 +52,14 @@ def record_predictions(con: duckdb.DuckDBPyConnection, preds: pd.DataFrame, mode
     con.execute("""create table if not exists marts.forward_predictions (
         game_id bigint primary key, game_date date, home_team varchar, away_team varchar,
         home_win_prob double, model_version varchar, predicted_at timestamp)""")
+    con.execute("alter table marts.forward_predictions add column if not exists features varchar")
     before = con.execute("select count(*) from marts.forward_predictions").fetchall()[0][0]
+    preds = preds if "features" in preds else preds.assign(features=None)
     con.register("new_preds", preds.assign(model_version=model_version))
     con.execute("""
-        insert into marts.forward_predictions
-        select game_id, cast(game_date as date), home_team, away_team, home_win_prob, model_version, now()
+        insert into marts.forward_predictions (game_id, game_date, home_team, away_team, home_win_prob,
+                                               model_version, predicted_at, features)
+        select game_id, cast(game_date as date), home_team, away_team, home_win_prob, model_version, now(), features
         from new_preds where game_id not in (select game_id from marts.forward_predictions)
     """)
     con.unregister("new_preds")

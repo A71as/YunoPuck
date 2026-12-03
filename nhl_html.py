@@ -911,7 +911,7 @@ def get_html_template():
                         
                         <div class="game-time">🕐 ${formatGameTime(game.time)}</div>
                         
-                        <button class="btn btn-primary" style="width: 100%;" onclick="analyzeGame(${index}, '${game.home_team}', '${game.away_team}', ${game.game_id || 0})" id="btn-${index}">
+                        <button class="btn btn-primary" style="width: 100%;" onclick="analyzeGame(${index}, '${game.home_team}', '${game.away_team}', ${game.game_id || game.event_id || 0})" id="btn-${index}">
                             Get AI Prediction
                         </button>
                         

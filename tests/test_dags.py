@@ -32,7 +32,8 @@ def chain(dag):
 
 def test_daily_dag_runs_the_steps_in_order(dagbag):
     dag = dagbag.dags["puckiq_daily"]
-    assert chain(dag) == ["land", "load_warehouse", "dbt_build", "data_quality", "score_shots", "forecast"]
+    assert chain(dag) == ["land", "load_warehouse", "dbt_build", "data_quality", "score_shots", "forecast",
+                          "export_predictions"]
     assert dag.max_active_runs == 1 and dag.catchup is False
 
 

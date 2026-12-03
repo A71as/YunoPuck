@@ -112,6 +112,21 @@ class Prediction(Base):
         return f"<Prediction({self.away_team} @ {self.home_team} on {self.game_date})>"
 
 
+class ModelPrediction(Base):
+    """Pre-game win probability from the trained PuckIQ model, exported by the pipeline
+    (marts.forward_predictions). The web app serves these instead of LLM-generated numbers."""
+    __tablename__ = "model_predictions"
+
+    game_id = Column(Integer, primary_key=True)                 # NHL game id
+    game_date = Column(String(10), nullable=False, index=True)  # YYYY-MM-DD
+    home_team = Column(String(100), nullable=False, index=True)  # canonical names (teams.py)
+    away_team = Column(String(100), nullable=False, index=True)
+    home_win_prob = Column(Float, nullable=False)              # 0..1
+    model_version = Column(String(100), nullable=False)
+    features = Column(Text, nullable=True)                     # JSON: the model inputs behind the probability
+    predicted_at = Column(DateTime, default=utcnow)
+
+
 class AccuracyStats(Base):
     """Aggregated accuracy statistics (for quick lookups)"""
     __tablename__ = "accuracy_stats"

@@ -84,6 +84,33 @@ def test_model_steps_skip_cleanly_without_a_trained_model(tmp_path):
         "skipped: no win-probability model"
 
 
+def test_daily_scoring_is_out_of_fold(tmp_path):
+    """The daily score step must not reintroduce in-sample xG: every season is scored by earlier seasons' model."""
+    import json
+    import duckdb
+    from test_xg import synthetic_shots
+    from puckiq.pipeline import score
+    shots = synthetic_shots(n_per_season=150, seasons=(20212022, 20222023, 20232024))
+    shots["game_id"] = shots["season"] * 1000 + (shots.index % 150) // 30
+    shots["event_id"], shots["is_home"], shots["game_type"] = shots.index + 1, shots.index % 2 == 0, 2
+    con = duckdb.connect(str(tmp_path / "wh.duckdb"))
+    con.execute("create schema marts")
+    con.register("s", shots)
+    con.execute("create table marts.fct_shot_attempts as select * from s")
+    con.execute("create table marts.fct_games as select distinct game_id, 'NJD' home_abbrev, 'NYR' away_abbrev from s")
+    con.close()
+    art = tmp_path / "artifacts" / "xg_test_20232024"
+    art.mkdir(parents=True)
+    (art / "model.pkl").write_bytes(b"unused")
+    (art / "metrics.json").write_text(json.dumps({"model_type": "logistic_spline", "train_window": 1}))
+
+    msg = score(warehouse=str(tmp_path / "wh.duckdb"), artifacts=str(tmp_path / "artifacts"))
+
+    assert msg.startswith("scored out-of-fold")
+    con = duckdb.connect(str(tmp_path / "wh.duckdb"))
+    assert con.execute("select min(model_version) from marts.shot_xg").fetchone()[0].startswith("oof_")
+
+
 def test_failure_callback_posts_dag_task_and_error():
     from puckiq.pipeline import notify_failure
     posts = []
