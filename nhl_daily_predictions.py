@@ -1,7 +1,6 @@
 from fastapi import FastAPI, HTTPException, Depends, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from middleware import RateLimitMiddleware, rules_from_env
-from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, Field
 from typing import Optional, Dict, Any, List, Literal
@@ -13,7 +12,7 @@ from datetime import datetime, timedelta
 from api_utils import fetch_json
 from logging_config import setup_logging
 from nhl_rosters import RosterService, default_rosters
-from nhl_html import get_html_template
+import site_pages
 from teams import canonical_name, game_date_str, team_abbrev
 from dotenv import load_dotenv
 import hashlib
@@ -468,27 +467,9 @@ Streak: {_or_unavailable(away_stats.get('streak'))}
 Data sources: NHL standings (records, last 10, streak, home/road), MoneyPuck.com (advanced analytics)"""
 
 
-# Routes are defined in this file (nhl_html / analytics_html only hold page templates)
+# HTML pages (/, /analytics, /model) and /static live in site_pages.py
+site_pages.install(app)
 
-@app.get("/", response_class=HTMLResponse)
-async def root():
-    """Home page showing today's NHL games"""
-    return get_html_template()
-
-@app.get("/analytics", response_class=HTMLResponse)
-async def analytics_dashboard():
-    """Analytics dashboard with charts and performance metrics"""
-    from analytics_html import get_analytics_html_template
-    return get_analytics_html_template()
-
-@app.get("/live-scores-test", response_class=HTMLResponse)
-async def live_scores_test():
-    """Serve the live scores test page"""
-    try:
-        with open("test_live_scores.html", "r", encoding="utf-8") as f:
-            return f.read()
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Test page not found")
 
 @app.get("/api/games/{date}")
 async def get_games_by_date(date: str):

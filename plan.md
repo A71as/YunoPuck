@@ -11,7 +11,7 @@ State lives in this file. A fresh session should be able to continue from it alo
 - 2026-12-03, second device (`C:\Users\lizal\SkateIQ`, Python 3.14.5, fresh `.venv`, no `lake/` or `warehouse/` copied yet): preflight `254 passed, 1 skipped, 1 warning` (the warning is new: Starlette deprecates `httpx` in its TestClient on this machine's newer versions). T0.5 done here: `260 passed, 1 skipped, 1 warning`. `metrics.md` was not regenerated (it needs the warehouse).
 - T3.5 done here too: `262 passed, 1 skipped, 1 warning`.
 - T1.1 done here: Docker Desktop installed, `.env` made with `scripts/make_env.py`, the Compose stack runs, and the 2025-26 backfill DAG ran in it. Suite `293 passed, 1 skipped, 1 warning`. The stack's lake and warehouse hold only 2025-26; the daily DAG stays paused here (no `model.pkl` files on this machine, and the forward test runs on one machine only).
-- 2026-12-03, back on the first device (`C:\Users\Atlas\Coding\SkateIQ`): pulled the second device's 5 commits, preflight `293 passed, 1 skipped`. T2.2 done: `303 passed, 1 skipped`. T2.4 done: `318 passed, 1 skipped`.
+- 2026-12-03, back on the first device (`C:\Users\Atlas\Coding\SkateIQ`): pulled the second device's 5 commits, preflight `293 passed, 1 skipped`. T2.2 done: `303 passed, 1 skipped`. T2.4 done: `318 passed, 1 skipped`. Site revamp (Friday slice) done: `377 passed, 1 skipped`.
 - Next tasks I can do without the user: T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
 - Waiting on the user: T4.3 Discord webhook, T1.2 AWS bucket, T0.9 droplet, T5.5 Anthropic key (only if chosen).
 - Not in git, so a new device starts without them:
@@ -245,6 +245,42 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-03 · Site revamp, Friday slice: hockey theme with team picker, team logos, "Our Model" page (done)
+
+User: a senior front-end checklist for a three-part revamp (hockey UI, "Our Model" page, logos instead of emoji), then "Let's go through all the open questions and continue development". The checklist and the 10 decisions are in `docs/site-revamp-checklist.md`; its last section says what's done, partly done and not started.
+- **Stack (Q10):** the pages moved from Python strings (`nhl_html.py`, `analytics_html.py`, both removed) to Jinja2 templates (`templates/`) and static files (`static/css`, `static/js`, `static/img`). Routes live in `site_pages.py`, which is installed into the app. `jinja2>=3.1` was added to `requirements.txt`.
+- **Theme (Q1, Q2):** a dark "boards" palette by default, and a "Your team" picker that re-themes the whole site, stored in localStorage and applied before first paint. `team_themes.py` derives each team's accent, accent ink, accent text and bar color so that contrast passes WCAG (≥3:1 for shapes, ≥4.5:1 for text) for all 32 teams. The SVG puck wordmark takes the team's colors.
+- **Logos (Q3):** NHL CDN SVGs keyed by abbreviation. If a logo fails, an abbreviation badge replaces it. The footer has the trademark disclaimer "not affiliated with or endorsed by the NHL" and the MoneyPuck credit.
+- **"Our Model" (`/model`; Q4–Q7):**
+  - Every number comes from `src/puckiq/site_summary.py`. The new last DAG task, `export_model_summary`, reads the same artifacts as `metrics.md` and writes `warehouse/model_summary.json` (overridable with `PUCKIQ_MODEL_SUMMARY`).
+  - Hero: 24,880 games; xG 12.4% better than the baseline; win model 53.5% vs 52.2% for always-home on 2025-26 (the old heuristic's 52.9% appears in the text); 16 live picks locked, with "first results after tonight's games" until any are graded.
+  - The page also has plain-language steps, xG and win calibration charts, the latest locked predictions, and four collapsed deep-dive sections. CTAs are GitHub and LinkedIn only.
+  - `baseline_home_rate` (0.544) is the *training* home-win rate, so the summary adds a test-season `always_home_accuracy` (0.522).
+  - Claims the repo can't back (a "rush" feature, "better calibrated", "six in ten") were removed.
+- **Fixes along the way:**
+  - The analytics page used `horizontalBar`, which Chart.js 3+ removed. Chart.js is now pinned at 4.4.1.
+  - The accuracy tiles on `/` read `data.accuracy`, but `/api/accuracy` returns `overall` / `time_based`. The browser check below caught it (TypeError in the console), and it's fixed.
+  - `/live-scores-test` returns 404 unless `PUCKIQ_DEV_PAGES=1`.
+- **Tests:**
+  - New: `tests/test_team_themes.py` (38), `tests/test_site_summary.py` (8), `tests/test_site_pages.py` (11).
+  - `tests/test_rename.py` now checks the templates' titles.
+  - `tests/test_dags.py` ends the chain with `export_model_summary` (12 passed in WSL).
+  - Red-green for the summary: counting every graded game as correct failed only the grading test (2 vs 1).
+- **Browser check (local app on port 8765):**
+  - All three pages render.
+  - Picking the Devils sets `data-team="NJD"`, saves it, and turns the accent `#CE1126`.
+  - A logo with an unknown code falls back to its badge.
+  - "Model prediction" shows a 51/49 bar in team colors.
+  - The "Why this pick" dialog takes focus, closes on Escape and returns focus.
+  - Both `/model` charts and all four `/analytics` charts render, and the deep dives start collapsed.
+  - No sideways scroll at 375 px.
+  - Not exercised in the browser: the neutral "Prediction not posted yet" notice (every game that day already had a prediction).
+- **Known gaps:**
+  - The Docker image leaves out `warehouse/`, so production `/model` says the numbers "aren't published yet" until the summary is wired into the deploy (T4.5 / T0.9).
+  - Fonts come from Google Fonts; self-hosting them needs an OK to download.
+  - Nothing is public until T0.9.
+- **Evidence:** bare `pytest` -> `377 passed, 1 skipped`; `ruff check .` -> `All checks passed!` (after removing an unused import); `sqlfluff lint models tests macros` -> `All Finished!`.
 
 ### 2026-12-03 · T2.4 · MoneyPuck shot and team files landed and validated; every player id resolves (done)
 

@@ -1,0 +1,113 @@
+"""Site revamp: Jinja2 pages with the hockey theme, team logos instead of emoji, and the 'Our Model' page."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+REPO = Path(__file__).resolve().parents[1]
+# The emoji the old pages used for teams and icons (🏒 😈 🗽 ⚔ 📊 🔥 …): none may come back.
+EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿⭐]")
+
+SUMMARY = {
+    "generated_at": "2026-12-03T12:00:00+00:00",
+    "data": {"games": 24880, "seasons": 21, "shot_attempts": 1696129, "first_season": 20052006, "last_season": 20262027},
+    "quality": [{"check": f"c{i}", "status": "pass"} for i in range(6)],
+    "xg": {"log_loss": 0.2181, "baseline_log_loss": 0.249, "improvement_pct": 12.4, "auc": 0.766, "brier": 0.059,
+           "goals_total": 7578, "xg_total": 7903.6, "n_train": 338714, "n_test": 111099, "test_season": 20252026,
+           "train_seasons": [20222023, 20232024, 20242025], "model_type": "xgb_d3_lr0.05_n600",
+           "calibration": [{"n": 10, "predicted": 0.05, "observed": 0.04}]},
+    "winprob": {"accuracy": 0.535, "baseline_heuristic_accuracy": 0.529, "always_home_accuracy": 0.522,
+                "log_loss": 0.687, "baseline_home_log_loss": 0.693, "brier": 0.247, "auc": 0.564, "n_test": 1312,
+                "n_train": 18202, "test_season": 20252026, "model_type": "logistic",
+                "coefficients": {"elo_diff": 0.33, "diff_xg_against": -0.14},
+                "calibration": [{"n": 131, "predicted": 0.44, "observed": 0.59}]},
+    "forward_test": {"predicted": 16, "graded": 0, "correct": 0, "accuracy": None, "first_date": "2026-12-03",
+                     "recent": [{"game_date": "2026-12-04", "away_team": "NYR", "home_team": "NJD",
+                                 "home_win_prob": 0.58, "result": None}]},
+}
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(tmp_path / "missing.json"))
+    monkeypatch.delenv("PUCKIQ_DEV_PAGES", raising=False)
+    import nhl_daily_predictions as app
+    return TestClient(app.app)
+
+
+def with_summary(monkeypatch, tmp_path, summary):
+    path = tmp_path / "model_summary.json"
+    path.write_text(json.dumps(summary), encoding="utf-8")
+    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(path))
+
+
+@pytest.mark.parametrize("path", ["/", "/analytics", "/model"])
+def test_every_page_renders_with_the_shared_shell(client, path):
+    r = client.get(path)
+    assert r.status_code == 200
+    html = r.text
+    assert "<title>PuckIQ" in html
+    assert 'href="/static/css/tokens.css"' in html and 'id="teamPicker"' in html
+    assert ':root[data-team="NJD"]' in html                     # team themes are inlined
+    assert "not affiliated with or endorsed by the NHL" in html  # logo disclaimer (decision Q3)
+    assert "MoneyPuck.com" in html                               # credit required by MoneyPuck's terms
+    assert not EMOJI.search(html)
+
+
+def test_the_active_page_is_marked_in_the_nav(client):
+    assert re.search(r'href="/model"\s+aria-current="page"', client.get("/model").text)
+    assert re.search(r'href="/"\s+aria-current="page"', client.get("/").text)
+
+
+def test_static_assets_are_served(client):
+    for path in ("/static/css/tokens.css", "/static/css/app.css", "/static/js/site.js", "/static/js/index.js",
+                 "/static/img/rink-lines.svg"):
+        assert client.get(path).status_code == 200, path
+
+
+def test_chart_library_is_pinned(client):
+    for path in ("/analytics", "/model"):
+        srcs = re.findall(r'src="(https://cdn\.jsdelivr\.net/[^"]+)"', client.get(path).text)
+        assert srcs and all("chart.js@4.4.1/" in s for s in srcs), srcs
+
+
+def test_no_emoji_or_emoji_map_left_in_the_site_source():
+    files = list((REPO / "templates").glob("*.html")) + list((REPO / "static").rglob("*.js")) + \
+        list((REPO / "static").rglob("*.css"))
+    assert files
+    for f in files:
+        text = f.read_text(encoding="utf-8")
+        assert not EMOJI.search(text), f
+        assert "teamEmojis" not in text and "getTeamEmoji" not in text, f
+
+
+def test_model_page_shows_the_pipelines_numbers(client, monkeypatch, tmp_path):
+    with_summary(monkeypatch, tmp_path, SUMMARY)
+    html = client.get("/model").text
+    assert "24,880" in html and "1,696,129" in html
+    assert "12.4%" in html                                       # xG vs baseline
+    assert "53.5%" in html and "52.2%" in html and "52.9%" in html   # win model next to both baselines
+    assert "2025-26" in html                                     # test season, written the way people read it
+    assert "first results after tonight" in html                 # nothing graded yet: no record claimed
+    assert "Connect on LinkedIn" in html and "View the code" in html
+
+
+def test_model_page_shows_the_live_record_once_games_are_graded(client, monkeypatch, tmp_path):
+    graded = json.loads(json.dumps(SUMMARY))
+    graded["forward_test"].update(graded=10, correct=6, accuracy=0.6)
+    with_summary(monkeypatch, tmp_path, graded)
+    html = client.get("/model").text
+    assert "6/10" in html and "Live record" in html
+
+
+def test_model_page_without_a_summary_says_so(client):
+    r = client.get("/model")
+    assert r.status_code == 200 and "aren't published yet" in r.text
+
+
+def test_dev_test_page_is_off_the_public_site(client, monkeypatch):
+    assert client.get("/live-scores-test").status_code == 404
+    monkeypatch.setenv("PUCKIQ_DEV_PAGES", "1")
+    assert client.get("/live-scores-test").status_code == 200

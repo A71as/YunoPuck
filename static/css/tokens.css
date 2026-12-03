@@ -1,0 +1,61 @@
+/* PuckIQ design tokens. Team accents (--accent, --accent-ink, --accent-text, --accent-bar) are set per
+   team by team_themes.theme_css() on <html data-team="...">; contrast is checked in tests/test_team_themes.py. */
+:root {
+  /* surfaces */
+  --boards: #0B1622;          /* page */
+  --surface: #152536;         /* cards, nav */
+  --surface-2: #1C3046;       /* raised: inputs, hover */
+  --line: rgba(244, 247, 250, 0.10);
+  --line-strong: rgba(244, 247, 250, 0.22);
+
+  /* text */
+  --ice: #F4F7FA;             /* 17:1 on boards */
+  --muted: #9AA8BA;           /* 7.5:1 on boards, 6.4:1 on surface */
+
+  /* fixed signal colors (not team-themed) */
+  --goal-red: #E4002B;        /* shapes and large text only on dark: 3.8:1 */
+  --goal-red-text: #FF5468;   /* red text on dark: 5.8:1 */
+  --blue-line-light: #4DA3FF; /* links and focus on dark: 6.9:1 */
+  --win: #3DDC97;
+  --loss: #FF7A85;
+
+  /* type */
+  --font-display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --text-xs: 0.8125rem;   /* 13px: labels only */
+  --text-sm: 0.875rem;
+  --text-md: 1rem;        /* 16px body */
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --text-2xl: 2.5rem;
+  --text-3xl: clamp(2.5rem, 6vw, 4.5rem);
+
+  /* spacing (8px grid) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px; --s8: 64px;
+
+  /* shape and motion */
+  --radius: 4px;
+  --radius-lg: 8px;
+  --focus: 0 0 0 3px var(--boards), 0 0 0 5px var(--blue-line-light);
+  --fast: 150ms;
+  --base: 250ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --max: 1200px;
+
+  /* old names used by page-specific CSS, mapped onto the new palette */
+  --bg-primary: var(--boards);
+  --bg-card: var(--surface);
+  --text-primary: var(--ice);
+  --text-secondary: var(--muted);
+  --border: var(--line);
+  --shadow-sm: none;
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --transition: transform var(--base) var(--ease), border-color var(--base) var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --fast: 0ms; --base: 0ms; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+                           transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}

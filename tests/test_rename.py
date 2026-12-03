@@ -86,9 +86,8 @@ def test_no_link_to_a_repo_that_does_not_exist_yet():
     assert not leftovers
 
 
-@pytest.mark.parametrize(
-    "module, func", [("nhl_html", "get_html_template"), ("analytics_html", "get_analytics_html_template")]
-)
-def test_page_titles_say_puckiq(module, func):
-    html = getattr(__import__(module), func)()
-    assert "<title>PuckIQ" in html
+@pytest.mark.parametrize("template", ["base.html", "index.html", "analytics.html", "model.html"])
+def test_page_titles_say_puckiq(template):
+    """The pages moved from nhl_html.py / analytics_html.py into Jinja2 templates (site revamp)."""
+    html = (ROOT / "templates" / template).read_text(encoding="utf-8")
+    assert re.search(r"\{% block title %\}PuckIQ", html)

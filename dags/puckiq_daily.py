@@ -78,10 +78,14 @@ def puckiq_daily():
     def land_moneypuck() -> dict:
         return pipeline.land_moneypuck()   # current season's MoneyPuck shots + teams; own branch
 
+    @task
+    def export_model_summary() -> str:
+        return pipeline.export_model_summary()   # numbers for the site's "Our Model" page
+
     land_snapshots()
     land_moneypuck()
     (land() >> load_warehouse() >> dbt_build() >> data_quality() >> score_shots() >> forecast()
-     >> export_predictions())
+     >> export_predictions() >> export_model_summary())
 
 
 puckiq_daily()

@@ -16,6 +16,8 @@ What to do when the pipeline fails, how to backfill, and how to rebuild the ware
 | `/api/analyze` rate limit per client | 30/min, burst 20 | `ANALYZE_RATE_PER_MINUTE`, `ANALYZE_RATE_BURST` |
 | Login/register rate limit per client | 10/min, burst 5 | `AUTH_RATE_PER_MINUTE`, `AUTH_RATE_BURST` |
 | Proxies trusted for `X-Forwarded-For` | `127.0.0.1,::1` | `FORWARDED_ALLOW_IPS` (in Docker behind the host's nginx: the bridge gateway, e.g. `172.17.0.1`) |
+| "Our Model" page data | `warehouse/model_summary.json` (written by the DAG's last task, `export_model_summary`) | `PUCKIQ_MODEL_SUMMARY` |
+| Developer page `/live-scores-test` | off (404) | `PUCKIQ_DEV_PAGES=1` |
 | Trained models | `ml/artifacts/{xg,winprob}_test_<season>/` | the newest matching folder is used |
 
 Airflow runs in WSL against its own copy of the data, at `~/puckiq-data`. Run `bash scripts/airflow_wsl.sh sync` to refresh that copy from the Windows checkout. It's kept on WSL's disk because reading across `/mnt/c` is about 20× slower.

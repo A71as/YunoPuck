@@ -120,6 +120,7 @@ infra/               local Docker Compose stack and the Airflow image
 tests/               pipeline, dbt, model and DAG tests
 scripts/             backfill progress, Airflow-in-WSL helper
 nhl_daily_predictions.py, *.py   the FastAPI app (to move under src/ later)
+site_pages.py, templates/, static/   the site: Jinja2 pages, team themes (team_themes.py), CSS/JS
 teams.py             team registry shared by the app and the pipeline
 GLOSSARY.md, docs/adr/           domain terms and architecture decisions
 docs/                architecture, runbook, data dictionary (generated)

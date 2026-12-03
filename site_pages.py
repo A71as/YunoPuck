@@ -1,0 +1,102 @@
+"""
+The site's HTML pages: Jinja2 templates (``templates/``) and static assets (``static/``).
+
+Every page shares ``base.html``: navigation, the team picker (a visitor's team re-themes the site; colors from
+``team_themes``), the NHL-logo disclaimer and the MoneyPuck credit. The "Our Model" page renders the summary
+the pipeline writes (``PUCKIQ_MODEL_SUMMARY``), so its numbers always come from the pipeline.
+"""
+import json
+import logging
+import os
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+
+from team_themes import TEAM_COLORS, theme, theme_css
+from teams import TEAMS
+
+logger = logging.getLogger(__name__)
+ROOT = Path(__file__).resolve().parent
+DEFAULT_SUMMARY = ROOT / "warehouse" / "model_summary.json"
+
+templates = Jinja2Templates(directory=str(ROOT / "templates"))
+router = APIRouter()
+
+
+# ---- template filters --------------------------------------------------
+
+def _season(value) -> str:
+    """20252026 -> '2025-26'."""
+    s = str(value)
+    return f"{s[:4]}-{s[6:8]}" if len(s) == 8 else s
+
+
+def _pct(value, digits: int = 1) -> str:
+    return "–" if value is None else f"{value * 100:.{digits}f}%"
+
+
+def _thousands(value) -> str:
+    return "–" if value is None else f"{int(value):,}"
+
+
+templates.env.filters.update(season=_season, season_start=lambda v: str(v)[:4], pct=_pct, thousands=_thousands)
+
+_THEME_CSS = theme_css()
+_TEAM_OPTIONS = sorted(((a, TEAMS[a]) for a in TEAM_COLORS), key=lambda t: t[1])
+_CLIENT_CONFIG = {
+    "teams": {a: TEAMS[a] for a in TEAM_COLORS},
+    "themes": {a: {"bar": t["bar"], "accent": t["accent"], "ink": t["accent_ink"]}
+               for a, t in ((a, theme(a)) for a in TEAM_COLORS)},
+}
+
+
+def _render(request: Request, name: str, active: str, **context) -> HTMLResponse:
+    return templates.TemplateResponse(request, name, {
+        "active": active, "theme_css": _THEME_CSS, "teams": _TEAM_OPTIONS, "client_config": _CLIENT_CONFIG, **context})
+
+
+def load_summary():
+    path = Path(os.getenv("PUCKIQ_MODEL_SUMMARY", str(DEFAULT_SUMMARY)))
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        logger.warning(f"Model summary at {path} unreadable: {e}")
+        return None
+
+
+# ---- pages ---------------------------------------------------------------
+
+@router.get("/", response_class=HTMLResponse)
+async def predictions_page(request: Request):
+    return _render(request, "index.html", "predictions")
+
+
+@router.get("/analytics", response_class=HTMLResponse)
+async def analytics_page(request: Request):
+    return _render(request, "analytics.html", "analytics")
+
+
+@router.get("/model", response_class=HTMLResponse)
+async def model_page(request: Request):
+    return _render(request, "model.html", "model", s=load_summary())
+
+
+@router.get("/live-scores-test", response_class=HTMLResponse, include_in_schema=False)
+async def live_scores_test():
+    """Developer page for the live-score feed; only served when PUCKIQ_DEV_PAGES=1."""
+    if os.getenv("PUCKIQ_DEV_PAGES") != "1":
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        return (ROOT / "test_live_scores.html").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Test page not found")
+
+
+def install(app) -> None:
+    app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
+    app.include_router(router)

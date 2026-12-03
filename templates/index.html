@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}PuckIQ · NHL predictions{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div class="container">
+    <span class="eyebrow">Tonight on the ice</span>
+    <h1>NHL game predictions</h1>
+    <p class="lede">Every pick is made by the PuckIQ model before puck drop and graded against the final score.
+      <a href="/model">How the model works</a>.</p>
+  </div>
+</header>
+
+<div class="container">
+  <section class="scoreboard" aria-label="Prediction record">
+    <div class="tile"><div class="tile-value" id="accuracyPercentage">–</div><div class="tile-label">Accuracy</div></div>
+    <div class="tile"><div class="tile-value" id="correctPredictions">–</div><div class="tile-label">Correct</div></div>
+    <div class="tile"><div class="tile-value" id="totalPredictions">–</div><div class="tile-label">Graded</div></div>
+    <div class="tile"><div class="tile-value" id="recentPredictions">–</div><div class="tile-label">This week</div></div>
+  </section>
+
+  <div class="controls">
+    <h2 class="date-badge" id="dateHeader" aria-live="polite">Loading today's games…</h2>
+    <label for="gameDate">Date</label>
+    <input type="date" id="gameDate">
+    <div class="btn-group">
+      <button class="btn btn-secondary" type="button" id="todayBtn">Today</button>
+      <button class="btn btn-secondary" type="button" id="refreshBtn">Refresh</button>
+    </div>
+  </div>
+
+  <div class="loading" id="loading" role="status">
+    <div class="spinner" aria-hidden="true"></div>
+    <p>Fetching the NHL schedule…</p>
+  </div>
+
+  <div class="games-grid" id="gamesGrid"></div>
+</div>
+
+<div class="modal" id="analysisModal" role="dialog" aria-modal="true" aria-labelledby="modalTeams">
+  <div class="modal-content">
+    <div class="modal-header">
+      <div class="modal-title" id="modalTeams">Why the model leans this way</div>
+      <button class="modal-close" type="button" id="modalClose" aria-label="Close">×</button>
+    </div>
+    <div class="modal-body" id="modalAnalysisContent"></div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/js/index.js" defer></script>{% endblock %}

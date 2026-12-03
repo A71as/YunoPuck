@@ -169,6 +169,23 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     return f"{new} new predictions for {len(upcoming)} upcoming games"
 
 
+def model_summary_path() -> str:
+    return os.getenv("PUCKIQ_MODEL_SUMMARY", str(REPO / "warehouse" / "model_summary.json"))
+
+
+def export_model_summary(warehouse: Optional[str] = None, artifacts: Optional[str] = None) -> str:
+    """Write the numbers behind the site's 'Our Model' page (the app can't read DuckDB)."""
+    from puckiq.site_summary import build_summary, write_summary
+    con = duckdb.connect(warehouse or warehouse_path(), read_only=True)
+    try:
+        summary = build_summary(con, artifacts or str(REPO / "ml" / "artifacts"))
+    finally:
+        con.close()
+    path = model_summary_path()
+    write_summary(summary, path)
+    return path
+
+
 def export_predictions(warehouse: Optional[str] = None, session_factory=None) -> int:
     """Copy forward predictions from the warehouse into the app database (model_predictions), using the
     app's canonical team names. Only games not exported yet are added. Returns how many were new."""
