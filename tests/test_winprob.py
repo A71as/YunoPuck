@@ -105,6 +105,16 @@ def test_heuristic_baseline_matches_the_app_formula(home, away):
     assert round(heuristic_home_prob(home, away) * 100) == app_home_pct
 
 
+def test_select_and_evaluate_win_model():
+    from puckiq.ml.winprob import select_and_evaluate
+    report = select_and_evaluate(synthetic_games(seasons=(20212022, 20222023, 20232024, 20242025)),
+                                 [20212022, 20222023, 20232024], 20242025, n_folds=2, device="cpu")
+    m = report["metrics"]
+    assert m["model_type"] in set(report["cv"]["candidate"])
+    assert 20242025 not in set(report["cv"]["val_season"])
+    assert m["log_loss"] < m["baseline_home_log_loss"]
+
+
 def test_predictions_are_probabilities_for_the_home_team():
     from puckiq.ml.winprob import train_and_evaluate
     preds = train_and_evaluate(synthetic_games(), [20222023, 20232024], 20242025)["predictions"]

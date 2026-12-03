@@ -228,6 +228,15 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-03 · GPU challengers and season-forward model selection (code done)
+
+- XGBoost 3.4.1 (CUDA build) on the RTX 4080 Super: 1M rows × 20 features, 300 trees, depth 6 → GPU 1.2 s vs CPU 2.6 s.
+- `puckiq.ml.select`: `season_forward_folds` (each of the last N training seasons validated on a model trained on the seasons before it) and `select_model` (lowest mean validation log loss wins). The test season is never passed in.
+- xG: candidates are the spline logistic model plus an XGBoost grid (depth 3/5/7 × learning rate 0.05/0.1, GPU); `select_and_evaluate` refits the winner on all training seasons and tests once; `cv.csv` saved. CLI `python -m puckiq.ml.xg --select --device cuda`.
+- Win model: logistic plus three small XGBoost configs (CPU; ~18k games), same selection; CLI `--select`.
+- Test-first (red: missing `puckiq.ml.select`, `xgb_factory`, `select_and_evaluate`): 5 new tests on synthetic data, including that the test season never appears in the CV table. Tests use `device="cpu"` so CI runs without a GPU.
+- Evidence: bare `pytest` → `214 passed, 1 skipped in 29.12s`; `ruff check .` clean. `scikit-learn`, `xgboost`, `joblib` added to `requirements.txt`.
+
 ### 2026-12-03 · using the hardware (user approved items 1–3 and WSL)
 
 - Machine: AMD Ryzen 7 9800X3D (8 cores / 16 threads), 31 GB RAM, NVIDIA RTX 4080 Super (16 GB, driver 610.88), Samsung 990 Pro NVMe.

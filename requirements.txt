@@ -13,6 +13,9 @@ pandas>=2.1.0  # Data analysis for MoneyPuck CSV data
 duckdb>=1.1.0  # Warehouse
 fsspec>=2024.6.0  # Lake storage (local folder or S3)
 dbt-duckdb>=1.8.0  # Transformations (dbt on DuckDB)
+scikit-learn>=1.5  # xG and win-probability models
+xgboost>=2.1  # GPU gradient-boosted challengers
+joblib>=1.4  # model artifacts
 httpx>=0.25.0  # Modern HTTP client
 
 # Environment & Configuration

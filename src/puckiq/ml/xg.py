@@ -61,7 +61,48 @@ def build_model() -> Pipeline:
     return Pipeline([("features", features), ("clf", LogisticRegression(max_iter=2000))])
 
 
-def train_and_evaluate(shots: pd.DataFrame, train_seasons: List[int], test_season: int) -> dict:
+ALL_FEATURES = FEATURES_SPLINE + FEATURES_NUMERIC + FEATURES_BOOL + FEATURES_CAT
+
+
+class Factory:
+    """A named recipe for an unfitted model, so candidates can be compared and the winner refit."""
+
+    def __init__(self, name: str, make):
+        self.name, self.make = name, make
+
+    def __call__(self):
+        return self.make()
+
+
+def logistic_factory() -> Factory:
+    return Factory("logistic_spline", build_model)
+
+
+def xgb_factory(max_depth: int = 5, learning_rate: float = 0.05, n_estimators: int = 400,
+                device: str = "cuda") -> Factory:
+    """Gradient-boosted trees (XGBoost). device='cuda' trains on the GPU; trees need no splines."""
+    def make():
+        from xgboost import XGBClassifier
+        features = ColumnTransformer([
+            ("num", "passthrough", FEATURES_SPLINE + FEATURES_NUMERIC + FEATURES_BOOL),
+            ("cat", OneHotEncoder(handle_unknown="ignore", min_frequency=20), FEATURES_CAT),
+        ])
+        clf = XGBClassifier(max_depth=max_depth, learning_rate=learning_rate, n_estimators=n_estimators,
+                            subsample=0.8, colsample_bytree=0.8, tree_method="hist", device=device,
+                            objective="binary:logistic", eval_metric="logloss", n_jobs=16)
+        return Pipeline([("features", features), ("clf", clf)])
+    return Factory(f"xgb_d{max_depth}_lr{learning_rate}_n{n_estimators}", make)
+
+
+GRIDS = {
+    "small": [dict(max_depth=3, learning_rate=0.1, n_estimators=150)],
+    "full": [dict(max_depth=d, learning_rate=lr, n_estimators=n)
+             for d in (3, 5, 7) for lr, n in ((0.05, 600), (0.1, 300))],
+}
+
+
+def train_and_evaluate(shots: pd.DataFrame, train_seasons: List[int], test_season: int,
+                       model_factory: Optional[Factory] = None) -> dict:
     if test_season in train_seasons:
         raise ValueError("test season must not be in the training seasons")
     shots = _prepare(shots)
@@ -70,14 +111,15 @@ def train_and_evaluate(shots: pd.DataFrame, train_seasons: List[int], test_seaso
     if train.empty or test.empty:
         raise ValueError(f"no shots for train {train_seasons} or test season {test_season}")
 
-    model = build_model().fit(train[FEATURES_SPLINE + FEATURES_NUMERIC + FEATURES_BOOL + FEATURES_CAT],
-                              train["is_goal"].astype(int))
+    model_factory = model_factory or logistic_factory()
+    model = model_factory().fit(train[ALL_FEATURES], train["is_goal"].astype(int))
     y = test["is_goal"].astype(int).to_numpy()
     p = model.predict_proba(test[FEATURES_SPLINE + FEATURES_NUMERIC + FEATURES_BOOL + FEATURES_CAT])[:, 1]
     base_rate = float(train["is_goal"].mean())
 
     metrics = {
         "model": "xg",
+        "model_type": model_factory.name,
         "train_seasons": list(train_seasons),
         "test_season": test_season,
         "n_train": int(len(train)),
@@ -104,6 +146,30 @@ def train_and_evaluate(shots: pd.DataFrame, train_seasons: List[int], test_seaso
     return {"metrics": metrics, "calibration": calibration, "by_strength": by_strength, "model": model}
 
 
+def select_and_evaluate(shots: pd.DataFrame, train_seasons: List[int], test_season: int,
+                        device: str = "cuda", n_folds: int = 3, grid: str = "full") -> dict:
+    """Pick logistic vs XGBoost configs by season-forward validation, refit the winner, test once."""
+    from puckiq.ml.select import select_model
+    if test_season in train_seasons:
+        raise ValueError("test season must not be in the training seasons")
+    factories = [logistic_factory()] + [xgb_factory(device=device, **g) for g in GRIDS[grid]]
+    prepared = _prepare(shots[shots["season"].isin(train_seasons)])
+
+    def fit_predict(factory):
+        def run(train, val):
+            return factory().fit(train[ALL_FEATURES], train["is_goal"].astype(int)).predict_proba(val[ALL_FEATURES])[:, 1]
+        return run
+
+    best, cv = select_model(prepared, train_seasons, {f.name: fit_predict(f) for f in factories},
+                            label="is_goal", n_folds=n_folds)
+    report = train_and_evaluate(shots, train_seasons, test_season,
+                                model_factory=next(f for f in factories if f.name == best))
+    report["metrics"]["selected_by"] = f"season-forward validation log loss ({n_folds} folds)"
+    report["metrics"]["cv_mean_log_loss"] = {k: round(v, 5) for k, v in cv.groupby("candidate")["log_loss"].mean().items()}
+    report["cv"] = cv
+    return report
+
+
 def save_report(report: dict, out_dir, con: Optional[duckdb.DuckDBPyConnection] = None) -> Path:
     """Write metrics.json, calibration.csv, by_strength.csv and model.pkl; append metrics to marts.ml_metrics."""
     import joblib
@@ -114,6 +180,8 @@ def save_report(report: dict, out_dir, con: Optional[duckdb.DuckDBPyConnection] 
     (out / "metrics.json").write_text(json.dumps(m, indent=2))
     report["calibration"].to_csv(out / "calibration.csv", index=False)
     report["by_strength"].to_csv(out / "by_strength.csv", index=False)
+    if "cv" in report:
+        report["cv"].to_csv(out / "cv.csv", index=False)
     joblib.dump(report["model"], out / "model.pkl")
     if con is not None:
         con.execute("create schema if not exists marts")
@@ -132,10 +200,20 @@ def main(argv=None):
     parser.add_argument("--test", type=int, required=True, help="held-out season, e.g. 20242025")
     parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
     parser.add_argument("--out", default="ml/artifacts")
+    parser.add_argument("--select", action="store_true",
+                        help="choose logistic vs XGBoost configs by season-forward validation before testing")
+    parser.add_argument("--device", default="cuda", help="XGBoost device: cuda (GPU) or cpu")
+    parser.add_argument("--grid", default="full", choices=sorted(GRIDS))
+    parser.add_argument("--folds", type=int, default=3)
     args = parser.parse_args(argv)
     con = duckdb.connect(args.warehouse)
     try:
-        report = train_and_evaluate(load_shots(con, seasons=args.train + [args.test]), args.train, args.test)
+        shots = load_shots(con, seasons=args.train + [args.test])
+        if args.select:
+            report = select_and_evaluate(shots, args.train, args.test, device=args.device,
+                                         n_folds=args.folds, grid=args.grid)
+        else:
+            report = train_and_evaluate(shots, args.train, args.test)
         out = save_report(report, args.out, con=con)
     finally:
         con.close()

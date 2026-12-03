@@ -105,24 +105,45 @@ def game_table(tg: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index()
 
 
-def train_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test_season: int) -> dict:
+def logistic_factory():
+    from puckiq.ml.xg import Factory
+    return Factory("logistic", lambda: Pipeline([("scale", StandardScaler()), ("clf", LogisticRegression(max_iter=1000))]))
+
+
+def xgb_factory(max_depth: int = 3, learning_rate: float = 0.05, n_estimators: int = 300, device: str = "cpu"):
+    from puckiq.ml.xg import Factory
+
+    def make():
+        from xgboost import XGBClassifier
+        return XGBClassifier(max_depth=max_depth, learning_rate=learning_rate, n_estimators=n_estimators,
+                             subsample=0.8, colsample_bytree=0.8, min_child_weight=20, tree_method="hist",
+                             device=device, objective="binary:logistic", eval_metric="logloss", n_jobs=16)
+    return Factory(f"xgb_d{max_depth}_lr{learning_rate}_n{n_estimators}", make)
+
+
+WIN_GRID = [dict(max_depth=d, learning_rate=0.05, n_estimators=n) for d, n in ((2, 300), (3, 300), (4, 200))]
+
+
+def train_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test_season: int,
+                       model_factory=None, games: pd.DataFrame = None) -> dict:
     if test_season in train_seasons:
         raise ValueError("test season must not be in the training seasons")
-    games = game_table(team_games)
+    games = game_table(team_games) if games is None else games
     train = games[games["season"].isin(train_seasons)]
     test = games[games["season"] == test_season]
     if train.empty or test.empty:
         raise ValueError(f"no games for train {train_seasons} or test season {test_season}")
 
-    model = Pipeline([("scale", StandardScaler()), ("clf", LogisticRegression(max_iter=1000))])
-    model.fit(train[FEATURES], train["home_won"])
+    model_factory = model_factory or logistic_factory()
+    model = model_factory().fit(train[FEATURES], train["home_won"])
     y = test["home_won"].to_numpy()
     p = model.predict_proba(test[FEATURES])[:, 1]
     home_rate = float(train["home_won"].mean())
     heur = test["heuristic_prob"].clip(1e-4, 1 - 1e-4).to_numpy()
 
     metrics = {
-        "model": "winprob", "train_seasons": list(train_seasons), "test_season": test_season,
+        "model": "winprob", "model_type": model_factory.name,
+        "train_seasons": list(train_seasons), "test_season": test_season,
         "n_train": int(len(train)), "n_test": int(len(test)),
         "log_loss": float(log_loss(y, p, labels=[0, 1])),
         "brier": float(brier_score_loss(y, p)),
@@ -140,9 +161,33 @@ def train_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test_
                    .agg(n=("home_won", "size"), mean_predicted=("home_win_prob", "mean"), observed_rate=("home_won", "mean"))
                    .reset_index())
     calibration["bin"] = calibration["bin"].astype(str)
-    coefs = dict(zip(FEATURES, model.named_steps["clf"].coef_[0].round(4).tolist()))
+    coefs = (dict(zip(FEATURES, model.named_steps["clf"].coef_[0].round(4).tolist()))
+             if hasattr(model, "named_steps") else
+             dict(zip(FEATURES, np.round(model.feature_importances_, 4).tolist())))
     return {"metrics": metrics, "calibration": calibration, "predictions": preds.drop(columns="bin"),
             "coefficients": coefs, "model": model}
+
+
+def select_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test_season: int,
+                        n_folds: int = 3, device: str = "cpu") -> dict:
+    """Pick logistic vs small XGBoost configs by season-forward validation, refit the winner, test once."""
+    from puckiq.ml.select import select_model
+    if test_season in train_seasons:
+        raise ValueError("test season must not be in the training seasons")
+    games = game_table(team_games)
+    factories = [logistic_factory()] + [xgb_factory(device=device, **g) for g in WIN_GRID]
+
+    def fit_predict(factory):
+        return lambda train, val: factory().fit(train[FEATURES], train["home_won"]).predict_proba(val[FEATURES])[:, 1]
+
+    best, cv = select_model(games[games["season"].isin(train_seasons)], train_seasons,
+                            {f.name: fit_predict(f) for f in factories}, label="home_won", n_folds=n_folds)
+    report = train_and_evaluate(team_games, train_seasons, test_season,
+                                model_factory=next(f for f in factories if f.name == best), games=games)
+    report["metrics"]["selected_by"] = f"season-forward validation log loss ({n_folds} folds)"
+    report["metrics"]["cv_mean_log_loss"] = {k: round(v, 5) for k, v in cv.groupby("candidate")["log_loss"].mean().items()}
+    report["cv"] = cv
+    return report
 
 
 def load_team_games(con: duckdb.DuckDBPyConnection, game_types=(2,)) -> pd.DataFrame:
@@ -164,6 +209,8 @@ def save_report(report: dict, out_dir, con: Optional[duckdb.DuckDBPyConnection] 
     (out / "metrics.json").write_text(json.dumps({**m, "coefficients": report["coefficients"]}, indent=2))
     report["calibration"].to_csv(out / "calibration.csv", index=False)
     report["predictions"].to_csv(out / "predictions.csv", index=False)
+    if "cv" in report:
+        report["cv"].to_csv(out / "cv.csv", index=False)
     joblib.dump(report["model"], out / "model.pkl")
     if con is not None:
         con.execute("create schema if not exists marts")
@@ -182,10 +229,15 @@ def main(argv=None):
     parser.add_argument("--test", type=int, required=True)
     parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
     parser.add_argument("--out", default="ml/artifacts")
+    parser.add_argument("--select", action="store_true", help="choose logistic vs XGBoost by season-forward validation")
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--folds", type=int, default=3)
     args = parser.parse_args(argv)
     con = duckdb.connect(args.warehouse)
     try:
-        report = train_and_evaluate(load_team_games(con), args.train, args.test)
+        tg = load_team_games(con)
+        report = (select_and_evaluate(tg, args.train, args.test, n_folds=args.folds, device=args.device)
+                  if args.select else train_and_evaluate(tg, args.train, args.test))
         out = save_report(report, args.out, con=con)
     finally:
         con.close()
