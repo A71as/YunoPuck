@@ -174,8 +174,12 @@ def model_summary_path() -> str:
     return os.getenv("PUCKIQ_MODEL_SUMMARY") or str(Path(warehouse_path()).parent / "model_summary.json")
 
 
-def export_model_summary(warehouse: Optional[str] = None, artifacts: Optional[str] = None) -> str:
-    """Write the numbers behind the site's 'Our Model' page (the app can't read DuckDB)."""
+def export_model_summary(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
+                         session_factory=None) -> str:
+    """Serve the numbers behind the site's 'Our Model' page (the app can't read DuckDB): one row in the app
+    database's model_summary table (replaced on every run), plus the JSON file as a fallback."""
+    import json
+    import sys
     from puckiq.site_summary import build_summary, write_summary
     con = duckdb.connect(warehouse or warehouse_path(), read_only=True)
     try:
@@ -184,6 +188,17 @@ def export_model_summary(warehouse: Optional[str] = None, artifacts: Optional[st
         con.close()
     path = model_summary_path()
     write_summary(summary, path)
+
+    if str(REPO) not in sys.path:
+        sys.path.append(str(REPO))   # the app's modules live at the repo root
+    import database
+    database.Base.metadata.create_all(bind=database.engine) if session_factory is None else None
+    session = (session_factory or database.SessionLocal)()
+    try:
+        session.merge(database.ModelSummary(id=1, payload=json.dumps(summary), generated_at=summary["generated_at"]))
+        session.commit()
+    finally:
+        session.close()
     return path
 
 

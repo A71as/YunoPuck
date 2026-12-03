@@ -10,10 +10,14 @@ import logging
 import os
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+import database
 
 from team_themes import TEAM_COLORS, theme, theme_css
 from teams import TEAMS
@@ -65,7 +69,16 @@ def summary_path() -> Path:
     return warehouse.parent / "model_summary.json"
 
 
-def load_summary():
+def load_summary(db: Session = None):
+    """The served table first (T4.5); the JSON file the pipeline also writes is the fallback."""
+    if db is not None:
+        try:
+            row = db.get(database.ModelSummary, 1)
+            if row is not None:
+                return json.loads(row.payload)
+        except (SQLAlchemyError, ValueError) as e:   # e.g. a database not migrated yet
+            db.rollback()
+            logger.warning(f"Model summary table unreadable, falling back to the file: {e}")
     path = summary_path()
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -89,8 +102,8 @@ async def analytics_page(request: Request):
 
 
 @router.get("/model", response_class=HTMLResponse)
-async def model_page(request: Request):
-    return _render(request, "model.html", "model", s=load_summary())
+async def model_page(request: Request, db: Session = Depends(database.get_db)):
+    return _render(request, "model.html", "model", s=load_summary(db))
 
 
 @router.get("/live-scores-test", response_class=HTMLResponse, include_in_schema=False)

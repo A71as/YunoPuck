@@ -30,11 +30,33 @@ SUMMARY = {
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
+def app_db(tmp_path):
+    """An empty app database per test, so /model never reads whatever the local skateiq.db holds."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    import database
+    engine = create_engine(f"sqlite:///{tmp_path / 'app.db'}", connect_args={"check_same_thread": False})
+    database.Base.metadata.create_all(engine)
+    return sessionmaker(bind=engine)
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch, app_db):
     monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(tmp_path / "missing.json"))
     monkeypatch.delenv("PUCKIQ_DEV_PAGES", raising=False)
+    import database
     import nhl_daily_predictions as app
-    return TestClient(app.app)
+
+    def db():
+        s = app_db()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.app.dependency_overrides[database.get_db] = db
+    yield TestClient(app.app)
+    app.app.dependency_overrides.pop(database.get_db, None)
 
 
 def with_summary(monkeypatch, tmp_path, summary):
@@ -143,3 +165,13 @@ def test_accuracy_api_keeps_the_shape_the_predictions_page_reads(client, tmp_pat
     assert "total" in data["time_based"]["last_7_days"]
     js = (REPO / "static" / "js" / "index.js").read_text(encoding="utf-8")
     assert "data.overall" in js and "data.time_based.last_7_days" in js
+
+
+def test_model_page_reads_the_served_table_first(client, app_db):
+    """T4.5: in production the summary comes from the app database (the image has no warehouse/ folder)."""
+    import database
+    with app_db() as s:
+        s.add(database.ModelSummary(id=1, payload=json.dumps(SUMMARY), generated_at=SUMMARY["generated_at"]))
+        s.commit()
+    html = client.get("/model").text                            # the JSON file is missing in this fixture
+    assert "24,880" in html and "aren’t published yet" not in html

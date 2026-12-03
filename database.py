@@ -127,6 +127,17 @@ class ModelPrediction(Base):
     predicted_at = Column(DateTime, default=utcnow)
 
 
+class ModelSummary(Base):
+    """The numbers behind the "Our Model" page, exported by the pipeline (export_model_summary) as one JSON
+    document. Always a single row (id 1); each export replaces it."""
+    __tablename__ = "model_summary"
+
+    id = Column(Integer, primary_key=True)
+    payload = Column(Text, nullable=False)              # JSON from puckiq.site_summary.build_summary
+    generated_at = Column(String(40), nullable=False)   # ISO timestamp from the payload
+    exported_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
 class AccuracyStats(Base):
     """Aggregated accuracy statistics (for quick lookups)"""
     __tablename__ = "accuracy_stats"

@@ -141,3 +141,28 @@ def test_summary_defaults_next_to_the_warehouse(tmp_path, monkeypatch):
     monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(tmp_path / "elsewhere.json"))
     assert pipeline.model_summary_path() == str(tmp_path / "elsewhere.json")
     assert str(site_pages.summary_path()) == str(tmp_path / "elsewhere.json")
+
+
+def _app_db(tmp_path):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    import database
+    engine = create_engine(f"sqlite:///{tmp_path / 'app.db'}")
+    database.Base.metadata.create_all(engine)
+    return sessionmaker(bind=engine)
+
+
+def test_pipeline_step_also_serves_the_summary_in_the_app_database(warehouse, artifacts, tmp_path, monkeypatch):
+    """T4.5 / decision Q6: the app reads a served table, not a file the Docker image doesn't contain.
+    Re-running the step replaces the one row (idempotent)."""
+    import database
+    from puckiq import pipeline
+    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(tmp_path / "model_summary.json"))
+    Session = _app_db(tmp_path)
+    pipeline.export_model_summary(warehouse=warehouse, artifacts=str(artifacts), session_factory=Session)
+    pipeline.export_model_summary(warehouse=warehouse, artifacts=str(artifacts), session_factory=Session)
+    with Session() as s:
+        rows = s.query(database.ModelSummary).all()
+    assert len(rows) == 1
+    assert json.loads(rows[0].payload)["xg"]["log_loss"] == XG["log_loss"]
+    assert (tmp_path / "model_summary.json").exists()          # the file stays as a fallback
