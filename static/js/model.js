@@ -24,7 +24,7 @@
         type: "scatter",
         data: { datasets: [
           { label: label, data: bins.map(function (b) { return { x: b.predicted, y: b.observed, n: b.n }; }),
-            backgroundColor: accent, borderColor: accent, pointRadius: 6, pointHoverRadius: 8 },
+            backgroundColor: accent, borderColor: accent, pointRadius: 6, pointHoverRadius: 8, pointHitRadius: 12 },
           { label: "Perfect calibration", type: "line", data: [{ x: 0, y: 0 }, { x: max, y: max }],
             borderColor: muted, borderDash: [6, 6], borderWidth: 1, pointRadius: 0 }
         ] },

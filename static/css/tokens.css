@@ -36,7 +36,8 @@
   /* shape and motion */
   --radius: 4px;
   --radius-lg: 8px;
-  --focus: 0 0 0 3px var(--boards), 0 0 0 5px var(--blue-line-light);
+  --focus-ring: var(--blue-line-light);
+  --nav-h: 64px;               /* sticky nav; also the scroll offset for anchors and focus */
   --fast: 150ms;
   --base: 250ms;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -51,11 +52,7 @@
   --shadow-sm: none;
   --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.45);
-  --transition: transform var(--base) var(--ease), border-color var(--base) var(--ease);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :root { --fast: 0ms; --base: 0ms; }
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
-                           transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
-}
+/* Motion is opt-in: every rule that moves something sits in @media (prefers-reduced-motion: no-preference)
+   in the stylesheet that uses it, so there is no global rule that zeroes durations. */

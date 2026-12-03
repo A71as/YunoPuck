@@ -8,7 +8,7 @@
   function formatGameTime(t) {
     if (!t || t === "TBD") return "Time TBD";
     var d = new Date(t);
-    return isNaN(d) ? t : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+    return isNaN(d) ? t : d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
   }
 
   function localDate(d) {
@@ -16,12 +16,14 @@
     return d.getFullYear() + "-" + m + "-" + day;
   }
 
+  var pctFormat = new Intl.NumberFormat(undefined, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
   async function fetchAccuracy() {
     try {
       var data = await (await fetch("/api/accuracy")).json();
       if (!data.success) return;
       var a = data.overall, week = data.time_based.last_7_days;   // shape of GET /api/accuracy
-      $("accuracyPercentage").textContent = a.total_predictions ? a.accuracy_percentage.toFixed(1) + "%" : "–";
+      $("accuracyPercentage").textContent = a.total_predictions ? pctFormat.format(a.accuracy_percentage / 100) : "–";
       $("correctPredictions").textContent = a.correct_predictions;
       $("totalPredictions").textContent = a.total_predictions;
       $("recentPredictions").textContent = week.total;
@@ -55,7 +57,7 @@
       var res = await fetch("/api/games/" + encodeURIComponent(date));
       var data = await res.json();
       $("loading").style.display = "none";
-      var label = new Date(date + "T12:00:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+      var label = new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
       games = (data.success && data.games) || [];
       if (!games.length) {
         $("dateHeader").textContent = label;
@@ -92,7 +94,7 @@
       var data = await res.json().catch(function () { return {}; });
       if (res.status === 404) {
         out.innerHTML = '<div class="notice"><strong>Prediction not posted yet.</strong> The model predicts each ' +
-          "day's games every morning (10:00 UTC), before puck drop.</div>";
+          "day’s games every morning (10:00 UTC), before puck drop.</div>";
       } else if (res.status === 423) {
         out.innerHTML = '<div class="notice"><strong>Locked.</strong> This game has started, so its prediction ' +
           "can no longer change.</div>";
@@ -156,20 +158,15 @@
     return html + (inList ? "</ul>" : "");
   }
 
+  /* native <dialog>: showModal() traps focus, makes the page inert, closes on Escape; CSS locks page scroll */
   var lastFocus = null;
   function openModal(i) {
     var g = games[i];
     lastFocus = document.activeElement;
     $("modalTeams").textContent = g.away_team + " at " + g.home_team;
     $("modalAnalysisContent").innerHTML = formatAnalysis(g.analysis || "");
-    $("analysisModal").classList.add("show");
-    document.body.style.overflow = "hidden";
+    $("analysisModal").showModal();
     $("modalClose").focus();
-  }
-  function closeModal() {
-    $("analysisModal").classList.remove("show");
-    document.body.style.overflow = "";
-    if (lastFocus) lastFocus.focus();
   }
 
   document.addEventListener("DOMContentLoaded", function () {
@@ -183,9 +180,10 @@
       if (b.dataset.game !== undefined) analyzeGame(Number(b.dataset.game));
       if (b.dataset.why !== undefined) openModal(Number(b.dataset.why));
     });
-    $("modalClose").addEventListener("click", closeModal);
-    $("analysisModal").addEventListener("click", function (e) { if (e.target === this) closeModal(); });
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeModal(); });
+    var dialog = $("analysisModal");
+    $("modalClose").addEventListener("click", function () { dialog.close(); });
+    dialog.addEventListener("click", function (e) { if (e.target === dialog) dialog.close(); });   // backdrop
+    dialog.addEventListener("close", function () { if (lastFocus) lastFocus.focus(); });
     fetchAccuracy();
     loadGames();
   });

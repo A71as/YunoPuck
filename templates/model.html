@@ -1,4 +1,13 @@
 {% extends "base.html" %}
+{% macro calibration_table(bins, unit, digits) -%}
+<details class="chart-data">
+  <summary>Show the numbers</summary>
+  <div class="table-scroll"><table class="data-table chart-table">
+    <thead><tr><th class="right">Predicted</th><th class="right">Actual</th><th class="right">{{ unit }}</th></tr></thead>
+    <tbody>{% for b in bins %}<tr><td class="right">{{ b.predicted | pct(digits) }}</td><td class="right">{{ b.observed | pct(digits) }}</td><td class="right">{{ b.n | thousands }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</details>
+{%- endmacro %}
 {% block title %}PuckIQ · Our model{% endblock %}
 {% block description %}How PuckIQ predicts NHL games: 24,880 games of play-by-play, an expected-goals model and a pre-game win model, tested on a season it never saw and graded live.{% endblock %}
 {% block content %}
@@ -18,7 +27,7 @@
 
 <div class="container">
 {% if not s %}
-  <div class="section"><div class="notice"><strong>Model numbers aren't published yet.</strong>
+  <div class="section"><div class="notice"><strong>Model numbers aren’t published yet.</strong>
     The daily pipeline writes them after its first run.</div></div>
 {% else %}
   <section class="scoreboard" aria-label="Headline results">
@@ -49,7 +58,7 @@
       {% else %}
       <div class="tile-value">{{ ft.predicted }}</div>
       <div class="tile-label">Live picks locked</div>
-      <div class="tile-note">before puck drop; first results after tonight's games</div>
+      <div class="tile-note">before puck drop; first results after tonight’s games</div>
       {% endif %}
     </div>
   </section>
@@ -57,13 +66,13 @@
   <section class="section" aria-labelledby="how">
     <div class="section-head"><span class="eyebrow">In plain language</span><h2 id="how">How it works</h2></div>
     <ol class="steps">
-      <li><h3>Collect every game</h3><p>Every shot, goal and penalty from the NHL's own play-by-play feed,
+      <li><h3>Collect every game</h3><p>Every shot, goal and penalty from the NHL’s own play-by-play feed,
         {{ d.games | thousands }} games in all, stored exactly as received.</p></li>
       <li><h3>Check the data</h3><p>{{ s.quality | length }} automated checks and 37 data tests run every day.
         If something looks wrong, the pipeline stops and alerts instead of publishing bad numbers.</p></li>
       <li><h3>Learn what makes a shot dangerous</h3><p>An expected-goals model rates every shot by where it came from,
         the angle, the shot type and the game situation.</p></li>
-      <li><h3>Predict, then grade</h3><p>Each morning the model predicts the day's games. Predictions lock before
+      <li><h3>Predict, then grade</h3><p>Each morning the model predicts the day’s games. Predictions lock before
         puck drop and are scored against the final result.</p></li>
     </ol>
   </section>
@@ -71,7 +80,7 @@
   {% if win %}
   <section class="section" aria-labelledby="meaning">
     <div class="callout">
-      <h2 id="meaning" style="font-size: var(--text-xl)">What the numbers mean</h2>
+      <h2 id="meaning" class="h2-small">What the numbers mean</h2>
       <p>A single hockey game is close to a coin flip: one bounce can change it. So the honest test is whether the
         model beats simple rules on games it never saw.</p>
       <p>On the {{ win.test_season | season }} season, held out from training, the model called
@@ -79,7 +88,7 @@
         team would have scored <strong>{{ win.always_home_accuracy | pct }}</strong>, and the site's old record-based
         formula <strong>{{ win.baseline_heuristic_accuracy | pct }}</strong>. Its probabilities also score
         better (log loss {{ "%.3f" | format(win.log_loss) }} vs {{ "%.3f" | format(win.baseline_home_log_loss) }}).</p>
-      <p>It doesn't know about injuries or tonight's starting goalie, and it says so.</p>
+      <p>It doesn’t know about injuries or tonight’s starting goalie, and it says so.</p>
     </div>
   </section>
   {% endif %}
@@ -108,6 +117,7 @@
         <p>Shots grouped into ten bins by predicted chance of scoring. Points on the line mean the predictions match
           reality. Across {{ xg.n_test | thousands }} test shots it expected {{ xg.xg_total | round | int | thousands }}
           goals; {{ xg.goals_total | thousands }} were scored.</p>
+        {{ calibration_table(xg.calibration, "Shots", 1) }}
       </div>
       {% endif %}
       {% if win and win.calibration %}
@@ -115,7 +125,8 @@
         <h3>Win model: predicted vs actual</h3>
         <div class="chart-box"><canvas id="winCalibration" role="img"
           aria-label="Win model calibration: predicted home win probability against actual home win rate in ten bins."></canvas></div>
-        <p>Games grouped by the model's home-win probability. Hockey is noisy, so the points scatter more than for shots.</p>
+        <p>Games grouped by the model’s home-win probability. Hockey is noisy, so the points scatter more than for shots.</p>
+        {{ calibration_table(win.calibration, "Games", 0) }}
       </div>
       {% endif %}
     </div>
@@ -146,7 +157,7 @@
         <div class="deep-body">
           <p><strong>Source:</strong> NHL API play-by-play, {{ d.first_season | season }} to {{ d.last_season | season }}
             ({{ d.games | thousands }} games, {{ d.shot_attempts | thousands }} unblocked shot attempts), cross-checked
-            against MoneyPuck's shot files: every MoneyPuck player id resolves to a player in the warehouse.</p>
+            against MoneyPuck’s shot files: every MoneyPuck player id resolves to a player in the warehouse.</p>
           <p><strong>Flow:</strong> a rate-limited, schema-validated client lands raw JSON in a lake (local or
             S3-compatible) under deterministic keys. DuckDB loads it idempotently by file fingerprint. dbt builds staging,
             intermediate and mart layers, including an incremental shot-feature mart and player identity resolution.</p>
@@ -199,7 +210,7 @@
                 <td class="right">{{ "%.3f" | format(win.auc) }}</td><td class="right">{{ win.accuracy | pct }}</td></tr>{% endif %}
             </tbody>
           </table>
-          <p>Baselines: for shots, the league goal rate for every shot; for games, the home team's win rate. Every number
+          <p>Baselines: for shots, the league goal rate for every shot; for games, the home team’s win rate. Every number
             here is generated by the pipeline (<code>metrics.md</code> in the repo), not typed in.</p>
         </div>
       </details>
@@ -233,6 +244,6 @@
 {% if s %}<script type="application/json" id="modelData">{{ {"xg": (xg.calibration if xg else []), "win": (win.calibration if win else [])} | tojson }}</script>{% endif %}
 {% endblock %}
 {% block scripts %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG" crossorigin="anonymous" defer></script>
 <script src="/static/js/model.js" defer></script>
 {% endblock %}

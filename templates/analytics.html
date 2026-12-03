@@ -23,8 +23,6 @@
         <div class="chart-container"><canvas id="accuracyTrendChart" aria-label="Accuracy trend chart" role="img"></canvas></div></section>
       <section class="chart-card"><h2 class="chart-title">Confidence vs accuracy</h2>
         <div class="chart-container"><canvas id="confidenceChart" aria-label="Confidence versus accuracy chart" role="img"></canvas></div></section>
-      <section class="chart-card"><h2 class="chart-title">Home vs away picks</h2>
-        <div class="chart-container"><canvas id="homeAwayChart" aria-label="Home versus away picks chart" role="img"></canvas></div></section>
       <section class="chart-card"><h2 class="chart-title">Accuracy by team</h2>
         <div class="chart-container"><canvas id="teamPerformanceChart" aria-label="Accuracy by team chart" role="img"></canvas></div></section>
     </div>
@@ -32,6 +30,6 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG" crossorigin="anonymous" defer></script>
 <script src="/static/js/analytics.js" defer></script>
 {% endblock %}

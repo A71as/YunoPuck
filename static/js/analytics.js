@@ -4,7 +4,6 @@
         const ACCENT = token('--accent-bar', '#E4002B');
         const MUTED = token('--muted', '#9AA8BA');
         const GRID = 'rgba(244, 247, 250, 0.08)';
-        const nameToAbbrev = Object.fromEntries(Object.entries(PuckIQ.teams).map(([a, n]) => [n, a]));
         Chart.defaults.color = MUTED;
         Chart.defaults.font.family = token('--font-body', 'system-ui');
         Chart.defaults.borderColor = GRID;
@@ -13,8 +12,11 @@
         const chartConfig = {
             responsive: true,
             maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },   // hover anywhere in the column, not only on the dot
+            animation: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? false : { duration: 400 },
             plugins: {
                 legend: {
+                    display: false,                             // one series per chart: the card title names it
                     position: 'bottom',
                     labels: {
                         usePointStyle: true,
@@ -62,7 +64,6 @@
                 // Create charts
                 createAccuracyTrendChart(accuracyTrends);
                 createConfidenceChart(confidenceAnalysis);
-                createHomeAwayChart(homeAway);
                 createTeamPerformanceChart(teamPerformance);
 
                 // Hide loading and show content
@@ -121,12 +122,13 @@
                         label: 'Daily Accuracy %',
                         data: data.accuracies,
                         borderColor: ACCENT,
-                        backgroundColor: 'transparent',
-                        borderWidth: 3,
-                        fill: true,
-                        tension: 0.4,
+                        backgroundColor: ACCENT,
+                        borderWidth: 2,
+                        fill: false,
+                        tension: 0,
                         pointRadius: 4,
-                        pointHoverRadius: 6
+                        pointHoverRadius: 6,
+                        pointHitRadius: 12
                     }]
                 },
                 options: {
@@ -158,8 +160,9 @@
                         label: 'Accuracy %',
                         data: data.accuracies,
                         backgroundColor: ACCENT,
-                        borderColor: ACCENT,
-                        borderWidth: 1
+                        borderWidth: 0,
+                        borderRadius: 4,
+                        borderSkipped: 'start'
                     }]
                 },
                 options: {
@@ -180,35 +183,6 @@
             });
         }
 
-        function createHomeAwayChart(data) {
-            const ctx = document.getElementById('homeAwayChart').getContext('2d');
-            
-            charts.homeAway = new Chart(ctx, {
-                type: 'doughnut',
-                data: {
-                    labels: ['Home Predictions', 'Away Predictions'],
-                    datasets: [{
-                        data: [data.home_predictions.total, data.away_predictions.total],
-                        backgroundColor: [ACCENT, MUTED],
-                        borderWidth: 0
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            position: 'bottom',
-                            labels: {
-                                usePointStyle: true,
-                                padding: 20
-                            }
-                        }
-                    }
-                }
-            });
-        }
-
         function createTeamPerformanceChart(data) {
             const ctx = document.getElementById('teamPerformanceChart').getContext('2d');
             
@@ -221,8 +195,10 @@
                     datasets: [{
                         label: 'Accuracy %',
                         data: teams.map(t => t.accuracy),
-                        backgroundColor: teams.map(t => (PuckIQ.themes[nameToAbbrev[t.team]] || {}).bar || ACCENT),
-                        borderWidth: 1
+                        backgroundColor: ACCENT,             // one series, one color (dataviz)
+                        borderWidth: 0,
+                        borderRadius: 4,
+                        borderSkipped: 'start',
                     }]
                 },
                 options: {

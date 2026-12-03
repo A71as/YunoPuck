@@ -11,7 +11,7 @@ State lives in this file. A fresh session should be able to continue from it alo
 - 2026-12-03, second device (`C:\Users\lizal\SkateIQ`, Python 3.14.5, fresh `.venv`, no `lake/` or `warehouse/` copied yet): preflight `254 passed, 1 skipped, 1 warning` (the warning is new: Starlette deprecates `httpx` in its TestClient on this machine's newer versions). T0.5 done here: `260 passed, 1 skipped, 1 warning`. `metrics.md` was not regenerated (it needs the warehouse).
 - T3.5 done here too: `262 passed, 1 skipped, 1 warning`.
 - T1.1 done here: Docker Desktop installed, `.env` made with `scripts/make_env.py`, the Compose stack runs, and the 2025-26 backfill DAG ran in it. Suite `293 passed, 1 skipped, 1 warning`. The stack's lake and warehouse hold only 2025-26; the daily DAG stays paused here (no `model.pkl` files on this machine, and the forward test runs on one machine only).
-- 2026-12-03, back on the first device (`C:\Users\Atlas\Coding\SkateIQ`): pulled the second device's 5 commits, preflight `293 passed, 1 skipped`. T2.2 done: `303 passed, 1 skipped`. T2.4 done: `318 passed, 1 skipped`. Site revamp (Friday slice) done: `379 passed, 1 skipped`.
+- 2026-12-03, back on the first device (`C:\Users\Atlas\Coding\SkateIQ`): pulled the second device's 5 commits, preflight `293 passed, 1 skipped`. T2.2 done: `303 passed, 1 skipped`. T2.4 done: `318 passed, 1 skipped`. Site revamp (Friday slice) done: `379 passed, 1 skipped`; front-end skills pass: `399 passed, 1 skipped`.
 - Next tasks I can do without the user: T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
 - Waiting on the user: T4.3 Discord webhook, T1.2 AWS bucket, T0.9 droplet, T5.5 Anthropic key (only if chosen).
 - Not in git, so a new device starts without them:
@@ -245,6 +245,45 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-03 · Site front end checked against the web-interface-guidelines, dataviz and good-css skills
+
+User: "Make sure we are using the appropriate skills and libraries for the UI/front end development".
+- **Skills used:**
+  - `web-design-guidelines`: accessibility, forms, typography and theming rules.
+  - `dataviz`: chart form, marks and table views. The palette validator was run: the only failing color was the gray in the home/away donut, which was removed.
+  - `good-css`: hover only on hover devices, opt-in motion, outline focus, logical properties, native dialog.
+- **Libraries:** no new dependencies; still Jinja2 and Chart.js 4.4.1.
+  - Chart.js now loads with a `sha384` integrity hash. Its sha256 matched jsDelivr's published hash.
+  - The "Why this pick" modal is now a native `<dialog>` opened with `showModal()`. That gives a real focus trap, an inert page and Escape for free; the old modal let Tab escape it. Page scroll is locked with `html:has(dialog:modal)`.
+- **CSS:**
+  - Every `:hover` sits in `(hover: hover) and (pointer: fine)`, and every pressable element has an `:active` state.
+  - Anything that moves animates only under `prefers-reduced-motion: no-preference`. The global rule that zeroed every duration is gone.
+  - Focus is shown with an outline (before, `outline: none` plus a box-shadow).
+  - `scroll-padding-block-start` keeps the sticky nav from covering focus.
+  - Headings use `text-wrap: balance`, and the CSS uses logical properties and `overflow: clip`.
+  - The game cards lost their hover lift, because they aren't clickable.
+  - Big stat numbers use proportional figures; tables keep tabular ones.
+- **Charts:**
+  - The 2-slice home/away donut was removed; the split is already in the stat tiles.
+  - The team bars use one color instead of one per team.
+  - The line chart is 2 px and unsmoothed.
+  - Bars have rounded ends and no borders.
+  - Hovering anywhere in a column shows its values, and points have larger hit areas.
+  - Single-series charts have no legend.
+  - Both calibration charts on `/model` have a "Show the numbers" table.
+- **Markup and copy:**
+  - The team picker's accessible name now includes its visible label "Your team".
+  - The date input has a `name` and `autocomplete="off"`.
+  - Dates and percentages follow the visitor's locale (they were hard-coded to en-US).
+  - Copy uses typographic apostrophes, and the wordmark has `translate="no"`.
+- **Not changed, on purpose:**
+  - Tokens stay in hex. `team_themes.py` computes WCAG contrast in sRGB from them, and the tests check those values.
+  - The scoreboard numerals stay in Barlow Condensed (dataviz prefers the body sans for hero numbers; the condensed face is the brand choice).
+  - The dashed "perfect calibration" line stays: it's a reference line, not a grid.
+- **Tests:** `tests/test_site_frontend_rules.py` (20). All 15 rule tests failed before the changes. Two failures were my test matching text inside CSS comments; the helper now strips comments.
+- **Browser check:** the dialog is `:modal`, focus goes to Close, the page is locked, a real Escape closes it and focus returns to its button. On `/model`, Chart.js loads with SRI, both charts draw and the tables have 10 rows. `/analytics` draws its 3 charts.
+- **Evidence:** bare `pytest` -> `399 passed, 1 skipped`; `ruff check .` -> `All checks passed!`.
 
 ### 2026-12-03 · Site revamp, Friday slice: hockey theme with team picker, team logos, "Our Model" page (done)
 

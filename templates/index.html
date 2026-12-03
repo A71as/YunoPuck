@@ -19,9 +19,9 @@
   </section>
 
   <div class="controls">
-    <h2 class="date-badge" id="dateHeader" aria-live="polite">Loading today's games…</h2>
+    <h2 class="date-badge" id="dateHeader" aria-live="polite">Loading today’s games…</h2>
     <label for="gameDate">Date</label>
-    <input type="date" id="gameDate">
+    <input type="date" id="gameDate" name="date" autocomplete="off">
     <div class="btn-group">
       <button class="btn btn-secondary" type="button" id="todayBtn">Today</button>
       <button class="btn btn-secondary" type="button" id="refreshBtn">Refresh</button>
@@ -36,7 +36,7 @@
   <div class="games-grid" id="gamesGrid"></div>
 </div>
 
-<div class="modal" id="analysisModal" role="dialog" aria-modal="true" aria-labelledby="modalTeams">
+<dialog class="modal" id="analysisModal" aria-labelledby="modalTeams">
   <div class="modal-content">
     <div class="modal-header">
       <div class="modal-title" id="modalTeams">Why the model leans this way</div>
@@ -44,6 +44,6 @@
     </div>
     <div class="modal-body" id="modalAnalysisContent"></div>
   </div>
-</div>
+</dialog>
 {% endblock %}
 {% block scripts %}<script src="/static/js/index.js" defer></script>{% endblock %}

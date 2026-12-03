@@ -104,7 +104,7 @@ def test_model_page_shows_the_live_record_once_games_are_graded(client, monkeypa
 
 def test_model_page_without_a_summary_says_so(client):
     r = client.get("/model")
-    assert r.status_code == 200 and "aren't published yet" in r.text
+    assert r.status_code == 200 and "aren’t published yet" in r.text
 
 
 def test_dev_test_page_is_off_the_public_site(client, monkeypatch):
