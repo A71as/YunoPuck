@@ -68,6 +68,7 @@ def db(tmp_path, monkeypatch):
     session = Session()
     yield session
     session.close()
+    engine.dispose()
 
 
 def serve(monkeypatch, payload):

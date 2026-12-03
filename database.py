@@ -52,6 +52,7 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
     is_active = Column(Boolean, default=True)
     is_premium = Column(Boolean, default=False)
+    is_admin = Column(Boolean, default=False, nullable=False)  # may write results/locks, run admin jobs
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     

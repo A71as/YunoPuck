@@ -3,21 +3,51 @@ Authentication and security utilities for SkateIQ
 JWT tokens + password hashing with bcrypt
 """
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Mapping, Optional
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
+import logging
 import os
+import secrets
 from dotenv import load_dotenv
 
 from database import get_db, User
 
 load_dotenv()
+logger = logging.getLogger(__name__)
+
+# Example values that appear in this repo's docs and compose files. Anything
+# signed with one of these can be forged by anyone who reads the repo.
+PLACEHOLDER_SECRETS = {
+    "your-secret-key-change-this-in-production",
+    "your-secret-key-change-in-production",
+    "your-super-secret-key-change-this-in-production",
+    "your-jwt-secret-key-here",
+    "changeme",
+    "secret",
+}
+
+
+def resolve_secret_key(env: Mapping[str, str]) -> str:
+    """JWT signing key: JWT_SECRET_KEY, else SECRET_KEY.
+
+    Production refuses to start without a real key. Elsewhere a random key is
+    generated per process (logins reset on restart) instead of a public default."""
+    for name in ("JWT_SECRET_KEY", "SECRET_KEY"):
+        value = (env.get(name) or "").strip()
+        if value and value not in PLACEHOLDER_SECRETS:
+            return value
+    if (env.get("ENVIRONMENT") or "").lower() == "production":
+        raise RuntimeError("Set JWT_SECRET_KEY to a random value (not a placeholder) before starting in production")
+    logger.warning("JWT_SECRET_KEY not set; using a random per-process key (tokens reset on restart)")
+    return secrets.token_urlsafe(48)
+
 
 # Security configuration
-SECRET_KEY = os.getenv("SECRET_KEY", "your-secret-key-change-this-in-production")
+SECRET_KEY = resolve_secret_key(os.environ)
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
 
@@ -149,7 +179,14 @@ def require_current_user(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Inactive user"
         )
-    
+
+    return user
+
+
+def require_admin(user: User = Depends(require_current_user)) -> User:
+    """401 if not logged in (via require_current_user), 403 if logged in but not an admin."""
+    if not user.is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin only")
     return user
 
 
@@ -185,5 +222,31 @@ def create_user(db: Session, username: str, email: str, password: str) -> User:
     db.add(user)
     db.commit()
     db.refresh(user)
-    
+
     return user
+
+
+def set_admin(db: Session, username: str, is_admin: bool = True) -> User:
+    """Grant or revoke admin rights (CLI: python auth.py make-admin <username>)."""
+    user = db.query(User).filter(User.username == username).first()
+    if not user:
+        raise ValueError(f"No user named {username!r}")
+    user.is_admin = is_admin
+    db.commit()
+    return user
+
+
+if __name__ == "__main__":
+    import sys
+    from database import SessionLocal, init_db
+
+    if len(sys.argv) == 3 and sys.argv[1] in ("make-admin", "revoke-admin"):
+        init_db()
+        session = SessionLocal()
+        try:
+            u = set_admin(session, sys.argv[2], sys.argv[1] == "make-admin")
+            print(f"{u.username}: is_admin={u.is_admin}")
+        finally:
+            session.close()
+    else:
+        print("Usage: python auth.py make-admin|revoke-admin <username>")

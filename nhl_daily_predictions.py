@@ -1,9 +1,9 @@
-from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect, BackgroundTasks
+from fastapi import FastAPI, HTTPException, Depends, Query, WebSocket, WebSocketDisconnect, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
-from pydantic import BaseModel, EmailStr
-from typing import Optional, Dict, Any, List
+from pydantic import BaseModel, EmailStr, Field
+from typing import Optional, Dict, Any, List, Literal
 from sqlalchemy.orm import Session
 import uvicorn
 import os
@@ -35,6 +35,7 @@ from database import get_db, Prediction, AccuracyStats, User, update_accuracy_st
 from auth import (
     get_current_user, 
     require_current_user, 
+    require_admin,  
     authenticate_user, 
     create_access_token, 
     create_user,
@@ -202,6 +203,20 @@ class MatchupRequest(BaseModel):
     home_team: str
     away_team: str
     game_date: Optional[str] = None
+
+GAME_DATE_PATTERN = r"^\d{4}-\d{2}-\d{2}(T[0-9:.]+(Z|[+-]\d{2}:\d{2})?)?$"
+
+
+class GameRef(BaseModel):
+    """Identifies one stored prediction. Any team alias works ('Devils', 'NJD')."""
+    home_team: str = Field(..., min_length=2, max_length=60)
+    away_team: str = Field(..., min_length=2, max_length=60)
+    game_date: str = Field(..., pattern=GAME_DATE_PATTERN)
+
+
+class ResultUpdate(GameRef):
+    winner: Literal["home", "away"]
+
 
 class UserRegister(BaseModel):
     username: str
@@ -994,20 +1009,12 @@ async def get_accuracy_stats(db: Session = Depends(get_db)):
         )
 
 @app.post("/api/update-result")
-async def update_game_result(request: dict, db: Session = Depends(get_db)):
-    """Update prediction with actual game result"""
+async def update_game_result(body: ResultUpdate, db: Session = Depends(get_db),
+                             admin: User = Depends(require_admin)):
+    """Update prediction with actual game result (admin only)"""
     try:
-        home_team = request.get("home_team")
-        away_team = request.get("away_team")
-        game_date = request.get("game_date")
-        winner = request.get("winner")  # "home" or "away"
-        
-        if not all([home_team, away_team, game_date, winner]):
-            raise HTTPException(status_code=400, detail="Missing required fields")
-        
-        if winner not in ["home", "away"]:
-            raise HTTPException(status_code=400, detail="Winner must be 'home' or 'away'")
-        
+        home_team, away_team, game_date, winner = body.home_team, body.away_team, body.game_date, body.winner
+                
         # Same keys as store_prediction: canonical names, YYYY-MM-DD
         home_team, away_team = canonical_name(home_team), canonical_name(away_team)
         game_date_obj = game_date_str(game_date)
@@ -1051,16 +1058,12 @@ async def update_game_result(request: dict, db: Session = Depends(get_db)):
         )
 
 @app.post("/api/predictions/lock")
-async def lock_prediction(request: dict, db: Session = Depends(get_db)):
-    """Manually lock a prediction to prevent modifications"""
+async def lock_prediction(body: GameRef, db: Session = Depends(get_db),
+                          admin: User = Depends(require_admin)):
+    """Manually lock a prediction to prevent modifications (admin only)"""
     try:
-        home_team = request.get("home_team")
-        away_team = request.get("away_team")
-        game_date = request.get("game_date")
-        
-        if not all([home_team, away_team, game_date]):
-            raise HTTPException(status_code=400, detail="Missing required fields: home_team, away_team, game_date")
-        
+        home_team, away_team, game_date = body.home_team, body.away_team, body.game_date
+                
         # Same keys as store_prediction: canonical names, YYYY-MM-DD
         home_team, away_team = canonical_name(home_team), canonical_name(away_team)
         game_date_obj = game_date_str(game_date)
@@ -1243,9 +1246,8 @@ async def get_home_away_analysis_endpoint(
 # ============================================================================
 
 @app.post("/api/admin/scrape-results")
-async def trigger_result_scrape(days_back: int = 1, current_user: User = Depends(require_current_user)):
-    """Manually trigger game result scraping (admin only)"""
-    # For now, allow any authenticated user - in production, add admin role check
+async def trigger_result_scrape(days_back: int = Query(1, ge=1, le=14), admin: User = Depends(require_admin)):
+    """Manually trigger game result scraping (admin only; at most 14 days, one NHL API request per day)"""
     try:
         from game_result_scraper import NHLResultScraper
         
@@ -1265,7 +1267,7 @@ async def trigger_result_scrape(days_back: int = 1, current_user: User = Depends
         )
 
 @app.get("/api/admin/unresolved-predictions")
-async def get_unresolved_predictions(days_back: int = 7, current_user: User = Depends(require_current_user)):
+async def get_unresolved_predictions(days_back: int = Query(7, ge=1, le=60), admin: User = Depends(require_admin)):
     """Get predictions that haven't been updated with results yet"""
     try:
         from game_result_scraper import NHLResultScraper
@@ -1339,8 +1341,8 @@ async def get_game_live_score(game_id: str):
         )
 
 @app.post("/api/live-scores/refresh")
-async def refresh_live_scores():
-    """Manually trigger live scores refresh"""
+async def refresh_live_scores(admin: User = Depends(require_admin)):
+    """Manually trigger live scores refresh and broadcast (admin only)"""
     try:
         live_scores = await live_score_service.get_live_scores()
         
