@@ -227,6 +227,15 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-03 · T5.2, T6.2 tooling, forward test, DAG model steps (code done; real runs pending)
+
+- T5.2 `puckiq.ml.score.score_shots` (test-first, 3 tests): scores every non-empty-net attempt into `marts.shot_xg` and totals `marts.team_game_xg` (two mirrored rows per game); re-running replaces both tables.
+- Found while planning the DAG run: atomic writes leave `….json.tmp-<id>` files in the same folder, and `Lake.list` returned them, so a load running during the backfill could read a half-written file. Test-first (listing included the temp file), fixed: listing skips in-flight temp files.
+- T6.2 `python -m puckiq.metrics` writes `metrics.md` from measured numbers only (games and shot attempts by season, latest DQ run, model metrics, test count; missing numbers are written as "not measured yet"). Its 2 tests were written after the code; sabotaging the game count and the DQ table made them fail, so they can catch errors.
+- Forward test (D17) `puckiq.ml.forward` (test-first, 4 tests): `predict_upcoming` builds the same leak-free features for unplayed games, `record_predictions` keeps the first prediction per game (red-green: without the guard, a second run hit a primary-key violation), `forward_scorecard` scores predictions against final results. DuckDB 2.0 note: `fetchone()` leaves a result open and blocks `register()`; this module uses `fetchall()`.
+- `NHLClient.upcoming_games(date)` and `pipeline.score()` / `pipeline.forecast()` (both skip cleanly until a model is trained). The daily DAG is now land → load_warehouse → dbt_build → data_quality → score_shots → forecast. WSL: `16 passed` for the DAG and pipeline tests (scikit-learn added to the Airflow venv).
+- Also: pandas `join(lsuffix, rsuffix)` deprecation → `suffixes`; suite back to 0 warnings.
+
 ### 2026-12-02 · T5.3 code · win-probability model (tests green; real training pending)
 
 - `puckiq.ml.winprob`: leak-free pre-game team features (shifted rolling xG for/against and goal diff over 20 games, season points %, last-10 win rate, rest days, back-to-backs, games played), home-minus-away logistic regression, evaluated on a held-out season against "home wins at the training rate" and the app's formula. `heuristic_home_prob` is checked against the app's `heuristic_probabilities` by a test. Test-first, 7 tests: red `ModuleNotFoundError`, then one test fix (sort ties by game id like the code). `7 passed`.

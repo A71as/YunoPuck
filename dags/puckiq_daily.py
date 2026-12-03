@@ -1,5 +1,6 @@
 """
-Daily PuckIQ pipeline: land new final games -> load DuckDB -> dbt build -> data-quality checks.
+Daily PuckIQ pipeline: land new final games -> load DuckDB -> dbt build -> data-quality checks
+-> score shots with the xG model -> forecast today's games (live forward test).
 
 Every step is a function in ``puckiq.pipeline`` (tested without Airflow). Any
 task failure posts to Discord through ``on_failure_callback``; a failed data-
@@ -54,7 +55,15 @@ def puckiq_daily():
     def data_quality() -> None:
         pipeline.quality()
 
-    land() >> load_warehouse() >> dbt_build() >> data_quality()
+    @task
+    def score_shots() -> str:
+        return pipeline.score()      # skipped until an xG model is trained
+
+    @task
+    def forecast() -> str:
+        return pipeline.forecast()   # forward test: first prediction per upcoming game is kept
+
+    land() >> load_warehouse() >> dbt_build() >> data_quality() >> score_shots() >> forecast()
 
 
 puckiq_daily()

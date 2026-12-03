@@ -83,6 +83,16 @@ class NHLClient:
         return data
 
 
+    def upcoming_games(self, day: date):
+        """Games on a date that haven't started (FUT/PRE): game_id, game_date, home_team, away_team (abbrevs)."""
+        import pandas as pd
+        data = self._get(f"/score/{day.isoformat()}")
+        rows = [{"game_id": g["id"], "game_date": pd.Timestamp(day), "home_team": g["homeTeam"]["abbrev"],
+                 "away_team": g["awayTeam"]["abbrev"]}
+                for g in data.get("games", []) if g.get("gameState") in ("FUT", "PRE")]
+        return pd.DataFrame(rows, columns=["game_id", "game_date", "home_team", "away_team"])
+
+
 def season_game_ids(season: str, game_type: int = 2) -> Iterator[int]:
     """Game ids for a season in order: '20242025', regular season (2) -> 2024020001, 2024020002, ..."""
     start_year = int(str(season)[:4])

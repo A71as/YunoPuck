@@ -63,6 +63,27 @@ def test_quality_step_fails_the_task_and_alerts(tmp_path, lake):
     assert len(posts) == 1
 
 
+def test_upcoming_games_from_the_score_feed():
+    import json
+    from conftest import FIXTURES
+    from puckiq.nhl import NHLClient
+    feed = json.loads((FIXTURES / "score_2026-12-01.json").read_text(encoding="utf-8"))
+    feed["games"][0]["gameState"] = "FUT"           # one game not played yet
+    client = NHLClient(fetch=lambda url, timeout=None: feed, min_interval=0)
+
+    up = client.upcoming_games(date(2026, 12, 1))
+
+    assert list(up["game_id"]) == [feed["games"][0]["id"]]
+    assert up.iloc[0]["home_team"] == feed["games"][0]["homeTeam"]["abbrev"]
+
+
+def test_model_steps_skip_cleanly_without_a_trained_model(tmp_path):
+    from puckiq.pipeline import forecast, score
+    assert score(warehouse=str(tmp_path / "wh.duckdb"), artifacts=str(tmp_path / "none")) == "skipped: no xG model"
+    assert forecast(warehouse=str(tmp_path / "wh.duckdb"), artifacts=str(tmp_path / "none")) == \
+        "skipped: no win-probability model"
+
+
 def test_failure_callback_posts_dag_task_and_error():
     from puckiq.pipeline import notify_failure
     posts = []

@@ -91,6 +91,49 @@ def quality(warehouse: Optional[str] = None, webhook: Optional[str] = None, post
     return results
 
 
+def _latest(artifacts: str, pattern: str) -> Optional[Path]:
+    found = sorted(Path(artifacts).glob(pattern)) if Path(artifacts).exists() else []
+    return found[-1] if found else None
+
+
+def score(warehouse: Optional[str] = None, artifacts: Optional[str] = None) -> str:
+    """Rescore every shot with the latest trained xG model (marts.shot_xg, marts.team_game_xg)."""
+    import joblib
+    from puckiq.ml.score import score_shots
+    model_path = _latest(artifacts or str(REPO / "ml" / "artifacts"), "xg_test_*/model.pkl")
+    if model_path is None:
+        logger.warning("No trained xG model yet; skipping shot scoring")
+        return "skipped: no xG model"
+    con = duckdb.connect(warehouse or warehouse_path())
+    try:
+        n = score_shots(con, joblib.load(model_path), model_version=model_path.parent.name)
+    finally:
+        con.close()
+    return f"scored {n} shots with {model_path.parent.name}"
+
+
+def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
+             client: Optional[NHLClient] = None, today: Optional[date] = None) -> str:
+    """Predict today's unplayed games with the latest win model and keep the first prediction (forward test)."""
+    import joblib
+    from puckiq.ml.forward import predict_upcoming, record_predictions
+    from puckiq.ml.winprob import load_team_games
+    model_path = _latest(artifacts or str(REPO / "ml" / "artifacts"), "winprob_test_*/model.pkl")
+    if model_path is None:
+        logger.warning("No trained win-probability model yet; skipping forecast")
+        return "skipped: no win-probability model"
+    upcoming = (client or NHLClient()).upcoming_games(today or date.today())
+    if upcoming.empty:
+        return "no upcoming games today"
+    con = duckdb.connect(warehouse or warehouse_path())
+    try:
+        preds = predict_upcoming(load_team_games(con), upcoming, joblib.load(model_path))
+        new = record_predictions(con, preds, model_version=model_path.parent.name)
+    finally:
+        con.close()
+    return f"{new} new predictions for {len(upcoming)} upcoming games"
+
+
 def notify_failure(context: dict, webhook: Optional[str] = None, post: Callable = requests.post) -> bool:
     """Airflow on_failure_callback: post which DAG/task failed, and why, to Discord."""
     webhook = webhook if webhook is not None else os.getenv("DISCORD_WEBHOOK_URL")
