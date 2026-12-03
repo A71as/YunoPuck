@@ -1,0 +1,112 @@
+"""T5.3: game win-probability model with leak-free pre-game features, evaluated against baselines."""
+import numpy as np
+import pandas as pd
+import pytest
+
+
+def synthetic_games(seasons=(20222023, 20232024, 20242025), n_teams=16, games_per_team=60, seed=3):
+    """Teams with a hidden strength that drives xG, goals and wins; strengths drift between seasons."""
+    rng = np.random.default_rng(seed)
+    teams = [f"T{i:02d}" for i in range(n_teams)]
+    strength = dict(zip(teams, rng.normal(0, 0.5, n_teams)))
+    rows, game_id = [], 0
+    for season in seasons:
+        day = pd.Timestamp(f"{str(season)[:4]}-10-05")
+        for _ in range(n_teams * games_per_team // 2):
+            home, away = rng.choice(teams, 2, replace=False)
+            day += pd.Timedelta(hours=rng.integers(4, 30))
+            diff = strength[home] - strength[away] + 0.15                      # home ice
+            xg_h, xg_a = 2.9 + diff / 2 + rng.normal(0, 0.4), 2.9 - diff / 2 + rng.normal(0, 0.4)
+            home_won = rng.random() < 1 / (1 + np.exp(-1.6 * diff))
+            g_h, g_a = (3, 2) if home_won else (2, 3)
+            game_id += 1
+            for team, opp, is_home, gf, ga, xf, xa, won in (
+                (home, away, True, g_h, g_a, xg_h, xg_a, home_won),
+                (away, home, False, g_a, g_h, xg_a, xg_h, not home_won),
+            ):
+                rows.append(dict(game_id=game_id, season=season, game_date=day.normalize(), team=team, opponent=opp,
+                                 is_home=is_home, goals_for=gf, goals_against=ga, xg_for=xf, xg_against=xa,
+                                 won=won, went_past_regulation=False))
+        for t in teams:
+            strength[t] = 0.7 * strength[t] + rng.normal(0, 0.25)
+    return pd.DataFrame(rows)
+
+
+def test_features_use_only_earlier_games():
+    from puckiq.ml.winprob import team_pregame_features
+    tg = synthetic_games(seasons=(20242025,))
+    feats = team_pregame_features(tg)
+
+    first = feats.sort_values(["game_date", "game_id"]).groupby("team").head(1)  # same order the features use
+    assert first["games_played_season"].eq(0).all()
+    assert first["xg_for_avg"].isna().all()        # no history yet: filled later, never with this game
+
+    # changing a game's own result must not change that game's features
+    g = tg.iloc[100]
+    tampered = tg.copy()
+    mask = tampered["game_id"] == g["game_id"]
+    tampered.loc[mask, ["goals_for", "xg_for", "won"]] = [99, 99.0, True]
+    before = feats.set_index(["game_id", "team"]).loc[(g["game_id"], g["team"])]
+    after = team_pregame_features(tampered).set_index(["game_id", "team"]).loc[(g["game_id"], g["team"])]
+    pd.testing.assert_series_equal(before, after)
+
+
+def test_rest_days_and_back_to_backs():
+    from puckiq.ml.winprob import team_pregame_features
+    tg = pd.DataFrame([
+        dict(game_id=1, season=20242025, game_date=pd.Timestamp("2024-10-10"), team="A", opponent="B", is_home=True,
+             goals_for=3, goals_against=1, xg_for=3.0, xg_against=2.0, won=True, went_past_regulation=False),
+        dict(game_id=2, season=20242025, game_date=pd.Timestamp("2024-10-11"), team="A", opponent="C", is_home=False,
+             goals_for=1, goals_against=2, xg_for=2.0, xg_against=2.5, won=False, went_past_regulation=False),
+        dict(game_id=3, season=20242025, game_date=pd.Timestamp("2024-10-15"), team="A", opponent="D", is_home=True,
+             goals_for=4, goals_against=4, xg_for=3.2, xg_against=3.0, won=True, went_past_regulation=True),
+    ])
+    f = team_pregame_features(tg).set_index("game_id")
+    assert f.loc[2, "rest_days"] == 1 and f.loc[2, "back_to_back"]
+    assert f.loc[3, "rest_days"] == 4 and not f.loc[3, "back_to_back"]
+    assert f.loc[3, "points_pct"] == pytest.approx(0.5)   # 1 win, 1 regulation loss in 2 games -> 2 of 4 points
+    assert f.loc[3, "games_played_season"] == 2
+
+
+def test_model_beats_baselines_on_held_out_season():
+    from puckiq.ml.winprob import train_and_evaluate
+    report = train_and_evaluate(synthetic_games(), train_seasons=[20222023, 20232024], test_season=20242025)
+
+    m = report["metrics"]
+    assert m["log_loss"] < m["baseline_home_log_loss"]
+    assert m["log_loss"] < m["baseline_heuristic_log_loss"]
+    assert 0.5 < m["accuracy"] < 1.0
+    assert m["n_test"] == synthetic_games()["game_id"][synthetic_games()["season"] == 20242025].nunique()
+
+
+def test_held_out_season_is_enforced():
+    from puckiq.ml.winprob import train_and_evaluate
+    with pytest.raises(ValueError, match="test season"):
+        train_and_evaluate(synthetic_games(), [20232024, 20242025], 20242025)
+
+
+@pytest.mark.parametrize("home, away", [
+    ({"point_pct": 0.6, "games_played": 30, "goal_diff": 12, "last10": 0.7},
+     {"point_pct": 0.45, "games_played": 30, "goal_diff": -8, "last10": 0.3}),
+    ({"point_pct": None, "games_played": 0, "goal_diff": 0, "last10": None},
+     {"point_pct": 0.5, "games_played": 5, "goal_diff": 2, "last10": 0.6}),
+])
+def test_heuristic_baseline_matches_the_app_formula(home, away):
+    """The baseline must be the formula the app actually uses, not a look-alike."""
+    import nhl_daily_predictions as app
+    from puckiq.ml.winprob import heuristic_home_prob
+
+    def as_app(s):
+        l10 = s["last10"]
+        return {"point_pct": s["point_pct"], "games_played": s["games_played"], "goal_diff": s["goal_diff"],
+                "last_10": None if l10 is None else f"{round(l10 * 10)}-{10 - round(l10 * 10)}-0"}
+
+    app_home_pct, _ = app.heuristic_probabilities(as_app(home), as_app(away))
+    assert round(heuristic_home_prob(home, away) * 100) == app_home_pct
+
+
+def test_predictions_are_probabilities_for_the_home_team():
+    from puckiq.ml.winprob import train_and_evaluate
+    preds = train_and_evaluate(synthetic_games(), [20222023, 20232024], 20242025)["predictions"]
+    assert {"game_id", "home_team", "away_team", "home_win_prob", "home_won"} <= set(preds.columns)
+    assert preds["home_win_prob"].between(0, 1).all()
