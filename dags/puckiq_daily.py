@@ -1,0 +1,60 @@
+"""
+Daily PuckIQ pipeline: land new final games -> load DuckDB -> dbt build -> data-quality checks.
+
+Every step is a function in ``puckiq.pipeline`` (tested without Airflow). Any
+task failure posts to Discord through ``on_failure_callback``; a failed data-
+quality check fails the last task (and posts its own summary).
+"""
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(REPO / "src"), str(REPO)]
+
+try:  # Airflow 3
+    from airflow.sdk import dag, task
+except ImportError:  # Airflow 2
+    from airflow.decorators import dag, task
+
+from puckiq import pipeline  # noqa: E402
+
+DEFAULT_ARGS = {
+    "owner": "puckiq",
+    "retries": 1,
+    "retry_delay": timedelta(minutes=10),
+    "on_failure_callback": pipeline.notify_failure,
+}
+
+
+@dag(
+    dag_id="puckiq_daily",
+    description="Land new final NHL games, load DuckDB, dbt build, data-quality checks",
+    schedule="0 10 * * *",            # 10:00 UTC, after the last West Coast games are final
+    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    catchup=False,
+    max_active_runs=1,                # DuckDB has one writer
+    default_args=DEFAULT_ARGS,
+    tags=["puckiq"],
+)
+def puckiq_daily():
+    @task
+    def land() -> dict:
+        return pipeline.land()
+
+    @task
+    def load_warehouse() -> dict:
+        return pipeline.load()
+
+    @task
+    def dbt_build() -> None:
+        pipeline.dbt_build()
+
+    @task
+    def data_quality() -> None:
+        pipeline.quality()
+
+    land() >> load_warehouse() >> dbt_build() >> data_quality()
+
+
+puckiq_daily()

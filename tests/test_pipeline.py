@@ -1,0 +1,85 @@
+"""T4.1/T4.3: the steps the Airflow DAGs run, tested without Airflow."""
+import subprocess
+from datetime import date
+from types import SimpleNamespace
+
+import pytest
+
+from conftest import FakeNHL, pbp_for
+
+
+@pytest.mark.parametrize("today, season", [
+    (date(2026, 12, 2), "20262027"),
+    (date(2026, 9, 29), "20262027"),   # this season opened Sep 29
+    (date(2027, 4, 10), "20262027"),
+    (date(2026, 7, 1), "20252026"),    # offseason: the latest season is the one that ended
+])
+def test_current_season(today, season):
+    from puckiq.pipeline import current_season
+    assert current_season(today) == season
+
+
+def test_land_defaults_to_the_current_season(lake):
+    from puckiq.nhl import NHLClient
+    from puckiq.pipeline import land
+    first = 2026020001
+    client = NHLClient(fetch=FakeNHL({first: pbp_for(first, season=20262027)}), min_interval=0)
+
+    stats = land(client=client, lake=lake, today=date(2026, 12, 2))
+
+    assert stats["landed"] == 1
+    assert lake.exists(lake.play_by_play_key("20262027", first))
+
+
+def test_dbt_build_runs_dbt_against_the_warehouse(tmp_path):
+    from puckiq.pipeline import dbt_build
+    calls = []
+
+    def run(cmd, env, check, cwd):
+        calls.append((cmd, env["PUCKIQ_WAREHOUSE"], check))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    dbt_build(run=run, dbt="dbt", project_dir="/repo/dbt/puckiq", warehouse="/data/wh.duckdb")
+
+    cmd, warehouse, check = calls[0]
+    assert cmd == ["dbt", "build", "--project-dir", "/repo/dbt/puckiq", "--profiles-dir", "/repo/dbt/puckiq"]
+    assert warehouse == "/data/wh.duckdb" and check is True
+
+
+def test_quality_step_fails_the_task_and_alerts(tmp_path, lake):
+    from puckiq.pipeline import DataQualityFailed, quality
+    from puckiq.warehouse import Warehouse
+    lake.put_json(lake.play_by_play_key("20262027", 2026020001), pbp_for(2026020001, plays=[]))
+    wh = Warehouse(str(tmp_path / "wh.duckdb"), lake)
+    wh.setup()
+    wh.load_play_by_play()
+    wh.close()
+    posts = []
+
+    with pytest.raises(DataQualityFailed, match="games_without_plays"):
+        quality(warehouse=str(tmp_path / "wh.duckdb"), webhook="https://discord.test/hook",
+                post=lambda url, json, timeout: posts.append(json))
+
+    assert len(posts) == 1
+
+
+def test_failure_callback_posts_dag_task_and_error():
+    from puckiq.pipeline import notify_failure
+    posts = []
+    context = {
+        "dag": SimpleNamespace(dag_id="puckiq_daily"),
+        "task_instance": SimpleNamespace(task_id="load_warehouse", try_number=2, log_url="http://airflow/log"),
+        "logical_date": "2026-12-02T09:00:00+00:00",
+        "exception": RuntimeError("disk full"),
+    }
+
+    assert notify_failure(context, webhook="https://discord.test/hook",
+                          post=lambda url, json, timeout: posts.append(json)) is True
+    text = posts[0]["content"]
+    assert "puckiq_daily" in text and "load_warehouse" in text and "disk full" in text
+
+
+def test_failure_callback_without_webhook_does_nothing():
+    from puckiq.pipeline import notify_failure
+    assert notify_failure({"dag": SimpleNamespace(dag_id="d"), "task_instance": SimpleNamespace(task_id="t")},
+                          webhook=None, post=lambda *a, **k: pytest.fail("should not post")) is False

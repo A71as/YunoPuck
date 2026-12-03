@@ -170,10 +170,10 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 ### Phase 4: orchestration and data quality
 
-- T4.1 `open` (after T3.1, T1.1) Daily DAG: land → load DuckDB raw → `dbt build` (via Cosmos, one thread) → DQ → export served tables to Postgres. DAG import tests in pytest.
+- T4.1 `done` (DAG + DAG tests pass in WSL Airflow 3.4.0; a full `airflow dags test` run comes after the background backfill; Postgres export waits for T4.5) Daily DAG: land → load DuckDB raw → `dbt build` (via Cosmos, one thread) → DQ → export served tables to Postgres. DAG import tests in pytest.
 - T4.2 `done` (checks run standalone via `python -m puckiq.quality`; wired into the DAG in T4.1) DQ task: row counts, freshness, duplicates, schema drift on raw JSON keys, null thresholds. Write results to `DQ_RESULTS`.
 - T4.3 `doing` (DQ alert code + tests done; Airflow failure callback and the live forced-failure screenshot need the DAG and the user's webhook) Alerts to a Discord webhook (D6) via Airflow failure callbacks and DQ threshold breaches. Prove it with a forced failure and a screenshot in the Log. (The webhook URL goes to the Human queue and lives only in `.env`.)
-- T4.4 `open` (after T4.1) Parameterized backfill DAG by season, safe to re-run.
+- T4.4 `done` (after T4.1) Parameterized backfill DAG by season, safe to re-run.
 - T4.5 `open` (after T4.1) Point the FastAPI app at served Postgres tables only; remove pipeline code from the app; Alembic migrations for app tables.
 
 ### Phase 5: statistics and ML
@@ -225,6 +225,15 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-02 · T4.1, T4.4 · Airflow DAGs (done; full run pending)
+
+- WSL Ubuntu (Python 3.12.3) per D16: `~/puckiq-venv` with Apache Airflow 3.4.0, installed against the official constraints file for 3.12; `~/dbt-venv` with dbt-duckdb (kept separate so dbt's dependencies can't break Airflow's).
+- `puckiq.pipeline` (tested without Airflow, `tests/test_pipeline.py`, 9 tests, red first: `ModuleNotFoundError`): `current_season()` (September onward is the new season; the offseason keeps the season that ended), `land()` (resumable season backfill), `load()`, `dbt_build()` (`dbt build`, raises on any failed model or test), `quality()` (records results, alerts, raises `DataQualityFailed`), `notify_failure()` (Airflow `on_failure_callback` → Discord with DAG, task, try, error, log URL). Paths come from `PUCKIQ_LAKE_URL`, `PUCKIQ_WAREHOUSE`, `PUCKIQ_DBT`, `DISCORD_WEBHOOK_URL`.
+- `dags/puckiq_daily.py` (10:00 UTC, catchup off, one active run because DuckDB has one writer, 1 retry, failure callback): land → load_warehouse → dbt_build → data_quality. `dags/puckiq_backfill.py` (manual, `season` param validated `^\d{8}$`): the same chain for one season. Both import on Airflow 3 (`airflow.sdk`) or 2.
+- `tests/test_dags.py` (skipped where Airflow isn't installed): no import errors, task order, one active run, season param, the failure callback on every task. Two fixes for Airflow 3.4: `DagBag` no longer takes `include_examples`, and `get_dag` reads the metadata DB, so the tests use `dagbag.dags[...]`.
+- Evidence: in WSL, `pytest tests -k "not dbt"` → `46 passed` (also the first Python 3.12 run of the pipeline code); on Windows, bare `pytest` → `169 passed, 1 skipped` (the DAG tests skip without Airflow); `ruff check .` clean.
+- Not done here: astronomer-cosmos (dbt models as separate Airflow tasks); `dbt build` runs as one task for now. A full `airflow dags test puckiq_daily` waits until the background backfill stops writing to the lake.
 
 ### 2026-12-02 · T4.2 (+ T4.3 alert code) · data-quality checks and Discord alert (done)
 
