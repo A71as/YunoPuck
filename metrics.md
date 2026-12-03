@@ -1,6 +1,6 @@
 # PuckIQ metrics
 
-Generated 2026-12-03T06:05:45+00:00 by `python -m puckiq.metrics` from the warehouse, data-quality results,
+Generated 2026-12-03T06:20:48+00:00 by `python -m puckiq.metrics` from the warehouse, data-quality results,
 model artifacts and the test run. Nothing here is estimated; missing numbers say so.
 
 ## Data
@@ -48,14 +48,14 @@ model artifacts and the test run. Nothing here is estimated; missing numbers say
 ### winprob: train 20092010, 20102011, 20112012, 20122013, 20132014, 20142015, 20152016, 20162017, 20172018, 20182019, 20192020, 20212022, 20222023, 20232024, 20242025 → test 20252026
 - model_type: logistic
 - selected_by: season-forward validation log loss (3 folds)
-- n_train: 18,201
+- n_train: 18,202
 - n_test: 1,312
-- log_loss: 0.685
+- log_loss: 0.687
 - baseline_home_log_loss: 0.693
 - baseline_heuristic_log_loss: 0.699
-- brier: 0.246
-- auc: 0.569
-- accuracy: 0.546
+- brier: 0.247
+- auc: 0.564
+- accuracy: 0.535
 - baseline_heuristic_accuracy: 0.529
 
 ### xg: train 20222023, 20232024, 20242025 → test 20252026
@@ -73,4 +73,4 @@ model artifacts and the test run. Nothing here is estimated; missing numbers say
 
 ## Tests
 
-- Passing tests: 216
+- Passing tests: 222

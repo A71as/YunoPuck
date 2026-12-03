@@ -229,6 +229,19 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-03 · win-model audit: benchmarks, leak fix, Elo, why 2025-26 scored low
+
+- User asked how good 54.6 % is and to audit against other models. Public reference points (web search): an estimated single-game ceiling of ~62 % (Weissbock, uOttawa thesis; NHL ≈ 24 % skill / 76 % luck), whose models peaked at 59.8 %; betting favorites 58.6 % (2013-14…2019-20, Action Network); "home team always" ~53–55 %.
+- Audit (`scripts/winprob_audit.py`, season-forward validation 2016-17…2024-25, never reads 2025-26): the existing model averaged 59.2 % / 0.668 on validation, so 54.6 % on 2025-26 was the outlier.
+- Leak fixed, test-first: team xG for 2022-23…2024-25 came from an xG model trained on those same shots. New `score_out_of_fold` scores each season with a model trained only on the 3 seasons before it (the first season uses the 3 after); the test asserts no season scores itself. Real run on the GPU: 17 seasons in 22 s. Re-audit on leak-free xG: current 58.9–59.0 % / 0.669.
+- Candidates on validation (log loss / accuracy): +Elo 0.6646 / 59.7 % (best); all features 0.6648 / 59.6 %; EV/special-teams xG with EWMA 0.6677 / 59.0 %; Elo alone 0.6689 / 59.1 %; +goalie GSAx 0.6690 / 59.0 % (no gain: the starter is only identifiable from shots after the fact, so the feature is noisy as built); app formula 0.6811 / 57.7 %; home rate 0.6892 / 54.5 %.
+- Elo added to production, test-first (6 tests, red first): pre-game rating gap, margin-of-victory weighted, halved for OT/SO, 70 % carried into a new season, unplayed games get a gap without an update. `load_team_games` now left-joins team xG so 2005-06…2008-09 warm Elo up (training still from 2009-10).
+- Final (selected logistic over 3 XGBoost configs; validation mean log loss 0.6573): test 2025-26 accuracy **53.5 %**, log loss **0.687**, vs home 52.2 % / 0.693 and formula 52.9 % / 0.699. Within noise of the previous 54.6 % (SE ≈ ±1.4 pp on 1,312 games); kept because it wins on validation. Elo coefficient 0.33 (largest), xG-against −0.14, xG-for +0.11.
+- Why 2025-26 is hard (diagnostics only, no tuning on the test season): lowest home win rate since 2015-16 (52.2 %), highest OT/SO share (24.8 %), tight standings spread (0.080), and Elo alone only 52.9 % vs 55–62 % in every other season. 2026-27 to date: Elo alone 57.2 %.
+- Tonight's 12 forward predictions stay locked with the previous model; later predictions use the new model (`model_version` recorded).
+- Evidence: bare `pytest` → `222 passed, 1 skipped`; `ruff check .` clean; `metrics.md` regenerated; README results updated with validation, test and context.
+- Next levers, untried: tune Elo K/home-ice/carry on validation; model regulation wins separately (OT/SO is close to a coin flip); confirmed starting goalies day-of (needs a pre-game source).
+
 ### 2026-12-03 · full history, real model results, green Airflow run (T5.1–T5.3, T4.1, T6.2)
 
 - Backfill finished: 24,880 games, 0 failed attempts. Every season has the expected count (1,230 / 1,271 / 1,312 for 30 / 31 / 32 teams, 720 for 2012-13, 1,082 for 2019-20; 2020-21 skipped), plus 446 games of 2026-27.

@@ -31,7 +31,42 @@ from sklearn.preprocessing import StandardScaler
 
 ROLL = 20
 FEATURES = ["diff_xg_for", "diff_xg_against", "diff_goal_diff", "diff_points_pct", "diff_last10",
-            "home_rest", "away_rest", "home_b2b", "away_b2b", "min_games_played"]
+            "home_rest", "away_rest", "home_b2b", "away_b2b", "min_games_played", "elo_diff"]
+
+# Elo: K per game, home-ice advantage in rating points, share of a rating kept into a new season.
+ELO_K, ELO_HFA, CARRY = 6.0, 35.0, 0.7
+
+
+def _elo_run(games: pd.DataFrame):
+    """Walk games in date order. Records each game's pre-game rating gap (home minus away), then
+    updates on the result (margin-of-victory weighted, halved for overtime/shootout). Unplayed games
+    (no score) get a gap but no update. Each team's rating regresses toward 1500 at a new season."""
+    rating, season_of, rows = {}, {}, []
+    for r in games.sort_values(["game_date", "game_id"]).itertuples(index=False):
+        for team in (r.home, r.away):
+            if season_of.get(team) != r.season:
+                rating[team] = 1500 + CARRY * (rating.get(team, 1500) - 1500)
+                season_of[team] = r.season
+        diff = rating[r.home] - rating[r.away]
+        rows.append((r.game_id, diff))
+        if pd.isna(r.home_goals) or pd.isna(r.away_goals):
+            continue
+        p_home = 1 / (1 + 10 ** (-(diff + ELO_HFA) / 400))
+        mov = np.log(abs(r.home_goals - r.away_goals) + 1) * (0.5 if r.ot else 1.0)
+        delta = ELO_K * (1 + mov) * ((1.0 if r.home_goals > r.away_goals else 0.0) - p_home)
+        rating[r.home] += delta
+        rating[r.away] -= delta
+    return rows, rating
+
+
+def elo_pre_game(games: pd.DataFrame) -> pd.DataFrame:
+    """games: game_id, season, game_date, home, away, home_goals, away_goals, ot -> game_id, elo_diff."""
+    rows, _ = _elo_run(games)
+    return pd.DataFrame(rows, columns=["game_id", "elo_diff"])
+
+
+def _elo_after(games: pd.DataFrame) -> dict:
+    return _elo_run(games)[1]
 
 
 def team_pregame_features(tg: pd.DataFrame) -> pd.DataFrame:
@@ -101,6 +136,12 @@ def game_table(tg: pd.DataFrame) -> pd.DataFrame:
             {"point_pct": r.points_pct_a, "games_played": r.games_played_season_a, "goal_diff": r.goal_diff_season_a,
              "last10": r.last10_win_pct_a})
         for r in g.itertuples()]
+    homes = tg[tg["is_home"]]
+    elo = elo_pre_game(pd.DataFrame({
+        "game_id": homes["game_id"], "season": homes["season"], "game_date": pd.to_datetime(homes["game_date"]),
+        "home": homes["team"], "away": homes["opponent"], "home_goals": homes["goals_for"],
+        "away_goals": homes["goals_against"], "ot": homes["went_past_regulation"].astype(bool)}))
+    out["elo_diff"] = elo.set_index("game_id")["elo_diff"].reindex(out.index).fillna(0)
     out["home_won"] = won.reindex(out.index).astype(int)
     return out.reset_index()
 
@@ -196,7 +237,7 @@ def load_team_games(con: duckdb.DuckDBPyConnection, game_types=(2,)) -> pd.DataF
         select t.game_id, t.season, t.game_date, t.team, t.opponent, t.is_home, t.goals_for, t.goals_against,
                x.xg_for, x.xg_against, t.won, t.went_past_regulation
         from marts.fct_team_games t
-        join marts.team_game_xg x using (game_id, team)
+        left join marts.team_game_xg x using (game_id, team)   -- seasons before xG (2005-06…2008-09) still feed Elo
         where t.game_type in ({', '.join(map(str, game_types))})
     """).df()
 

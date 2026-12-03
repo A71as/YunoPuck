@@ -13,7 +13,7 @@ Every task, decision and piece of evidence is logged in [`plan.md`](plan.md), an
 | Full warehouse rebuild from raw files | **~34 s** (parallel batch load) |
 | dbt build on the full history | **33 / 33** models and tests passing in ~1m50s |
 | Data-quality checks (latest run) | **6 / 6** passing |
-| Automated tests | **216** passing, 0 warnings |
+| Automated tests | **222** passing, 0 warnings |
 
 **Expected goals (xG)**, tested on the held-out 2025-26 season (111,099 shots):
 
@@ -25,15 +25,16 @@ Every task, decision and piece of evidence is logged in [`plan.md`](plan.md), an
 
 XGBoost (GPU) with a 3-season training window. It was chosen out of 21 candidates (logistic regression and XGBoost configurations × training windows of 3, 5 or all seasons) by season-forward validation on 2022-23 to 2024-25; the test season was never used to choose. Training on all history over-predicted by 11%, because the NHL's shot-type and rebound tagging drifts over time.
 
-**Game win probability**, tested on 2025-26 (1,312 games):
+**Game win probability**: logistic regression on pre-game Elo, team xG for and against, goal differential, form, rest and back-to-backs. Team xG comes from an xG model that never saw those shots (out-of-fold scoring).
 
-| Model | Log loss | Accuracy |
-|---|---|---|
-| **PuckIQ model** (pre-game team xG, form, rest) | **0.685** | **54.6%** |
-| Home team wins at the training-set rate | 0.693 | 52.2% (home win rate in 2025-26) |
-| The app's original formula (point %, goal diff, last 10) | 0.699 | 52.9% |
+| Evaluation | PuckIQ | Elo alone | App's original formula | Home team always |
+|---|---|---|---|---|
+| Validation, 8 seasons 2016-17 → 2024-25 (season-forward, ~9,800 games) | **59.7%** (log loss 0.665) | 59.1% (0.669) | 57.7% (0.681) | 54.5% (0.689) |
+| Held-out test, 2025-26 (1,312 games) | **53.5%** (0.687) | 52.9% | 52.9% (0.699) | 52.2% (0.693) |
 
-NHL games are close to coin flips, so the margins are small. The original formula was worse than just predicting home ice, which is why it's being replaced. A **live forward test** predicts 2026-27 games before they're played: the first prediction for each game is locked, and it's scored once the game is final.
+For context: betting favorites won 58.6% of NHL games from 2013-14 to 2019-20, a strong published model reached 59.8%, and the estimated ceiling for single NHL games is about 62%, since results are roughly three-quarters luck. The validation average sits in that range. 2025-26 was unusually unpredictable for every method: the lowest home win rate (52.2%), the highest overtime share (24.8%) and tight parity since 2015-16. Elo alone dropped to 52.9% that season, from 55–62% in every other. On 1,312 games, accuracy also carries about ±1.4 points of standard error.
+
+A **live forward test** predicts 2026-27 games before they're played: the first prediction for each game is locked, and it's scored once the game is final.
 
 ## Architecture
 
@@ -84,7 +85,7 @@ The web app: `python nhl_daily_predictions.py` (http://localhost:8001). It still
 
 ## Tests
 
-`pytest`: 216 tests, all offline. Network calls are faked, real API payloads are captured once into `tests_fixtures/`, and dbt runs real builds against throwaway warehouses. Most new behavior was written test-first, and the bug fixes were each confirmed red-green. CI (`.github/workflows/ci.yml`) runs `ruff` and `pytest`.
+`pytest`: 222 tests, all offline. Network calls are faked, real API payloads are captured once into `tests_fixtures/`, and dbt runs real builds against throwaway warehouses. Most new behavior was written test-first, and the bug fixes were each confirmed red-green. CI (`.github/workflows/ci.yml`) runs `ruff` and `pytest`.
 
 ## Roadmap
 

@@ -115,6 +115,81 @@ def test_select_and_evaluate_win_model():
     assert m["log_loss"] < m["baseline_home_log_loss"]
 
 
+def _games(rows):
+    return pd.DataFrame(rows, columns=["game_id", "season", "game_date", "home", "away", "home_goals", "away_goals", "ot"])
+
+
+def test_elo_uses_only_earlier_games_and_updates_on_results():
+    from puckiq.ml.winprob import elo_pre_game
+    g = _games([
+        (1, 20242025, pd.Timestamp("2024-10-10"), "A", "B", 4, 1, False),
+        (2, 20242025, pd.Timestamp("2024-10-12"), "A", "C", 2, 3, True),
+        (3, 20242025, pd.Timestamp("2024-10-14"), "B", "A", 1, 2, False),
+    ])
+    e = elo_pre_game(g).set_index("game_id")["elo_diff"]
+
+    assert e.loc[1] == 0                          # everyone starts equal
+    assert e.loc[2] > 0                           # A beat B, so A is now rated higher than new team C
+    assert e.loc[3] < 0                           # home team B lost to A earlier
+
+    tampered = g.copy()
+    tampered.loc[tampered.game_id == 2, ["home_goals", "away_goals"]] = [9, 0]
+    assert elo_pre_game(tampered).set_index("game_id")["elo_diff"].loc[2] == e.loc[2]   # own result never leaks
+
+
+def test_elo_regresses_toward_average_each_season():
+    from puckiq.ml.winprob import CARRY, elo_pre_game
+    g = _games([
+        (1, 20232024, pd.Timestamp("2024-03-01"), "A", "B", 6, 0, False),
+        (2, 20242025, pd.Timestamp("2024-10-10"), "A", "B", 1, 1, False),
+    ])
+    e = elo_pre_game(g).set_index("game_id")["elo_diff"]
+    # after game 1, A and B are symmetric around 1500; next season the gap shrinks by CARRY
+    from puckiq.ml import winprob
+    after_one = winprob._elo_after(g.iloc[:1])
+    gap = after_one["A"] - after_one["B"]
+    assert e.loc[2] == pytest.approx(CARRY * gap)
+
+
+def test_unplayed_games_get_a_rating_without_updating_it():
+    import numpy as np
+    from puckiq.ml.winprob import elo_pre_game
+    g = _games([
+        (1, 20242025, pd.Timestamp("2024-10-10"), "A", "B", 4, 1, False),
+        (2, 20242025, pd.Timestamp("2024-10-12"), "A", "B", np.nan, np.nan, False),   # upcoming
+        (3, 20242025, pd.Timestamp("2024-10-12"), "B", "A", np.nan, np.nan, False),   # upcoming, same day
+    ])
+    e = elo_pre_game(g).set_index("game_id")["elo_diff"]
+    assert e.loc[2] > 0 and e.loc[3] == pytest.approx(-e.loc[2])
+
+
+def test_game_table_includes_elo_and_features_use_it():
+    from puckiq.ml.winprob import FEATURES, game_table
+    assert "elo_diff" in FEATURES
+    gt = game_table(synthetic_games(seasons=(20242025,)))
+    assert gt["elo_diff"].notna().all() and gt["elo_diff"].abs().max() > 0
+
+
+def test_team_games_keep_seasons_without_xg_for_elo_history(tmp_path):
+    import duckdb
+    from puckiq.ml.winprob import load_team_games
+    con = duckdb.connect(str(tmp_path / "wh.duckdb"))
+    con.execute("create schema marts")
+    con.execute("""create table marts.fct_team_games as select * from (values
+        (1, 20052006, 2, date '2005-10-05', 'ATL', 'PHX', true, 3, 2, true, false),
+        (1, 20052006, 2, date '2005-10-05', 'PHX', 'ATL', false, 2, 3, false, false),
+        (2, 20242025, 2, date '2024-10-10', 'NJD', 'NYR', true, 4, 1, true, false),
+        (2, 20242025, 2, date '2024-10-10', 'NYR', 'NJD', false, 1, 4, false, false)
+    ) t(game_id, season, game_type, game_date, team, opponent, is_home, goals_for, goals_against, won, went_past_regulation)""")
+    con.execute("""create table marts.team_game_xg as select * from (values
+        (2, 'NJD', 3.1, 1.2), (2, 'NYR', 1.2, 3.1)) t(game_id, team, xg_for, xg_against)""")
+
+    tg = load_team_games(con)
+
+    assert sorted(tg["season"].unique()) == [20052006, 20242025]
+    assert tg[tg.season == 20052006]["xg_for"].isna().all()
+
+
 def test_predictions_are_probabilities_for_the_home_team():
     from puckiq.ml.winprob import train_and_evaluate
     preds = train_and_evaluate(synthetic_games(), [20222023, 20232024], 20242025)["predictions"]

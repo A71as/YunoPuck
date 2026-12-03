@@ -57,6 +57,43 @@ def test_team_game_xg_has_two_mirrored_rows_per_game(con, model):
         pytest.approx(home_sum)
 
 
+def test_out_of_fold_scoring_never_uses_a_seasons_own_shots(tmp_path):
+    """Each season is scored by a model trained only on the seasons before it (first season: the ones after)."""
+    import duckdb
+    from puckiq.ml.score import score_out_of_fold
+    from puckiq.ml.xg import Factory, build_model
+    seasons = (20202021, 20212022, 20222023, 20232024)
+    shots = synthetic_shots(n_per_season=200, seasons=seasons)
+    shots["game_id"] = shots["season"] * 1000 + (shots.index % 200) // 40
+    shots["event_id"], shots["is_home"], shots["game_type"] = shots.index + 1, shots.index % 2 == 0, 2
+    c = duckdb.connect(str(tmp_path / "wh.duckdb"))
+    c.execute("create schema marts")
+    c.register("s", shots)
+    c.execute("create table marts.fct_shot_attempts as select * from s")
+    c.execute("create table marts.fct_games as select distinct game_id, 'NJD' home_abbrev, 'NYR' away_abbrev from s")
+    trained_on = {}
+
+    def make():
+        model = build_model()
+        original_fit = model.fit
+
+        def fit(X, y):
+            trained_on.setdefault("calls", []).append(sorted(X.attrs.get("seasons", [])))
+            return original_fit(X, y)
+        model.fit = fit
+        return model
+
+    plan = score_out_of_fold(c, Factory("logistic_spline", make), window=2, model_version="oof-test")
+
+    assert plan == {20202021: [20212022, 20222023], 20212022: [20202021], 20222023: [20202021, 20212022],
+                    20232024: [20212022, 20222023]}
+    for season, train in plan.items():
+        assert season not in train
+    n = c.execute("select count(*) from marts.shot_xg").fetchone()[0]
+    assert n == int((~shots.is_empty_net).sum())
+    assert c.execute("select count(distinct model_version) from marts.shot_xg").fetchone()[0] == 1
+
+
 def test_rescoring_replaces_instead_of_appending(con, model):
     from puckiq.ml.score import score_shots
     first = score_shots(con, model, model_version="v1")
