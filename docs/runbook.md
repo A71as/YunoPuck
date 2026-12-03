@@ -1,0 +1,118 @@
+# PuckIQ runbook
+
+What to do when the pipeline fails, how to backfill, and how to rebuild the warehouse. Every command runs from the repo root with `PYTHONPATH=src:.` set (PowerShell: `$env:PYTHONPATH="src;."`).
+
+## Where things live
+
+| What | Default | Override |
+|---|---|---|
+| Lake (raw JSON) | `lake/` | `PUCKIQ_LAKE_URL` (e.g. `s3://bucket/prefix`); `PUCKIQ_S3_ENDPOINT` for MinIO or a mock |
+| Warehouse | `warehouse/puckiq.duckdb` | `PUCKIQ_WAREHOUSE` |
+| DuckDB memory cap | 20 GB | `PUCKIQ_DUCKDB_MEMORY` (e.g. `8GB` on a small server) |
+| dbt executable | `dbt` | `PUCKIQ_DBT` |
+| XGBoost device for scoring | `cpu` | `PUCKIQ_XGB_DEVICE=cuda` |
+| Failure alerts | off | `DISCORD_WEBHOOK_URL` |
+| App database | `sqlite:///./skateiq.db` | `DATABASE_URL` |
+| Trained models | `ml/artifacts/{xg,winprob}_test_<season>/` | the newest matching folder is used |
+
+Airflow runs in WSL against its own copy of the data, at `~/puckiq-data`. Run `bash scripts/airflow_wsl.sh sync` to refresh that copy from the Windows checkout. It's kept on WSL's disk because reading across `/mnt/c` is about 20× slower.
+
+## Is today's run healthy?
+
+```sql
+-- latest data-quality run (duckdb warehouse/puckiq.duckdb)
+select check_name, status, observed, threshold, detail
+from marts.dq_results
+where run_id = (select run_id from marts.dq_results order by checked_at desc limit 1);
+
+-- were today's games predicted?
+select game_date, count(*) from marts.forward_predictions group by 1 order by 1 desc limit 3;
+```
+
+In the Airflow UI (`bash scripts/airflow_wsl.sh standalone`, http://localhost:8080), every task of the last `puckiq_daily` run should be green.
+
+## When the DAG fails
+
+1. The Discord alert names the DAG, the task, the try number and the error. Each task retries once after 10 minutes before alerting.
+2. Find the task in the table below and fix the cause.
+3. Re-run it. Every step is idempotent, so you can clear the failed task in the UI (it re-runs that task and everything downstream), or re-run the whole day:
+   ```bash
+   bash scripts/airflow_wsl.sh test 2026-12-04
+   ```
+
+| Failed task | Likely cause | What to do |
+|---|---|---|
+| `land` | NHL API down, timing out, or rate limiting | Wait and re-run. The client already backs off and retries. Don't lower its request delay. To land one game by hand: `python -m puckiq.ingest game --season 20262027 --game-id 2026020500`. |
+| `land` | Payload no longer validates (the NHL changed its schema) | The error names the field. Update the model in `src/puckiq/nhl.py` with a captured fixture and a test. Nothing bad was written to the lake, because validation runs before the write. |
+| `load_warehouse` | A corrupt or partly written file | Only that batch rolled back, and earlier batches are committed. The log names the batch. Re-land the game with `ingest game … --force`, then re-run. |
+| `load_warehouse` | Out of memory or disk | Lower `PUCKIQ_DUCKDB_MEMORY`, or free disk. The load resumes where it stopped. |
+| `dbt_build` | A dbt test failed | Run `cd dbt/puckiq && dbt build --profiles-dir . --select <model>+` and read which test failed and on which rows (`dbt test --store-failures` keeps them). A new team code needs a row in `seeds/teams.csv` and in `teams.py`. A goals mismatch means the payload is inconsistent, so re-land that game. |
+| `dbt_build` | A model's SQL failed on a new payload shape | Reproduce it with a fixture in `tests/test_dbt.py`, fix the model, and re-run. |
+| `data_quality` | See the next table | Read `marts.dq_results` for the run. The alert has the same summary. |
+| `score_shots` | No trained xG model, or out of memory | With no model the task logs "skipped" and passes. For memory, see `load_warehouse`. |
+| `forecast` | The schedule endpoint failed, or the win model is missing | Re-run before puck drop. A prediction made after a game starts doesn't count in the forward test, and forecasting keeps only the first prediction per game. |
+| `export_predictions` | The app database can't be reached | Check `DATABASE_URL` and re-run. Export only adds games not already exported. |
+
+### Data-quality checks
+
+| Check | Fails when | What to do |
+|---|---|---|
+| `raw_freshness` | The newest load is more than 96 h old (warns after 36 h) | `land` or `load_warehouse` has stopped running. Check the scheduler, then those tasks. It's expected in the offseason and over the All-Star break. |
+| `duplicate_games` | A `game_id` appears more than once in `raw.play_by_play` | Shouldn't be possible (primary key plus a delete-then-insert per file). Rebuild the warehouse (below) and open a bug. |
+| `games_without_plays` | A finished game has an empty `plays` array | The NHL published the game before its events. Re-land it with `ingest game … --force` the next day. |
+| `schema_required_keys` | A payload is missing a key the models need | The NHL changed the payload. Update staging and the client model with a test. |
+| `schema_new_keys` (warn only) | The payload has a new top-level key | Look at it. If it's useful, add it to staging. If not, add it to the known keys in `quality.py`. |
+| `shot_missing_coordinates` | More than 10 % of the latest load's shots have no x/y (warns above 2 %) | Usually a feed problem on one game. The affected shots drop out of xG. Re-land later. |
+
+## Backfill a season
+
+```bash
+python -m puckiq.ingest backfill --season 20232024                 # regular season, resumable
+python -m puckiq.ingest backfill --season 20232024 --game-type 3   # playoffs
+python -m puckiq.ingest history                                    # 2005-06 to 2025-26, skipping 2020-21
+python -m puckiq.warehouse load
+(cd dbt/puckiq && dbt build --profiles-dir .)
+python -m puckiq.quality
+```
+
+You can also trigger `puckiq_backfill` in Airflow with a `season` parameter (8 digits, e.g. `20232024`). It runs land, load, dbt and the checks for that season. A backfill can be stopped and restarted: games already in the lake are skipped, and `--force` re-lands them. On Windows, `powershell -File scripts\backfill_progress.ps1` shows progress.
+
+The current season (2026-27) is the live forward test. It's landed only by the daily DAG and is never used to train or tune models.
+
+## Rebuild the warehouse from the lake
+
+Use this after a corrupted file, a schema change you want applied to all history, or a move to a new machine:
+
+```bash
+python -m puckiq.warehouse rebuild                # ~35 s for 24,880 games on a 16-thread machine
+(cd dbt/puckiq && dbt build --profiles-dir .)     # full rebuild of staging and marts
+python -m puckiq.ml.score --out-of-fold --device cuda   # recompute shot_xg / team_game_xg (or --device cpu)
+python -m puckiq.quality
+```
+
+`rebuild` deletes the DuckDB file and reloads every lake file. It **keeps `marts.forward_predictions` and `marts.ml_metrics`**: predictions are made before the games, so they can't be regenerated. Everything else is recomputed. The app's own copy of the predictions (`model_predictions` in the app DB) isn't touched.
+
+Rebuilding from S3: set `PUCKIQ_LAKE_URL=s3://<bucket>/<prefix>` with AWS credentials from the standard credential chain (environment, `~/.aws`, or an instance role). Never put credentials in the repo.
+
+## Retrain the models
+
+Training seasons run through 2024-25. 2025-26 is the held-out test season, and 2026-27 is the live forward test.
+
+```bash
+SEASONS="20092010 20102011 20112012 20122013 20132014 20142015 20152016 20162017 20172018 20182019 20192020 20212022 20222023 20232024 20242025"
+python -m puckiq.ml.xg --select --train $SEASONS --test 20252026 --device cuda
+python -m puckiq.ml.score --out-of-fold --device cuda      # the win model's xG features must be out-of-fold
+python -m puckiq.ml.winprob --select --train $SEASONS --test 20252026
+python -m puckiq.metrics --tests-passed <n>                # refresh metrics.md
+```
+
+`--select` picks the model type (and the xG training window) by season-forward validation inside the training seasons. The test season is scored once, at the end. A new model folder is used by the daily DAG from the next run on. Predictions already made keep their `model_version`.
+
+## Regenerate the docs
+
+```bash
+python -m puckiq.docs --strict                                   # docs/data_dictionary.md; fails on undocumented columns
+(cd dbt/puckiq && dbt docs generate --profiles-dir . && dbt docs serve --profiles-dir .)   # browsable lineage
+```
+
+Column descriptions live only in the dbt YAML (`dbt/puckiq/models/**/*.yml`, `seeds/seeds.yml`). The slow test `test_every_built_column_is_documented` fails when a model gains a column without a description.

@@ -5,54 +5,168 @@ models:
     description: One row per finished game with result and unblocked shot attempts by side.
     columns:
       - name: game_id
+        description: NHL game id.
         tests: [unique, not_null]
-      - name: winner
-        tests:
-          - accepted_values:
-              arguments:
-                values: ["home", "away"]
+      - name: season
+        description: Season as an 8-digit integer, e.g. 20252026.
+      - name: game_type
+        description: 1 = preseason, 2 = regular season, 3 = playoffs.
+      - name: game_date
+        description: Local calendar date of the game.
       - name: home_abbrev
+        description: Home team abbreviation (joins to `dim_teams`).
         tests:
           - relationships:
               arguments:
                 to: ref('dim_teams')
                 field: abbrev
       - name: away_abbrev
+        description: Away team abbreviation (joins to `dim_teams`).
         tests:
           - relationships:
               arguments:
                 to: ref('dim_teams')
                 field: abbrev
+      - name: home_score
+        description: Home team's final score (a shootout win counts as one goal).
+      - name: away_score
+        description: Away team's final score.
+      - name: winner
+        description: "`home` or `away`."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["home", "away"]
+      - name: last_period_type
+        description: How the game ended. REG, OT or SO.
+      - name: went_past_regulation
+        description: True if the game was decided in overtime or a shootout.
+      - name: home_shots_on_goal
+        description: Home shots on goal, as reported by the NHL.
+      - name: away_shots_on_goal
+        description: Away shots on goal, as reported by the NHL.
+      - name: home_unblocked_attempts
+        description: Home goals + shots on goal + missed shots (with coordinates, no shootout), counted from `int_shot_attempts`.
+      - name: away_unblocked_attempts
+        description: Away unblocked shot attempts, counted the same way.
+      - name: venue
+        description: Arena name.
+      - name: start_time_utc
+        description: Scheduled start time, UTC.
 
   - name: fct_team_games
-    description: One row per team per game.
+    description: One row per team per game (two per game), the shape rolling team-form features need.
     tests:
       - dbt_utils_free_unique_combination:
           arguments:
             columns: [game_id, team]
+    columns:
+      - name: game_id
+        description: NHL game id.
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: game_type
+        description: 1 = preseason, 2 = regular season, 3 = playoffs.
+      - name: game_date
+        description: Local calendar date of the game.
+      - name: team
+        description: This row's team abbreviation.
+      - name: opponent
+        description: Opponent's abbreviation.
+      - name: is_home
+        description: True if `team` was at home.
+      - name: goals_for
+        description: Goals scored by `team`.
+      - name: goals_against
+        description: Goals scored by `opponent`.
+      - name: attempts_for
+        description: Unblocked shot attempts by `team`.
+      - name: attempts_against
+        description: Unblocked shot attempts by `opponent`.
+      - name: won
+        description: True if `team` won (in any period, including a shootout).
+      - name: went_past_regulation
+        description: True if the game went to overtime or a shootout (the loser still earns a standings point).
 
   - name: fct_shot_attempts
-    description: Unblocked shot attempts (no shootouts) with expected-goals features.
+    description: Feature table for the expected-goals model. One row per unblocked shot attempt (no shootouts). Incremental. Only games loaded since the last run are rebuilt, each game deleted and reinserted whole.
     tests:
       - dbt_utils_free_unique_combination:
           arguments:
             columns: [game_id, event_id]
     columns:
       - name: game_id
+        description: NHL game id.
         tests:
           - relationships:
               arguments:
                 to: ref('fct_games')
                 field: game_id
+      - name: event_id
+        description: Event id within the game.
+      - name: sort_order
+        description: Chronological order of the event within the game.
+      - name: period
+        description: Period number.
+      - name: period_seconds
+        description: Seconds elapsed in the period.
+      - name: team_id
+        description: NHL team id of the shooting team.
+      - name: is_home
+        description: True if the shooting team is the home team.
+      - name: shooter_id
+        description: NHL player id of the shooter.
+      - name: goalie_id
+        description: NHL player id of the goalie faced, if any.
       - name: event_type
+        description: "`goal`, `shot-on-goal` or `missed-shot`."
         tests:
           - accepted_values:
               arguments:
                 values: ["goal", "shot-on-goal", "missed-shot"]
+      - name: is_goal
+        description: True if the attempt was a goal (the xG model's label).
+      - name: shot_type
+        description: Shot type, or `unknown` when the NHL did not record one.
+      - name: x_norm
+        description: x coordinate in feet, flipped so the attacked net is at x = +89.
+      - name: y_norm
+        description: y coordinate in feet, flipped with x.
       - name: distance
+        description: Distance from the shot location to the attacked net (89, 0), in feet.
         tests: [not_null]
+      - name: angle
+        description: Angle off the net's center line, in degrees (0 = straight on).
+      - name: own_skaters
+        description: Shooting team's skaters on the ice.
+      - name: opp_skaters
+        description: Defending team's skaters on the ice.
+      - name: strength_state
+        description: "`own_skaters`v`opp_skaters` from the shooter's view, e.g. 5v5, 5v4, 4v5; `unknown` before 2009-10."
+      - name: is_empty_net
+        description: True if the defending team had pulled its goalie. Excluded from xG training and scoring.
+      - name: is_rebound
+        description: True if the same team took an attempt within 3 seconds before, in the same period.
+      - name: seconds_since_prev_event
+        description: Seconds since the previous event in the same period.
+      - name: prev_event_type
+        description: Type of the previous event in the game.
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: game_type
+        description: 1 = preseason, 2 = regular season, 3 = playoffs.
+      - name: game_date
+        description: Local calendar date of the game.
+      - name: source_loaded_at
+        description: When the game's raw file was (re)loaded, UTC. The incremental high-water mark.
 
   - name: dim_teams
+    description: Teams, one row per abbreviation (seeded from the app's team registry).
     columns:
       - name: abbrev
+        description: NHL three-letter abbreviation, the team key everywhere in the warehouse.
         tests: [unique, not_null]
+      - name: canonical_name
+        description: Full team name the app displays.
+      - name: is_active
+        description: False for franchise codes no longer in use (ATL, PHX, ARI).

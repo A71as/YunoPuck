@@ -104,3 +104,53 @@ def test_raw_json_is_queryable(tmp_path, lake):
         where play->>'$.typeDescKey' = 'shot-on-goal'
     """)[0][0]
     assert shots == sum(1 for p in PBP["plays"] if p["typeDescKey"] == "shot-on-goal")
+
+
+def test_rebuild_reloads_the_lake_but_keeps_the_forward_test(tmp_path, lake):
+    """`rebuild` recreates everything derivable from the lake, but forward predictions (made before the
+    games, so they can't be regenerated) and the model-metrics log survive it."""
+    import duckdb
+    from puckiq.warehouse import rebuild
+    for i in IDS:
+        land(lake, i)
+    path = str(tmp_path / "wh.duckdb")
+    wh = warehouse(tmp_path, lake)
+    wh.load_play_by_play()
+    wh.con.execute("create table marts.forward_predictions as select 2026020500::bigint game_id, 0.61::double home_win_prob")
+    wh.con.execute("create table marts.ml_metrics as select 'winprob' model, 'log_loss' metric, 0.68::double value")
+    wh.con.execute("create table marts.shot_xg as select 1 game_id")       # derivable: rebuilt by score_shots
+    wh.close()
+
+    assert rebuild(path, lake) == {"loaded": 3, "skipped": 0, "kept": {"forward_predictions": 1, "ml_metrics": 1}}
+
+    con = duckdb.connect(path)
+    assert con.execute("select game_id, home_win_prob from marts.forward_predictions").fetchall() == [(2026020500, 0.61)]
+    assert con.execute("select count(*) from marts.ml_metrics").fetchone()[0] == 1
+    assert con.execute("select count(*) from information_schema.tables where table_name = 'shot_xg'").fetchone()[0] == 0
+    assert con.execute("select count(*) from raw.play_by_play").fetchone()[0] == 3
+
+
+def test_rebuild_without_an_existing_warehouse(tmp_path, lake):
+    from puckiq.warehouse import rebuild
+    land(lake, IDS[0])
+    assert rebuild(str(tmp_path / "new.duckdb"), lake) == {"loaded": 1, "skipped": 0, "kept": {}}
+
+
+def test_a_failed_rebuild_leaves_the_old_warehouse_intact(tmp_path, lake):
+    import duckdb
+    import pytest
+    from puckiq.warehouse import rebuild
+    land(lake, IDS[0])
+    path = str(tmp_path / "wh.duckdb")
+    wh = warehouse(tmp_path, lake)
+    wh.load_play_by_play()
+    wh.con.execute("create table marts.forward_predictions as select 2026020500::bigint game_id, 0.61::double home_win_prob")
+    wh.close()
+    lake.put_bytes(lake.play_by_play_key(SEASON, IDS[1]), b"{not json")   # breaks the reload
+
+    with pytest.raises(Exception):
+        rebuild(path, lake)
+
+    con = duckdb.connect(path)
+    assert con.execute("select count(*) from marts.forward_predictions").fetchone()[0] == 1
+    assert con.execute("select count(*) from raw.play_by_play").fetchone()[0] == 1

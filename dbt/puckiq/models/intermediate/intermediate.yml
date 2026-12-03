@@ -1,0 +1,52 @@
+version: 2
+
+models:
+  - name: int_shot_attempts
+    description: Unblocked shot attempts (goals, shots on goal, missed shots) outside shootouts, from the shooting team's point of view, with coordinates normalized so every shot attacks the net at x = +89. Lives in the staging schema as a view.
+    columns:
+      - name: game_id
+        description: NHL game id.
+      - name: event_id
+        description: Event id within the game.
+      - name: sort_order
+        description: Chronological order of the event within the game.
+      - name: period
+        description: Period number.
+      - name: period_seconds
+        description: Seconds elapsed in the period.
+      - name: team_id
+        description: NHL team id of the shooting team.
+      - name: is_home
+        description: True if the shooting team is the home team.
+      - name: shooter_id
+        description: NHL player id of the shooter.
+      - name: goalie_id
+        description: NHL player id of the goalie faced, if any.
+      - name: event_type
+        description: "`goal`, `shot-on-goal` or `missed-shot`."
+      - name: is_goal
+        description: True if the attempt was a goal (the xG model's label).
+      - name: shot_type
+        description: Shot type, or `unknown` when the NHL did not record one.
+      - name: x_norm
+        description: x coordinate in feet, flipped so the attacked net is at x = +89.
+      - name: y_norm
+        description: y coordinate in feet, flipped with x.
+      - name: distance
+        description: Distance from the shot location to the attacked net (89, 0), in feet.
+      - name: angle
+        description: Angle off the net's center line, in degrees (0 = straight on).
+      - name: own_skaters
+        description: Shooting team's skaters on the ice (from the situation code).
+      - name: opp_skaters
+        description: Defending team's skaters on the ice.
+      - name: strength_state
+        description: "`own_skaters`v`opp_skaters` from the shooter's view, e.g. 5v5, 5v4 (power play), 4v5 (shorthanded); `unknown` before 2009-10."
+      - name: is_empty_net
+        description: True if the defending team had pulled its goalie. Excluded from xG training and scoring.
+      - name: is_rebound
+        description: True if the same team took an attempt within 3 seconds before, in the same period.
+      - name: seconds_since_prev_event
+        description: Seconds since the previous event of any kind in the same period (null at a period's first event).
+      - name: prev_event_type
+        description: Type of the previous event in the game.

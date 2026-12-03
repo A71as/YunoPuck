@@ -13,7 +13,7 @@ Every task, decision and piece of evidence is logged in [`plan.md`](plan.md), an
 | Full warehouse rebuild from raw files | **~34 s** (parallel batch load) |
 | dbt build on the full history | **33 / 33** models and tests passing in ~1m50s |
 | Data-quality checks (latest run) | **6 / 6** passing |
-| Automated tests | **230** passing, 0 warnings |
+| Automated tests | **241** passing, 0 warnings |
 
 **Expected goals (xG)**, tested on the held-out 2025-26 season (111,099 shots):
 
@@ -50,12 +50,12 @@ flowchart LR
 ```
 
 - **Ingest** (`src/puckiq/nhl.py`, `ingest.py`): typed NHL API client with pydantic validation at the edge, at least 0.5 s between requests, and retry with backoff on transient errors. Only final games are landed, the raw payload is kept unchanged, and backfills are resumable with a journal.
-- **Lake** (`lake.py`): `nhl/play_by_play/season=…/game_id=….json`. Re-runs overwrite the same key; writes are atomic. Backed by fsspec, so `s3://` is a URL change.
-- **Warehouse** (`warehouse.py`): DuckDB reads raw files itself; a load manifest of file fingerprints makes reloads no-ops, and a changed file replaces its rows in one transaction. The whole warehouse rebuilds from the lake with one command.
+- **Lake** (`lake.py`): `nhl/play_by_play/season=…/game_id=….json`. Re-runs overwrite the same key; writes are atomic. Backed by fsspec, so `s3://` is a URL change (tested against a local S3 mock).
+- **Warehouse** (`warehouse.py`): DuckDB reads raw files itself; a load manifest of file fingerprints makes reloads no-ops, and a changed file replaces its rows in one transaction. The whole warehouse rebuilds from the lake with one command, keeping the forward test.
 - **dbt** (`dbt/puckiq`): games and plays unnested from JSON; shot features (rink coordinates normalized to one net, distance, angle, strength state, empty net, rebounds); marts `fct_games`, `fct_team_games`, `fct_shot_attempts` (incremental: a corrected game is replaced whole) and `dim_teams`. Tests include a custom check that play-by-play goals add up to every final score.
 - **Data quality** (`quality.py`): freshness, duplicates, games with no plays, schema drift (missing or new JSON keys), and shots missing coordinates. Results go to `marts.dq_results`; failures post to a Discord webhook.
 - **Models** (`ml/`): season-forward model selection, GPU XGBoost challengers, leak-free pre-game features (only earlier games), held-out test season, calibration tables, artifacts saved, and metrics in `marts.ml_metrics`.
-- **Orchestration** (`dags/`): `puckiq_daily` runs land → load → dbt build → data quality → score shots → forecast, with one active run, a retry and a failure alert. `puckiq_backfill` takes a season parameter.
+- **Orchestration** (`dags/`): `puckiq_daily` runs land → load → dbt build → data quality → score shots → forecast → export to the app, with one active run, a retry and a failure alert. `puckiq_backfill` takes a season parameter.
 
 ### Things the real data taught the pipeline
 
@@ -85,7 +85,7 @@ The web app: `python nhl_daily_predictions.py` (http://localhost:8001). It serve
 
 ## Tests
 
-`pytest`: 230 tests, all offline. Network calls are faked, real API payloads are captured once into `tests_fixtures/`, and dbt runs real builds against throwaway warehouses. Most new behavior was written test-first, and the bug fixes were each confirmed red-green. CI (`.github/workflows/ci.yml`) runs `ruff` and `pytest`.
+`pytest`: 241 tests, all offline. Network calls are faked, real API payloads are captured once into `tests_fixtures/`, and dbt runs real builds against throwaway warehouses. Most new behavior was written test-first, and the bug fixes were each confirmed red-green. CI (`.github/workflows/ci.yml`) runs `ruff` and `pytest`.
 
 ## Roadmap
 
@@ -98,14 +98,14 @@ Built (evidence in `plan.md`):
 - [x] Airflow daily and season-backfill DAGs (Airflow 3.4)
 - [x] xG model and win-probability model, selected by season-forward validation, evaluated on a held-out season
 - [x] Live forward test for 2026-27
+- [x] The web app serves the trained model's predictions with an explanation (GPT-4o removed)
+- [x] [Architecture](docs/architecture.md), [runbook](docs/runbook.md) and a generated [data dictionary](docs/data_dictionary.md) (no undocumented columns, enforced by a test)
 
 Next:
 
-- [x] The web app serves the trained model's predictions with an explanation (GPT-4o removed)
 - [ ] Turn on the Discord alert (needs a webhook URL) and record a forced-failure test
-- [ ] S3 for the lake (a config switch; needs an AWS bucket)
+- [ ] S3 for the lake: code done and tested end to end against a local S3 mock; needs a real AWS bucket
 - [ ] Player identity across the NHL API and MoneyPuck
-- [ ] Data dictionary and runbook
 - [ ] Rebuild the public server (Docker Compose, app + PostgreSQL)
 
 ## Project layout
@@ -119,6 +119,7 @@ scripts/             backfill progress, Airflow-in-WSL helper
 nhl_daily_predictions.py, *.py   the FastAPI app (to move under src/ later)
 teams.py             team registry shared by the app and the pipeline
 GLOSSARY.md, docs/adr/           domain terms and architecture decisions
+docs/                architecture, runbook, data dictionary (generated)
 plan.md, metrics.md              plan with evidence log; measured numbers
 ```
 

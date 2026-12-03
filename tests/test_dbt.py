@@ -60,6 +60,17 @@ def test_dbt_build_succeeds_and_marts_match_the_raw_data(tmp_path, monkeypatch, 
 
 
 @pytest.mark.slow
+def test_every_built_column_is_documented(tmp_path, monkeypatch, lake):
+    """The data dictionary has no blanks: each column dbt builds has a description in the YAML (T6.1)."""
+    import duckdb
+    from puckiq.docs import load_descriptions, undocumented
+    result, db = build(tmp_path, monkeypatch, lake, {IDS[0]: pbp_for(IDS[0])})
+
+    assert result.success, result.exception
+    assert undocumented(duckdb.connect(str(db)), load_descriptions(PROJECT)) == []
+
+
+@pytest.mark.slow
 def test_older_payloads_build_cleanly(tmp_path, monkeypatch, lake):
     """Pre-2009-10 style data: empty situationCode, no defending side, historical team codes."""
     import duckdb

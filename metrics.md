@@ -1,6 +1,6 @@
 # PuckIQ metrics
 
-Generated 2026-12-03T06:34:51+00:00 by `python -m puckiq.metrics` from the warehouse, data-quality results,
+Generated 2026-12-03T06:50:59+00:00 by `python -m puckiq.metrics` from the warehouse, data-quality results,
 model artifacts and the test run. Nothing here is estimated; missing numbers say so.
 
 ## Data
@@ -38,7 +38,7 @@ model artifacts and the test run. Nothing here is estimated; missing numbers say
 |---|---|---|---|
 | duplicate_games | pass | 0.0 | 0 |
 | games_without_plays | pass | 0.0 | 0 |
-| raw_freshness | pass | 0.4 | warn>36h fail>96h |
+| raw_freshness | pass | 0.0 | warn>36h fail>96h |
 | schema_new_keys | pass | 0.0 | 0 |
 | schema_required_keys | pass | 0.0 | 0 |
 | shot_missing_coordinates | pass | 0.0001 | warn>2% fail>10% |
@@ -73,4 +73,4 @@ model artifacts and the test run. Nothing here is estimated; missing numbers say
 
 ## Tests
 
-- Passing tests: 230
+- Passing tests: 241

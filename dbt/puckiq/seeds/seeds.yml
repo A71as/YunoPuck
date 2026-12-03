@@ -1,0 +1,12 @@
+version: 2
+
+seeds:
+  - name: teams
+    description: Team registry (35 teams, current plus relocated franchises), mirrored from the app's `teams.py`. `dim_teams` selects from it.
+    columns:
+      - name: abbrev
+        description: NHL three-letter abbreviation, the team key everywhere in the warehouse.
+      - name: canonical_name
+        description: Full team name the app displays, e.g. "New Jersey Devils".
+      - name: is_active
+        description: False for franchise codes no longer in use (ATL, PHX, ARI).

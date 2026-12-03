@@ -2,33 +2,91 @@ version: 2
 
 models:
   - name: stg_games
-    description: One row per finished game.
+    description: One row per finished game, typed out of the raw play-by-play payload.
     columns:
       - name: game_id
+        description: NHL game id.
         tests: [unique, not_null]
+      - name: season
+        description: Season as an 8-digit integer, e.g. 20252026.
+      - name: game_type
+        description: 1 = preseason, 2 = regular season, 3 = playoffs.
+      - name: game_date
+        description: Local calendar date of the game.
       - name: home_abbrev
+        description: Home team abbreviation.
         tests: [not_null]
       - name: away_abbrev
+        description: Away team abbreviation.
         tests: [not_null]
+      - name: home_team_id
+        description: NHL numeric team id of the home team (matches `event_team_id` on plays).
+      - name: away_team_id
+        description: NHL numeric team id of the away team.
+      - name: home_score
+        description: Home team's final score (a shootout win counts as one goal).
+      - name: away_score
+        description: Away team's final score.
+      - name: home_shots_on_goal
+        description: Home team's shots on goal, as reported by the NHL.
+      - name: away_shots_on_goal
+        description: Away team's shots on goal, as reported by the NHL.
       - name: last_period_type
+        description: How the game ended. REG (regulation), OT (overtime) or SO (shootout).
         tests:
           - accepted_values:
               arguments:
                 values: ["REG", "OT", "SO"]
+      - name: venue
+        description: Arena name.
+      - name: start_time_utc
+        description: Scheduled start time, UTC.
+      - name: loaded_at
+        description: When the raw file was (re)loaded, UTC.
 
   - name: stg_plays
-    description: One row per play event.
+    description: One row per play event. Clock strings become seconds; nested details become columns.
     tests:
       - dbt_utils_free_unique_combination:
           arguments:
             columns: [game_id, event_id]
     columns:
       - name: game_id
+        description: NHL game id.
         tests:
           - not_null
           - relationships:
               arguments:
                 to: ref('stg_games')
                 field: game_id
+      - name: event_id
+        description: Event id, unique within a game.
+      - name: sort_order
+        description: Chronological order of the event within the game.
+      - name: period
+        description: Period number (4+ are overtime or shootout).
+      - name: period_type
+        description: REG, OT or SO.
+      - name: period_seconds
+        description: Seconds elapsed in the period when the event happened.
       - name: event_type
+        description: NHL event type, e.g. `goal`, `shot-on-goal`, `missed-shot`, `blocked-shot`, `faceoff`, `hit`, `penalty`.
         tests: [not_null]
+      - name: situation_code
+        description: "Four digits: away goalie in net (1/0), away skaters, home skaters, home goalie in net. `1551` is 5-on-5. Empty before 2009-10."
+      - name: home_defending_side
+        description: Which end (`left`/`right`) the home team defends in this period. Missing in older games.
+      - name: event_team_id
+        description: NHL team id of the team that owns the event (the shooter's team for shots).
+      - name: x
+        description: Rink x coordinate in feet, -100 to 100, center ice = 0, as recorded.
+      - name: y
+        description: Rink y coordinate in feet, -42.5 to 42.5.
+      - name: zone
+        description: Zone code from the event team's view. O (offensive), D (defensive) or N (neutral).
+      - name: shot_type
+        description: Shot type, e.g. wrist, slap, snap, backhand, tip-in, deflected, wrap-around.
+      - name: shooter_id
+        description: NHL player id of the shooter (the scorer, for goals).
+      - name: goalie_id
+        description: NHL player id of the goalie in net, if any.

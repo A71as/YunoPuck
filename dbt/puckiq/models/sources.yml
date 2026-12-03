@@ -13,6 +13,118 @@ sources:
           error_after: {count: 4, period: day}
         columns:
           - name: game_id
+            description: NHL game id, e.g. 2025020437 (season start year, game type 02 = regular season, game number).
             tests: [unique, not_null]
+          - name: season
+            description: Season as an 8-digit integer, e.g. 20252026.
+          - name: game_type
+            description: 1 = preseason, 2 = regular season, 3 = playoffs.
+          - name: game_date
+            description: Local calendar date of the game.
+          - name: home_abbrev
+            description: Home team's three-letter abbreviation as the NHL API sent it.
+          - name: away_abbrev
+            description: Away team's three-letter abbreviation as the NHL API sent it.
+          - name: game_state
+            description: NHL game state when landed. Only finished games (OFF or FINAL) are landed.
+          - name: source_key
+            description: Lake object key the row was loaded from (`nhl/play_by_play/season=…/game_id=….json`).
           - name: payload
+            description: The full play-by-play JSON exactly as received from the NHL API.
             tests: [not_null]
+          - name: loaded_at
+            description: When this row was (re)loaded, UTC. Drives source freshness and the incremental shot model.
+
+      - name: load_manifest
+        description: One row per lake object loaded. A file is reloaded only when its fingerprint changes, so loads are idempotent.
+        columns:
+          - name: source_key
+            description: Lake object key.
+          - name: fingerprint
+            description: Content fingerprint when loaded (the S3 ETag, or an MD5 of a local file).
+          - name: row_count
+            description: Rows the object produced in `raw.play_by_play` (1 per game file).
+          - name: loaded_at
+            description: When the object was loaded, UTC.
+
+  - name: outputs
+    schema: marts
+    description: Tables written by the Python steps of the pipeline (model scoring, forecasts, data-quality checks), declared here so they are documented with the dbt models.
+    tables:
+      - name: shot_xg
+        description: Expected-goals score for every non-empty-net unblocked shot attempt, scored out-of-fold (each season by a model trained only on earlier seasons). Written by the daily `score_shots` task.
+        columns:
+          - name: game_id
+            description: NHL game id; joins to `fct_shot_attempts`.
+          - name: event_id
+            description: Event id within the game; with `game_id`, joins to `fct_shot_attempts`.
+          - name: xg
+            description: Probability the attempt becomes a goal (0-1).
+          - name: model_version
+            description: Scoring recipe, e.g. `oof_xgb_d3_lr0.05_n600_w3` (out-of-fold, XGBoost depth 3, learning rate 0.05, 600 trees, 3-season training window).
+
+      - name: team_game_xg
+        description: Expected goals for and against per team per game (two mirrored rows per game), summed from `shot_xg`.
+        columns:
+          - name: game_id
+            description: NHL game id.
+          - name: team
+            description: Team abbreviation.
+          - name: xg_for
+            description: Sum of the team's shot xG in the game.
+          - name: xg_against
+            description: Sum of the opponent's shot xG in the game.
+
+      - name: forward_predictions
+        description: The live forward test. One row per upcoming game, written before puck drop; the first prediction per game is kept and never overwritten. Written by the daily `forecast` task.
+        columns:
+          - name: game_id
+            description: NHL game id.
+          - name: game_date
+            description: Date of the game.
+          - name: home_team
+            description: Home team abbreviation.
+          - name: away_team
+            description: Away team abbreviation.
+          - name: home_win_prob
+            description: Predicted probability the home team wins (including overtime and shootout), 0-1.
+          - name: model_version
+            description: Win-probability model artifact that made the prediction, e.g. `winprob_test_20252026`.
+          - name: predicted_at
+            description: When the prediction was locked in, UTC.
+          - name: features
+            description: JSON of the model inputs used (Elo gap, xG and goal-difference gaps, points %, last 10, rest, back-to-backs). Null for predictions made before inputs were stored.
+
+      - name: ml_metrics
+        description: Append-only log of model evaluation metrics, one row per metric per training run.
+        columns:
+          - name: model
+            description: "Model family: `xg` or `winprob`."
+          - name: test_season
+            description: Held-out season the metric was measured on.
+          - name: train_seasons
+            description: Seasons the evaluated model was trained on.
+          - name: metric
+            description: Metric name, e.g. `log_loss`, `auc`, `brier`, `accuracy`, `n_test`, or a baseline such as `baseline_home_log_loss`.
+          - name: value
+            description: Metric value.
+          - name: created_at
+            description: When the run was recorded, UTC.
+
+      - name: dq_results
+        description: Data-quality check results, one row per check per pipeline run. A failed check fails the DAG and posts to Discord.
+        columns:
+          - name: run_id
+            description: Airflow run id (or `manual`).
+          - name: check_name
+            description: Check name, e.g. `raw_freshness`, `duplicate_games`, `shot_missing_coordinates`.
+          - name: status
+            description: "`pass`, `warn` or `fail`."
+          - name: observed
+            description: The measured value (hours, row count or share, depending on the check).
+          - name: threshold
+            description: The limit the observed value was compared with.
+          - name: detail
+            description: Human-readable explanation, including sample offending ids when a check fails.
+          - name: checked_at
+            description: When the check ran, UTC.

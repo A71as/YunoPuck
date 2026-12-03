@@ -15,9 +15,19 @@ from typing import Any, List
 import fsspec
 
 
+def s3_storage_options(url: str) -> dict:
+    """fsspec options for an s3:// lake. Credentials come from the standard AWS chain (env vars, ~/.aws,
+    instance role); PUCKIQ_S3_ENDPOINT points at MinIO or a local mock instead of AWS."""
+    endpoint = os.getenv("PUCKIQ_S3_ENDPOINT")
+    if not url.startswith("s3://") or not endpoint:
+        return {}
+    return {"client_kwargs": {"endpoint_url": endpoint}}
+
+
 class Lake:
     def __init__(self, url: str, **storage_options):
         self.url = url.rstrip("/")
+        storage_options = {**s3_storage_options(self.url), **storage_options}
         self.fs, self.root = fsspec.core.url_to_fs(self.url, **storage_options)
         self.root = self.root.rstrip("/")
         self.is_local = "file" in (self.fs.protocol if isinstance(self.fs.protocol, tuple) else (self.fs.protocol,))

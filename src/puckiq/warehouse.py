@@ -2,7 +2,7 @@
 DuckDB warehouse, loaded straight from the lake.
 
     python -m puckiq.warehouse load      # load new or changed raw files
-    python -m puckiq.warehouse rebuild   # delete the warehouse file and reload everything
+    python -m puckiq.warehouse rebuild   # recreate the warehouse from the lake (keeps the forward test)
 
 DuckDB reads each raw file itself (``read_text``). ``raw.load_manifest``
 records every file's fingerprint (S3 ETag or MD5), so unchanged files are
@@ -66,11 +66,39 @@ def tune(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
     return con
 
 
+def _quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def configure_s3(con: duckdb.DuckDBPyConnection) -> None:
+    """Let DuckDB read s3:// objects: load httpfs and create a session-only secret (never persisted).
+    Uses AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY when set, otherwise the AWS credential chain;
+    PUCKIQ_S3_ENDPOINT (e.g. http://localhost:9000) targets MinIO or a mock with path-style URLs."""
+    from urllib.parse import urlparse
+    con.execute("install httpfs; load httpfs")
+    region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "us-east-1"
+    if os.getenv("AWS_ACCESS_KEY_ID"):
+        parts = ["type s3", f"key_id {_quote(os.environ['AWS_ACCESS_KEY_ID'])}",
+                 f"secret {_quote(os.getenv('AWS_SECRET_ACCESS_KEY', ''))}", f"region {_quote(region)}"]
+        if os.getenv("AWS_SESSION_TOKEN"):
+            parts.append(f"session_token {_quote(os.environ['AWS_SESSION_TOKEN'])}")
+    else:
+        con.execute("install aws; load aws")
+        parts = ["type s3", "provider credential_chain", f"region {_quote(region)}"]
+    endpoint = os.getenv("PUCKIQ_S3_ENDPOINT")
+    if endpoint:
+        e = urlparse(endpoint)
+        parts += [f"endpoint {_quote(e.netloc)}", "url_style 'path'", f"use_ssl {str(e.scheme == 'https').lower()}"]
+    con.execute(f"create or replace temporary secret puckiq_s3 ({', '.join(parts)})")
+
+
 class Warehouse:
     def __init__(self, path: str, lake: Lake):
         self.path, self.lake = path, lake
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self.con = tune(duckdb.connect(path))
+        if not lake.is_local:
+            configure_s3(self.con)
 
     def setup(self) -> None:
         self.con.execute(DDL)
@@ -114,6 +142,53 @@ class Warehouse:
         return {"loaded": loaded, "skipped": skipped}
 
 
+# Tables that cannot be regenerated from the lake: predictions are made before the games, and the metrics
+# log records past training runs. `rebuild` carries them over; everything else is recomputed.
+KEEP_ON_REBUILD = ("forward_predictions", "ml_metrics")
+
+
+def rebuild(path: str, lake: Lake) -> Dict:
+    """Recreate the warehouse from the lake, keeping KEEP_ON_REBUILD tables.
+
+    The old file is moved aside, not deleted, until the new one is loaded and the kept tables are copied
+    into it. If anything fails, the old warehouse is put back unchanged. Run `dbt build` and the score step
+    afterwards to recreate the marts."""
+    old = path + ".rebuild-old"
+    for leftover in (old, path + ".wal"):
+        if os.path.exists(leftover):
+            os.remove(leftover)
+    had_old = os.path.exists(path)
+    if had_old:
+        os.replace(path, old)
+    kept: Dict[str, int] = {}
+    try:
+        wh = Warehouse(path, lake)
+        try:
+            wh.setup()
+            stats = wh.load_play_by_play()
+            if had_old:
+                wh.con.execute(f"attach '{old}' as old_wh (read_only)")
+                present = {t for (t,) in wh.con.execute(
+                    "select table_name from information_schema.tables "
+                    "where table_catalog = 'old_wh' and table_schema = 'marts'").fetchall()}
+                for table in (t for t in KEEP_ON_REBUILD if t in present):
+                    wh.con.execute(f"create table marts.{table} as select * from old_wh.marts.{table}")
+                    kept[table] = wh.con.execute(f"select count(*) from marts.{table}").fetchone()[0]
+                wh.con.execute("detach old_wh")
+        finally:
+            wh.close()
+    except BaseException:
+        if had_old:
+            for partial in (path, path + ".wal"):
+                if os.path.exists(partial):
+                    os.remove(partial)
+            os.replace(old, path)
+        raise
+    if had_old:
+        os.remove(old)
+    return {**stats, "kept": kept}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Load the DuckDB warehouse from the lake")
     parser.add_argument("command", choices=["load", "rebuild"])
@@ -123,8 +198,9 @@ def main(argv=None):
 
     from logging_config import setup_logging
     setup_logging()
-    if args.command == "rebuild" and os.path.exists(args.warehouse):
-        os.remove(args.warehouse)
+    if args.command == "rebuild":
+        print(rebuild(args.warehouse, Lake(args.lake)))
+        return
     wh = Warehouse(args.warehouse, Lake(args.lake))
     wh.setup()
     print(wh.load_play_by_play())
