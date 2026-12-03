@@ -135,9 +135,9 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 - T0.2d `done` (after T0.2) Secure write endpoints, test-first: `POST /api/update-result` takes a raw `dict` with no authentication, so anyone can rewrite game results and the accuracy stats; `POST /api/predictions/lock` also has no auth; `POST /api/admin/scrape-results` accepts any logged-in user ("add admin role check" TODO). Require auth plus an admin flag on writes, validate bodies with pydantic models. Tests show 401/403 for anonymous and non-admin callers.
 - T0.2e `done` (D15) Make the resume's "retry with backoff" and "structured logging" claims true in the running app by wiring in the already-tested `api_utils` (retry/backoff) and `logging_config` (JSON logs), or drop those claims. Today only the test suite imports `api_utils`, `caching`, `validators`, `exceptions`; the app imports none of them, and `config`, `logging_config` and `middleware` are imported by nothing.
 - T0.2h `open` (after T0.2d) Fix `/api/live-scores` and `/api/live-scores/refresh`: both call `live_score_service.get_live_scores()` without the required `date` argument, so they always return 500 (found in T0.2d). Test-first; default to today.
-- T0.2i `open` (later) `/api/analyze` is public and every uncached call costs an LLM request. Add per-client rate limiting, or require login, before the new droplet goes live (T0.9).
+- T0.2i `open` (later) `/api/analyze` is public and every uncached call costs an LLM request. Add per-client rate limiting, or require login, before the new droplet goes live (T0.9). `middleware.py` already has an unused `RateLimitMiddleware` (token bucket) to start from.
 - T0.2b `open` (after T0.2a) Pydantic v2 and warnings: move `@validator` → `@field_validator` and `class Config` → `model_config` in `validators.py` and `config.py`, `declarative_base` import → `sqlalchemy.orm`, set `asyncio_default_fixture_loop_scope`, replace `datetime.utcnow()` in `database.py` (column defaults and `update_accuracy_stats`, surfaced in T0.2g) and `auth.py` (token expiry, surfaced in T0.2d), replace FastAPI `@app.on_event("startup"/"shutdown")` with a lifespan handler (surfaced once tests imported the app in T0.2e). Goal: bare `pytest` reports 0 warnings (T0.1 baseline: 9; after T0.2e: 17; after T0.2g: 47; after T0.2d: 183, almost all `utcnow()` from auth and user creation).
-- T0.3 `open` (after T0.2) Hygiene: set the local git author name, untrack and ignore `skateiq.db`, consolidate `CODE_AUDIT_REPORT.md`, `FEATURES.md`, `IMPLEMENTATION_GUIDE.md`, `DOCKER_QUICKSTART.md`, `DEPLOYMENT.md` into `docs/`, remove dead files, add the missing LICENSE file the README refers to, fix README endpoint inconsistencies.
+- T0.3 `done` (after T0.2; README endpoint fixes moved into T0.7, which rewrites the README) Hygiene: set the local git author name, untrack and ignore `skateiq.db`, consolidate `CODE_AUDIT_REPORT.md`, `FEATURES.md`, `IMPLEMENTATION_GUIDE.md`, `DOCKER_QUICKSTART.md`, `DEPLOYMENT.md` into `docs/`, remove dead files, add the missing LICENSE file the README refers to, fix README endpoint inconsistencies.
 - T0.4 `open` (after T0.3) Restructure into the `src/puckiq/` layout with `pyproject.toml`; move code without changing behavior; tests stay green.
 - T0.5 `open` (after T0.4) Rename SkateIQ to PuckIQ in code, config (`APP_NAME`), docs and Docker names. Remote repo rename goes to the Human queue.
 - T0.6 `open` (after T0.5) CI: GitHub Actions running `ruff` and `pytest` on every push to the branch. Add a new workflow file; never edit `deploy.yml`, which deploys to Digital Ocean on any push to `main` (so merging this branch into `main` is a deploy and goes to the Human queue).
@@ -224,6 +224,18 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-02 · T0.3 · repo hygiene (done)
+
+- Git author: already `Ahmed Alami` (global config); all 14 branch commits use it. Nothing to change.
+- `skateiq.db` untracked (`git rm --cached`; the local 86 KB copy stays for development). `.gitignore` now ignores `*.db`, `*.sqlite3`, `warehouse/` (the future DuckDB file) and `logs/`.
+- `CODE_AUDIT_REPORT.md`, `FEATURES.md`, `IMPLEMENTATION_GUIDE.md`, `DOCKER_QUICKSTART.md`, `DEPLOYMENT.md` moved to `docs/` (git renames), each with a banner saying it's a historical SkateIQ-era document and partly out of date.
+- Removed as dead: `migrate_json_to_db.py` and `data/predictions.json` (JSON-storage leftovers, referenced by nothing but the README's file tree).
+- Kept on purpose: `migrate_live_scores.py` (all three deploy scripts run it), `test_live_scores.html` (served at `/live-scores-test`), `middleware.py` (unused `RateLimitMiddleware`, starting point for T0.2i), `config.py` (settings class, for T0.4).
+- Added `LICENSE` (MIT, Copyright (c) 2025-2026 Ahmed Alami), matching the README's existing MIT badge and "see the LICENSE file" line.
+- Deferred to T0.7: README endpoint list and file tree (T0.7 rewrites the whole README next, so fixing them twice would be wasted work).
+- Evidence: bare `pytest` → `120 passed, 183 warnings in 13.56s`; app smoke test with `TestClient`: `/health 200`, `/live-scores-test 200`; `git check-ignore -v skateiq.db` → `.gitignore:52:*.db`.
+- Metrics: tracked files at repo root 47 → 41 (5 docs moved, 2 removed, LICENSE added, `skateiq.db` untracked).
 
 ### 2026-12-02 · T0.2d · admin-only writes, validated bodies, no public JWT secret (done)
 

@@ -1,3 +1,5 @@
+> **Historical document (SkateIQ era, before the PuckIQ rebuild).** Parts are out of date: storage, the GPT-4o predictions, deployment targets and test counts have changed. See the README and `plan.md` for the current state.
+
 # SkateIQ Implementation Guide
 
 ## Quick Start with New Features
