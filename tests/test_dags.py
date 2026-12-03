@@ -43,7 +43,13 @@ def test_daily_snapshots_are_a_separate_branch(dagbag):
     snap = dagbag.dags["puckiq_daily"].get_task("land_snapshots")
     assert snap.upstream_list == [] and snap.downstream_list == []
     roots = sorted(t.task_id for t in dagbag.dags["puckiq_daily"].tasks if not t.upstream_list)
-    assert roots == ["land", "land_snapshots"]
+    assert roots == ["land", "land_moneypuck", "land_snapshots"]
+
+
+def test_daily_moneypuck_is_a_separate_branch(dagbag):
+    """MoneyPuck being down or changing its files must not block our own NHL pipeline."""
+    mp = dagbag.dags["puckiq_daily"].get_task("land_moneypuck")
+    assert mp.upstream_list == [] and mp.downstream_list == []
 
 
 def test_backfill_dag_takes_a_validated_season(dagbag):

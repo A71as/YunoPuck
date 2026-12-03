@@ -2,7 +2,8 @@
 Daily PuckIQ pipeline: land new final games -> load DuckDB -> dbt build -> data-quality checks
 -> score shots with the xG model (out-of-fold) -> forecast today's games (live forward test)
 -> export predictions to the app database. In parallel, ``land_snapshots`` lands today's
-standings and every team's roster and schedule (a separate branch, so it never blocks the games).
+standings and every team's roster and schedule, and ``land_moneypuck`` re-lands the current season's
+MoneyPuck files (separate branches, so neither ever blocks the games).
 
 Every step is a function in ``puckiq.pipeline`` (tested without Airflow). Any
 task failure posts to Discord through ``on_failure_callback``; a failed data-
@@ -73,7 +74,12 @@ def puckiq_daily():
     def land_snapshots() -> dict:
         return pipeline.land_snapshots()   # standings + rosters + schedules; own branch, never blocks the games
 
+    @task
+    def land_moneypuck() -> dict:
+        return pipeline.land_moneypuck()   # current season's MoneyPuck shots + teams; own branch
+
     land_snapshots()
+    land_moneypuck()
     (land() >> load_warehouse() >> dbt_build() >> data_quality() >> score_shots() >> forecast()
      >> export_predictions())
 

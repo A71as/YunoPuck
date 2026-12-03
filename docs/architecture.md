@@ -59,6 +59,7 @@ Airflow 3 runs one task per pipeline step. Each step is a plain function in `src
 | 5 | `score_shots` | Rescores every shot out-of-fold with the selected xG recipe. Each season is scored by a model trained only on earlier seasons. | `marts.shot_xg`, `marts.team_game_xg` |
 | 6 | `forecast` | Predicts today's unplayed games and keeps the first prediction per game (the live forward test). | `marts.forward_predictions` |
 | 7 | `export_predictions` | Copies new predictions into the app database with the app's team names. | app `model_predictions` |
+| – | `land_moneypuck` | Separate branch: re-lands the current season's MoneyPuck shots zip and team CSV (MoneyPuck updates them nightly), validated before writing. Data courtesy of MoneyPuck.com. | lake files |
 | – | `land_snapshots` | Separate branch: today's standings, then every team's roster and club schedule (team list from the standings). Fails if any snapshot failed; never blocks the games. | lake files |
 
 `puckiq_backfill` (manual, `season` parameter) runs the same chain for one past season.

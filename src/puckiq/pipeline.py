@@ -75,6 +75,20 @@ def land_snapshots(season: Optional[str] = None, client: Optional[NHLClient] = N
     return stats
 
 
+class MoneyPuckIncomplete(Exception):
+    """A MoneyPuck file failed to download or validate."""
+
+
+def land_moneypuck(client=None, lake: Optional[Lake] = None, today: Optional[date] = None) -> Dict[str, int]:
+    """Re-land the current season's MoneyPuck shots and team files (updated nightly); fail the task on errors."""
+    from puckiq.moneypuck import MoneyPuckClient, land_moneypuck as land_files
+    season = current_season(today)
+    stats = land_files(client or MoneyPuckClient(), lake or Lake(lake_url()), [season], current=season)
+    if stats["failed"]:
+        raise MoneyPuckIncomplete(f"{stats['failed']} MoneyPuck file(s) failed for {season}: {stats}")
+    return stats
+
+
 def load(warehouse: Optional[str] = None, lake: Optional[Lake] = None) -> Dict[str, int]:
     wh = Warehouse(warehouse or warehouse_path(), lake or Lake(lake_url()))
     try:

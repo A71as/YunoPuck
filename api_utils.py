@@ -337,6 +337,11 @@ def fetch_text(url: str, params: Optional[Dict] = None, timeout: float = 30) -> 
     return _get_ok(url, params, timeout).text
 
 
+def fetch_bytes(url: str, params: Optional[Dict] = None, timeout: float = 120) -> bytes:
+    """GET a URL and return the raw body (e.g. a zip), retrying transient failures."""
+    return _get_ok(url, params, timeout).content
+
+
 async def _async_http_get_json(url: str, timeout: float = 10) -> Any:
     async with aiohttp.ClientSession(headers={"User-Agent": USER_AGENT}) as session:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout)) as response:
