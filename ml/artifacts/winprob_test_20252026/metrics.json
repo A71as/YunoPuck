@@ -1,0 +1,52 @@
+{
+  "model": "winprob",
+  "model_type": "logistic",
+  "train_seasons": [
+    20092010,
+    20102011,
+    20112012,
+    20122013,
+    20132014,
+    20142015,
+    20152016,
+    20162017,
+    20172018,
+    20182019,
+    20192020,
+    20212022,
+    20222023,
+    20232024,
+    20242025
+  ],
+  "test_season": 20252026,
+  "n_train": 18201,
+  "n_test": 1312,
+  "log_loss": 0.685140976004651,
+  "brier": 0.24611541116898888,
+  "accuracy": 0.5464939024390244,
+  "auc": 0.569454824852443,
+  "baseline_home_rate": 0.5440360419757156,
+  "baseline_home_log_loss": 0.6931371019843677,
+  "baseline_heuristic_log_loss": 0.6989144796680246,
+  "baseline_heuristic_accuracy": 0.5289634146341463,
+  "trained_at": "2026-12-03T05:51:33+00:00",
+  "selected_by": "season-forward validation log loss (3 folds)",
+  "cv_mean_log_loss": {
+    "logistic": 0.6617,
+    "xgb_d2_lr0.05_n300": 0.66376,
+    "xgb_d3_lr0.05_n300": 0.66505,
+    "xgb_d4_lr0.05_n200": 0.66592
+  },
+  "coefficients": {
+    "diff_xg_for": 0.1838,
+    "diff_xg_against": -0.1966,
+    "diff_goal_diff": 0.1035,
+    "diff_points_pct": 0.0996,
+    "diff_last10": -0.0159,
+    "home_rest": -0.0251,
+    "away_rest": -0.0165,
+    "home_b2b": -0.0991,
+    "away_b2b": 0.0802,
+    "min_games_played": -0.0053
+  }
+}

@@ -101,12 +101,18 @@ GRIDS = {
 }
 
 
+def recent(seasons: List[int], window: Optional[int]) -> List[int]:
+    """The last ``window`` seasons (all of them when window is None)."""
+    return sorted(seasons)[-window:] if window else sorted(seasons)
+
+
 def train_and_evaluate(shots: pd.DataFrame, train_seasons: List[int], test_season: int,
-                       model_factory: Optional[Factory] = None) -> dict:
+                       model_factory: Optional[Factory] = None, window: Optional[int] = None) -> dict:
+    """Train on the training seasons (only the most recent ``window`` of them if set), test once."""
     if test_season in train_seasons:
         raise ValueError("test season must not be in the training seasons")
     shots = _prepare(shots)
-    train = shots[shots["season"].isin(train_seasons)]
+    train = shots[shots["season"].isin(recent(train_seasons, window))]
     test = shots[shots["season"] == test_season]
     if train.empty or test.empty:
         raise ValueError(f"no shots for train {train_seasons} or test season {test_season}")
@@ -120,7 +126,8 @@ def train_and_evaluate(shots: pd.DataFrame, train_seasons: List[int], test_seaso
     metrics = {
         "model": "xg",
         "model_type": model_factory.name,
-        "train_seasons": list(train_seasons),
+        "train_window": window,
+        "train_seasons": recent(train_seasons, window),
         "test_season": test_season,
         "n_train": int(len(train)),
         "n_test": int(len(test)),
@@ -147,23 +154,29 @@ def train_and_evaluate(shots: pd.DataFrame, train_seasons: List[int], test_seaso
 
 
 def select_and_evaluate(shots: pd.DataFrame, train_seasons: List[int], test_season: int,
-                        device: str = "cuda", n_folds: int = 3, grid: str = "full") -> dict:
-    """Pick logistic vs XGBoost configs by season-forward validation, refit the winner, test once."""
+                        device: str = "cuda", n_folds: int = 3, grid: str = "full",
+                        windows=(3, 5, None)) -> dict:
+    """Pick model config *and* training window (most recent N seasons, or all) by season-forward
+    validation, refit the winner on the training seasons, test once. Recording conventions drift
+    (e.g. rebound and shot-type tagging), so recent seasons can generalise better than all history."""
     from puckiq.ml.select import select_model
     if test_season in train_seasons:
         raise ValueError("test season must not be in the training seasons")
     factories = [logistic_factory()] + [xgb_factory(device=device, **g) for g in GRIDS[grid]]
     prepared = _prepare(shots[shots["season"].isin(train_seasons)])
 
-    def fit_predict(factory):
+    def fit_predict(factory, window):
         def run(train, val):
+            train = train[train["season"].isin(recent(train["season"].unique().tolist(), window))]
             return factory().fit(train[ALL_FEATURES], train["is_goal"].astype(int)).predict_proba(val[ALL_FEATURES])[:, 1]
         return run
 
-    best, cv = select_model(prepared, train_seasons, {f.name: fit_predict(f) for f in factories},
+    candidates = {f"{f.name}_w{w or 'all'}": (f, w) for f in factories for w in windows}
+    best, cv = select_model(prepared, train_seasons, {name: fit_predict(f, w) for name, (f, w) in candidates.items()},
                             label="is_goal", n_folds=n_folds)
-    report = train_and_evaluate(shots, train_seasons, test_season,
-                                model_factory=next(f for f in factories if f.name == best))
+    factory, window = candidates[best]
+    report = train_and_evaluate(shots, train_seasons, test_season, model_factory=factory, window=window)
+    report["metrics"]["selected_candidate"] = best
     report["metrics"]["selected_by"] = f"season-forward validation log loss ({n_folds} folds)"
     report["metrics"]["cv_mean_log_loss"] = {k: round(v, 5) for k, v in cv.groupby("candidate")["log_loss"].mean().items()}
     report["cv"] = cv

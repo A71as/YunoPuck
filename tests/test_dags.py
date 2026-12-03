@@ -48,3 +48,10 @@ def test_every_task_alerts_on_failure(dagbag, dag_id):
     for t in dagbag.dags[dag_id].tasks:
         callbacks = t.on_failure_callback if isinstance(t.on_failure_callback, list) else [t.on_failure_callback]
         assert notify_failure in callbacks, t.task_id
+
+
+@pytest.mark.parametrize("module", ["xgboost", "sklearn", "joblib", "duckdb", "fsspec"])
+def test_model_step_dependencies_import_in_the_airflow_env(module):
+    """score_shots/forecast load pickled sklearn/XGBoost pipelines; a missing package fails the task at run time."""
+    import importlib
+    importlib.import_module(module)

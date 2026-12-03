@@ -35,6 +35,27 @@ def test_xgb_factory_trains_and_beats_the_baseline():
     assert m["log_loss"] < m["baseline_log_loss"] and m["model_type"].startswith("xgb")
 
 
+def test_training_window_uses_only_the_most_recent_seasons():
+    from puckiq.ml.xg import train_and_evaluate
+    shots = synthetic_shots(seasons=(20212022, 20222023, 20232024, 20242025))
+    report = train_and_evaluate(shots, [20212022, 20222023, 20232024], 20242025, window=2)
+
+    recent = shots[shots.season.isin([20222023, 20232024]) & ~shots.is_empty_net]
+    assert report["metrics"]["n_train"] == len(recent)
+    assert report["metrics"]["train_window"] == 2
+
+
+def test_selection_searches_training_windows():
+    from puckiq.ml.xg import select_and_evaluate
+    shots = synthetic_shots(seasons=(20202021, 20212022, 20222023, 20232024, 20242025))
+    report = select_and_evaluate(shots, [20202021, 20212022, 20222023, 20232024], 20242025,
+                                 device="cpu", n_folds=2, grid="small", windows=(1, None))
+    names = set(report["cv"]["candidate"])
+    assert any(n.endswith("_w1") for n in names) and any(n.endswith("_wall") for n in names)
+    m = report["metrics"]
+    assert m["model_type"] + ("_w%s" % (m["train_window"] or "all")) in names
+
+
 def test_select_and_evaluate_xg_records_the_choice(tmp_path):
     from puckiq.ml.xg import select_and_evaluate
     report = select_and_evaluate(synthetic_shots(seasons=(20212022, 20222023, 20232024, 20242025)),
@@ -42,7 +63,7 @@ def test_select_and_evaluate_xg_records_the_choice(tmp_path):
                                  device="cpu", n_folds=2, grid="small")
 
     m = report["metrics"]
-    assert m["model_type"] in set(report["cv"]["candidate"])
+    assert m["selected_candidate"] in set(report["cv"]["candidate"])
     assert m["selected_by"] == "season-forward validation log loss (2 folds)"
     assert 20242025 not in set(report["cv"]["val_season"])          # test season never used for selection
     assert m["log_loss"] < m["baseline_log_loss"]

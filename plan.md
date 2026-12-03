@@ -103,6 +103,7 @@ None open. Add new questions here as they come up.
 - D13 (2026-12-02, round 4 Q1): 2012-13 (48-game lockout) and 2019-20 (stopped early) stay in training; the game model gets a games-played-so-far feature. The xG model starts at the first season with reliable shot locations, found from the data in T2.3.
 - D14 (2026-12-02, round 4 Q2): Warehouse is DuckDB reading raw files from S3, from now on. Supersedes D1's Snowflake warehouse: the posting lists Snowflake only as an "e.g." cloud platform. One real Snowflake run (T6.4) is an optional extra, and the resume claims Snowflake only if T6.4 is `done`.
 - D15 (2026-12-02, round 5): Wire the already-tested retry client and structured logging into the running app instead of dropping those resume claims (T0.2e).
+- D19 (2026-12-03, from validation data): The xG model's training window is a hyperparameter chosen by season-forward validation, alongside the model type. On folds 2022-23…2024-25 a 3-season window beat 5 seasons and all history for every model type, because NHL event tagging drifts (rebounds, shot types). Selected: XGBoost depth 3, last 3 training seasons. The win model keeps all seasons from 2009-10 (logistic won its selection).
 - D18 (2026-12-03, from the data, per D13): Shot coordinates and situation codes exist from 2009-10 on. In a 10 % sample, 2005-06 to 2008-09 are missing x/y on 99.6–99.7 % of unblocked attempts and situationCode on ~98–99 %, and record about 30 % fewer attempts per game; from 2009-10 missing x/y is ≤ 0.1 %. So the xG model and the win model (whose features include team xG) train on 2009-10 through 2024-25 minus 2020-21; test 2025-26 and the live 2026-27 forward test stay as in D17. 2005-06 to 2008-09 stay in the warehouse for goals-based history.
 - D17 (2026-12-02, user confirmed): Model seasons. Train on 2005-06 through 2024-25 (minus 2020-21; 2012-13 and 2019-20 included per D13), held-out test season 2025-26, and 2026-27 as a live forward test scored as games finish. 2026-27 is never used for training and isn't part of the history backfill; the daily DAG lands it. The xG model starts at the first season with reliable shot locations (D13), checked once the backfill is done. Replaces the split in D11.
 - D16 (2026-12-02, Claude's call after the user said "do as much of the roadmap as we can"; user may override): (a) new pipeline code lives in a new `src/puckiq/` package, and the existing app files stay at the root until T4.5 points the app at served tables (T0.4 is narrowed to the pipeline package, so the working app doesn't churn before applying); (b) no Docker on this machine, so landing writes to a local `lake/` folder with the exact S3 key layout behind an fsspec URL, and S3/MinIO is a config switch once Docker or AWS credentials exist (T1.2); (c) Airflow runs in WSL Ubuntu (`airflow standalone`) instead of Docker Compose (T1.1, T4.1).
@@ -172,7 +173,7 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 ### Phase 4: orchestration and data quality
 
-- T4.1 `done` (DAG + DAG tests pass in WSL Airflow 3.4.0; a full `airflow dags test` run comes after the background backfill; Postgres export waits for T4.5) Daily DAG: land → load DuckDB raw → `dbt build` (via Cosmos, one thread) → DQ → export served tables to Postgres. DAG import tests in pytest.
+- T4.1 `done` (full `airflow dags test` run succeeded 2026-12-03; Postgres export waits for T4.5) Daily DAG: land → load DuckDB raw → `dbt build` (via Cosmos, one thread) → DQ → export served tables to Postgres. DAG import tests in pytest.
 - T4.2 `done` (checks run standalone via `python -m puckiq.quality`; wired into the DAG in T4.1) DQ task: row counts, freshness, duplicates, schema drift on raw JSON keys, null thresholds. Write results to `DQ_RESULTS`.
 - T4.3 `doing` (DQ alert code + tests done; Airflow failure callback and the live forced-failure screenshot need the DAG and the user's webhook) Alerts to a Discord webhook (D6) via Airflow failure callbacks and DQ threshold breaches. Prove it with a forced failure and a screenshot in the Log. (The webhook URL goes to the Human queue and lives only in `.env`.)
 - T4.4 `done` (after T4.1) Parameterized backfill DAG by season, safe to re-run.
@@ -180,16 +181,16 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 ### Phase 5: statistics and ML
 
-- T5.1 `open` (after T3.3) Feature mart for shots (distance, angle, shot type, strength state, rebound, rush). Train an xG model (scikit-learn), evaluate on a held-out season, save log loss and calibration as files and a `ML_METRICS` table.
-- T5.2 `open` (after T5.1) Score shots with the xG model in the pipeline; write to marts.
-- T5.3 `open` (after T5.2, per D7) Game win-probability model: logistic regression on team xG for and against (rolling), goalie goals saved above expected, rest days, back-to-backs and home ice. Train on past seasons, test on a held-out season. Report log loss, Brier score and a calibration curve against two baselines: "home team always wins" and the current points/goal-diff/last-10 heuristic. Save metrics as files and in `ML_METRICS`.
+- T5.1 `done` (after T3.3) Feature mart for shots (distance, angle, shot type, strength state, rebound, rush). Train an xG model (scikit-learn), evaluate on a held-out season, save log loss and calibration as files and a `ML_METRICS` table.
+- T5.2 `done` (after T5.1) Score shots with the xG model in the pipeline; write to marts.
+- T5.3 `done` (after T5.2, per D7) Game win-probability model: logistic regression on team xG for and against (rolling), goalie goals saved above expected, rest days, back-to-backs and home ice. Train on past seasons, test on a held-out season. Report log loss, Brier score and a calibration curve against two baselines: "home team always wins" and the current points/goal-diff/last-10 heuristic. Save metrics as files and in `ML_METRICS`.
 - T5.4 `open` (after T5.3) Serve the model's probabilities in the predictions table and the app. Remove the GPT-4o call, the regex percentage parsing and the `openai` dependency. Accuracy stats now measure the trained model.
 - T5.5 `open` (only if round 3 Q1 picks b) Narratives with Claude Haiku 5.5: one daily batch inside the DAG, structured JSON output, generated only from the model's output and stats. Add a DQ check that fails if a narrative contains a number not present in its input. The user sets up Anthropic API billing (separate from a claude.ai subscription).
 
 ### Phase 6: documentation and resume
 
 - T6.1 `open` (after T4.3) Architecture diagram (mermaid), data dictionary from dbt docs, runbook (what to do when a DAG fails, how to backfill, how to rebuild the warehouse from S3).
-- T6.2 `open` (after all) Fill `metrics.md` with measured numbers only (Snowflake credits too, if T6.4 ran).
+- T6.2 `done` (generator; re-run after each change) Fill `metrics.md` with measured numbers only (Snowflake credits too, if T6.4 ran).
 - T6.3 `open` (after T6.2) Update the resume from `metrics.md`. Claim only what is `done`. The resumes live in `private/` (excluded from git). The commented-out bullets in `private/resume.tex` were written for the old Snowflake plan: rewrite them for DuckDB + S3 (and add Snowflake only if T6.4 is `done`), uncomment each one only when its tasks are `done`, fill every `[N]` from `metrics.md`, and swap in the new PuckIQ heading. Resolve the two `% VERIFY` comments from T0.2's findings before any send.
 - T6.4 `open` (optional, D14; after T3.4) One real Snowflake run: start the trial, `infra/sql/snowflake_setup.sql` (XSMALL warehouse, auto-suspend, resource monitor, storage integration written by hand), `COPY INTO` from S3, then `dbt build` with a `snowflake` target. Log run output and credits used.
 
@@ -227,6 +228,19 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-03 · full history, real model results, green Airflow run (T5.1–T5.3, T4.1, T6.2)
+
+- Backfill finished: 24,880 games, 0 failed attempts. Every season has the expected count (1,230 / 1,271 / 1,312 for 30 / 31 / 32 teams, 720 for 2012-13, 1,082 for 2019-20; 2020-21 skipped), plus 446 games of 2026-27.
+- Rebuild: `warehouse rebuild` → `{'loaded': 24880}` in 33.6 s; `dbt build --full-refresh` → `PASS=33 ERROR=0` in 1m48s.
+- xG, first attempt (all history 2009-10…2024-25, selection over logistic + 6 XGBoost configs): test 2025-26 log loss 0.2269, AUC 0.736, xG 8,408 vs 7,578 goals (+11 %). The calibration table showed over-prediction only in the top two deciles (0.25 predicted vs 0.17 observed); rebound share drifted from 7.1 % (2021-22) to 10.5 % (2025-26) and wrist/snap labels shifted. A validation-only experiment (folds 2022-23…2024-25, no test data) favored recent training windows (3-season mean val log loss 0.21915 vs 0.22413 all history); isotonic recalibration fixed totals but lost log loss. → D19.
+- xG, final (selection over 21 candidates = models × windows {3, 5, all}): `xgb_d3_lr0.05_n600_w3`, trained 2022-23…2024-25 (338,714 shots). Test 2025-26 (111,099 shots): log loss **0.2181** vs baseline 0.2490, AUC **0.766**, Brier 0.0590, xG 7,904 vs 7,578 goals (**+4.3 %**). Training took 1m51s on the GPU.
+- Scoring: 1,686,609 shots → `marts.shot_xg` / `marts.team_game_xg` in 3 s.
+- Win model (selection over logistic + 3 XGBoost configs → logistic), trained 2009-10…2024-25 (18,201 games), test 2025-26 (1,312 games): log loss **0.685** vs "home at training rate" 0.693 and the app's formula 0.699; accuracy **54.6 %** vs 52.2 % (2025-26 home win rate) and 52.9 % (formula); AUC 0.569. Coefficients: xG-for difference +0.18, xG-against difference −0.20, home back-to-back −0.10. Caveat: team xG for 2022-23…2024-25 is in-sample for the xG model (training features only; the test season is out of sample).
+- Forward test: 12 predictions recorded for 2026-12-03 (e.g. CAR 0.785 vs CBJ; OTT 0.489 vs NJD).
+- WSL: lake (2.5 GB, 24,880 files) and warehouse copied to ext4 (`~/puckiq-data`) in 89 s; `scripts/airflow_wsl.sh` (sync/test/standalone). Full `airflow dags test puckiq_daily` → **state=success**: land 1 new, load 1/24,880 skipped, dbt 33/33, data quality, score_shots (first try failed: `ModuleNotFoundError: xgboost` in the Airflow venv; installed; the retry passed), forecast 0 new (locked predictions kept). New DAG-env test asserts xgboost/sklearn/joblib/duckdb/fsspec import (WSL: `10 passed`).
+- `metrics.md` generated: 24,880 games, 1,696,129 shot attempts, 6/6 DQ checks passing, both models (with model type, window, how selected), 216 tests.
+- README rewritten around the built pipeline and the measured results; the roadmap separates built from next.
 
 ### 2026-12-03 · GPU challengers and season-forward model selection (code done)
 

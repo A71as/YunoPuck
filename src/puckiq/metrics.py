@@ -77,7 +77,7 @@ def render(d: dict) -> str:
     if d["models"]:
         for m in d["models"]:
             lines.append(f"### {m['model']}: train {', '.join(map(str, m['train_seasons']))} → test {m['test_season']}")
-            for k in ("n_train", "n_test", "log_loss", "baseline_log_loss", "baseline_home_log_loss",
+            for k in ("model_type", "train_window", "selected_by", "n_train", "n_test", "log_loss", "baseline_log_loss", "baseline_home_log_loss",
                       "baseline_heuristic_log_loss", "brier", "auc", "accuracy", "baseline_heuristic_accuracy",
                       "goals_total", "xg_total"):
                 if k in m:
