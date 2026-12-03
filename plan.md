@@ -123,6 +123,8 @@ None open. Add new questions here as they come up.
 - D17 (2026-12-02, user confirmed): Model seasons. Train on 2005-06 through 2024-25 (minus 2020-21; 2012-13 and 2019-20 included per D13), held-out test season 2025-26, and 2026-27 as a live forward test scored as games finish. 2026-27 is never used for training and isn't part of the history backfill; the daily DAG lands it. The xG model starts at the first season with reliable shot locations (D13), checked once the backfill is done. Replaces the split in D11.
 - D16 (2026-12-02, Claude's call after the user said "do as much of the roadmap as we can"; user may override): (a) new pipeline code lives in a new `src/puckiq/` package, and the existing app files stay at the root until T4.5 points the app at served tables (T0.4 is narrowed to the pipeline package, so the working app doesn't churn before applying); (b) no Docker on this machine, so landing writes to a local `lake/` folder with the exact S3 key layout behind an fsspec URL, and S3/MinIO is a config switch once Docker or AWS credentials exist (T1.2); (c) Airflow runs in WSL Ubuntu (`airflow standalone`) instead of Docker Compose (T1.1, T4.1).
 - D20 (2026-12-03, user chose RustFS on Claude's recommendation): The local S3-compatible lake in Docker is RustFS (`rustfs/rustfs:1.0.7`, Apache-2.0), not MinIO. MinIO's `minio/minio` and `minio/mc` images are gone from Docker Hub (API: "object not found"), and Quay returns 401 without a login. Chainguard's MinIO offers only an unpinnable `latest` tag and has no shell for health checks. The pipeline only depends on the S3 API through `PUCKIQ_S3_ENDPOINT`, so the server can be swapped without touching the code.
+- D21 (2026-12-03, user): The win model accounts for nightly lineup deviations (injuries, scratches, starting goalies) and is trained on them. Source: NHL API only (each game's posted lineup and daily roster snapshots; no lineup sites, no paid feed). Picks are made in the early afternoon; a pick is updated only if a game-time decision changes the lineup (e.g., a different starting goalie).
+- D22 (2026-12-03, user): Build the lineup-aware model now, but publish it (model, site, metrics.md, resume numbers) only if it beats the current model on both validation and the 2025-26 held-out test.
 - D9 (2026-12-02, round 2 Q7): Nobody knows what happened to the old droplet. Build a new Digital Ocean droplet from scratch with `docker-compose.prod.yml` (app + Postgres) after T0.3. Retire Render (`render.yaml`). Airflow runs locally, not on the droplet.
 
 ## Acceptance criteria (project is done when)
@@ -263,6 +265,26 @@ User: "the entire site palette should change". Test-first (tests/test_team_theme
 - When a team's primary vanishes on its own-hue page and the other color is gray or white, the primary is lightened instead (Stars green, not gray; Leafs blue, not white).
 - Neutral theme (no team picked) is exactly tokens.css, pinned by a test. New tokens `--link` (links + focus ring) and `--head-top` (header gradient). The modal backdrop and the mobile `theme-color` follow the page color.
 - Evidence: full suite 440 passed, 1 skipped; ruff clean. Rebuilt the app container and checked NJD, DAL, BOS (Predictions) and SEA (Our Model) in the browser; meta theme-color = `#0A1C1C` = `--boards` on SEA; no console errors.
+
+### 2026-12-03 · D21/D22 · Lineup-aware win model: built and evaluated, not published
+
+User: "We need to account for nightly roster deviations for things like injuries, scratches, starting goalies and train on that, and readjust the model based on this". Decisions D21 (NHL API only; early-afternoon picks, updated only on game-time decisions) and D22 (publish only if better on both validation and 2025-26).
+- **Data:** every landed game already has the dressed lineup (`staging.int_player_games`, 995,071 player-games) and the goalie in net on each shot (`fct_shot_attempts.goalie_id`). No new downloads.
+- **`src/puckiq/ml/lineup.py`**, with every value taken only from earlier games:
+  - Starting goalie: the goalie on the first shot each team faces. His GSAx per shot over his previous 80 games is shrunk by 300 shots and expressed as goals per 30 shots.
+  - Lineup delta: each skater's individual xG per game over his previous 40 games (shrunk toward 0.08), summed over the dressed skaters, minus the team's average over its previous 10 games.
+  - These go into `winprob.LINEUP_FEATURES` (`diff_goalie_gsax`, `diff_lineup_delta`) via `load_team_games(with_lineups=True)`. They're off by default.
+- **Tests:** `tests/test_lineup.py` (4; red first: module missing) checks the starter rule, that goalie quality never uses the game itself, that a missing scorer lowers the lineup, and the feature names.
+- **Evaluation** (logistic, same training seasons; validation = 8 seasons season-forward, 10,102 games):
+  - current: validation 59.83% / log loss 0.6641; 2025-26 test 53.66% / 0.6874.
+  - lineup-aware, untuned (goalie window 40, shrink 500): validation 60.11% / 0.6638; test 53.81% / 0.6874.
+  - Tuning on validation only, over 18 settings, left log loss between 0.66367 and 0.66397, so the settings barely matter.
+  - lineup-aware, tuned (80 / 300 / 40): validation 60.09% / 0.6637; test **54.12% / 0.6876**.
+  - Coefficients (standardized): lineup delta about 0.06, goalie GSAx about 0.03, Elo 0.33.
+- **Decision per D22: not published.** It's better on validation (accuracy and log loss) and on test accuracy (+6 games), but test log loss is 0.0002 worse, and log loss is how this project selects models. Every difference is within noise (about ±1.4 points on 1,312 games). The live model, `metrics.md` and the resume are unchanged.
+- **Not built, because the model isn't published:** the early-afternoon pick and game-time-decision updates (D21). They only change anything if the lineup model goes live.
+- **Note:** the test was looked at twice (untuned, then tuned). Tuning used validation only.
+- **Evidence:** bare `pytest` -> `456 passed, 1 skipped`.
 
 ### 2026-12-03 · Reproducible xG scoring: why the 2025-26 backtest disagreed with the held-out test
 

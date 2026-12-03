@@ -32,6 +32,8 @@ from sklearn.preprocessing import StandardScaler
 ROLL = 20
 FEATURES = ["diff_xg_for", "diff_xg_against", "diff_goal_diff", "diff_points_pct", "diff_last10",
             "home_rest", "away_rest", "home_b2b", "away_b2b", "min_games_played", "elo_diff"]
+# D21: starting goalie and dressed lineup (puckiq.ml.lineup); used only when load_team_games(with_lineups=True)
+LINEUP_FEATURES = ["diff_goalie_gsax", "diff_lineup_delta"]
 
 # Elo: K per game, home-ice advantage in rating points, share of a rating kept into a new season.
 ELO_K, ELO_HFA, CARRY = 6.0, 35.0, 0.7
@@ -91,6 +93,9 @@ def team_pregame_features(tg: pd.DataFrame) -> pd.DataFrame:
     out["goal_diff_season"] = by_team_season["goal_diff"].transform(lambda s: s.shift(1).cumsum()).fillna(0)
     out["rest_days"] = by_team["game_date"].transform(lambda s: s.diff().dt.days)
     out["back_to_back"] = out["rest_days"].eq(1)
+    for col in ("goalie_gsax", "lineup_delta"):      # already pre-game values (puckiq.ml.lineup)
+        if col in df.columns:
+            out[col] = df[col].to_numpy()
     return out.reset_index(drop=True)
 
 
@@ -128,6 +133,8 @@ def game_table(tg: pd.DataFrame) -> pd.DataFrame:
     out["away_rest"] = g["rest_days_a"].fillna(3).clip(0, 5)
     out["home_b2b"] = g["back_to_back_h"].astype(int)
     out["away_b2b"] = g["back_to_back_a"].astype(int)
+    for col in ("goalie_gsax", "lineup_delta"):
+        out[f"diff_{col}"] = (g[f"{col}_h"] - g[f"{col}_a"]).fillna(0) if f"{col}_h" in g.columns else 0.0
     out["min_games_played"] = np.minimum(g["games_played_season_h"], g["games_played_season_a"]).clip(0, 20)
     out["heuristic_prob"] = [
         heuristic_home_prob(
@@ -231,15 +238,21 @@ def select_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test
     return report
 
 
-def load_team_games(con: duckdb.DuckDBPyConnection, game_types=(2,)) -> pd.DataFrame:
-    """fct_team_games joined with per-game team xG (marts.team_game_xg)."""
-    return con.execute(f"""
+def load_team_games(con: duckdb.DuckDBPyConnection, game_types=(2,), with_lineups: bool = False) -> pd.DataFrame:
+    """fct_team_games joined with per-game team xG (marts.team_game_xg); with_lineups adds the starter's GSAx and
+    the lineup delta (puckiq.ml.lineup)."""
+    tg = con.execute(f"""
         select t.game_id, t.season, t.game_date, t.team, t.opponent, t.is_home, t.goals_for, t.goals_against,
                x.xg_for, x.xg_against, t.won, t.went_past_regulation
         from marts.fct_team_games t
         left join marts.team_game_xg x using (game_id, team)   -- seasons before xG (2005-06…2008-09) still feed Elo
         where t.game_type in ({', '.join(map(str, game_types))})
+        order by t.game_id, t.team
     """).df()
+    if with_lineups:
+        from puckiq.ml.lineup import load_inputs, team_lineup_features
+        tg = tg.merge(team_lineup_features(*load_inputs(con, game_types)), on=["game_id", "team"], how="left")                .fillna({"goalie_gsax": 0.0, "lineup_delta": 0.0})
+    return tg
 
 
 def save_report(report: dict, out_dir, con: Optional[duckdb.DuckDBPyConnection] = None) -> Path:
