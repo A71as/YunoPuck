@@ -228,6 +228,15 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-03 · real-data dbt build green; quality checks on the real warehouse
+
+- Windows: `python -m puckiq.warehouse load` → `{'loaded': 2734, 'skipped': 16006}` in 41 s; `dbt build` → `PASS=33 WARN=0 ERROR=0` in 1m26s on 18,740 real games. That includes `assert_goals_match_final_score` across every game (shootouts too) and the team relationships with ATL/PHX.
+- Quality checks on the real warehouse: freshness, duplicates, games without plays, required keys all pass; `shot_missing_coordinates` 103 of 1,167,595 attempts (0.01 %, seasons from 2009-10); `schema_new_keys` warned on `specialEvent` (outdoor/showcase games), now a known key.
+- The coordinate check over the whole warehouse ran out of memory at 8 GB, and season by season took more than 10 minutes. It now covers the latest load only (games loaded within a day of the newest load), which is what a daily monitor needs; history is settled by D18. Real run: 15 s.
+- Bug found on real data, test-first: freshness reported 5.2 h right after a load, because `loaded_at` was stored in local time (EST) and compared against UTC. `tune()` now sets the DuckDB session `TimeZone = 'UTC'`. Rows loaded before the fix are 5 h off until the warehouse is rebuilt.
+- dbt deprecation fixed: the custom unique-combination test takes its columns under `arguments:`. `dbt parse` is clean.
+- Evidence: bare `pytest` → `207 passed, 1 skipped in 34.34s`, 0 warnings; `ruff check .` clean.
+
 ### 2026-12-03 · first full Airflow run: real-data failures found and fixed
 
 - `airflow dags test puckiq_daily` in WSL (Airflow 3.4.0): land → `{'landed': 431, 'skipped': 15, 'not_final': 25}` (2026-27 caught up to today); load_warehouse → `{'loaded': 15991, 'skipped': 15}` in ~10 min; dbt_build → `PASS=26 ERROR=3 SKIP=4`, retried once, same result, run failed (exit 1). The orchestration behaved as designed: retry, then fail, with the failure callback logging that no webhook is set.

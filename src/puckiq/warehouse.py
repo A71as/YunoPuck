@@ -58,6 +58,7 @@ def tune(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
     """Bound memory for season-scale JSON work (unnesting every play can need tens of GB otherwise)."""
     con.execute(f"set memory_limit = '{os.getenv('PUCKIQ_DUCKDB_MEMORY', '8GB')}'")
     con.execute("set preserve_insertion_order = false")
+    con.execute("set TimeZone = 'UTC'")  # now() and loaded_at in UTC, like the checks' clock
     return con
 
 

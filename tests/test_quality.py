@@ -40,6 +40,12 @@ def test_all_checks_pass_on_good_fresh_data(wh):
                                      "schema_required_keys", "schema_new_keys", "shot_missing_coordinates"}
 
 
+def test_freshness_right_after_a_load_is_near_zero(wh):
+    """loaded_at and the check's clock must be in the same timezone (UTC)."""
+    from puckiq.quality import run_checks
+    assert by_name(run_checks(wh.con))["raw_freshness"].observed < 0.1
+
+
 @pytest.mark.parametrize("hours, status", [(1, "pass"), (40, "warn"), (100, "fail")])
 def test_freshness(wh, hours, status):
     from puckiq.quality import run_checks

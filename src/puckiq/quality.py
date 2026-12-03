@@ -29,6 +29,7 @@ KNOWN_KEYS = REQUIRED_KEYS + [
     "clock", "displayPeriod", "easternUTCOffset", "gameOutcome", "gameScheduleState", "limitedScoring",
     "maxPeriods", "otInUse", "periodDescriptor", "regPeriods", "rosterSpots", "shootoutInUse", "startTimeUTC",
     "summary", "tvBroadcasts", "venue", "venueLocation", "venueUTCOffset",
+    "specialEvent",  # outdoor/showcase games (seen in the real backfill)
 ]
 
 FRESHNESS_WARN_HOURS, FRESHNESS_FAIL_HOURS = 36, 96
@@ -75,17 +76,20 @@ def run_checks(con: duckdb.DuckDBPyConnection, now: Optional[datetime] = None) -
     new = sorted({key for _, k in keys for key in k} - set(KNOWN_KEYS))
     results.append(CheckResult("schema_new_keys", "warn" if new else "pass", len(new), "0", ", ".join(new)))
 
+    # Only the latest load (games loaded within a day of the newest load): this check watches incoming
+    # data; history is settled by D18, and unnesting every play in the warehouse is slow and memory-hungry.
     total, no_coords = q(f"""
         select count(*), count(*) filter (where (play->'$.details.xCoord') is null or (play->'$.details.yCoord') is null)
         from raw.play_by_play, unnest(cast(payload->'$.plays' as json[])) as p(play)
-        where play->>'$.typeDescKey' in ('goal', 'shot-on-goal', 'missed-shot')
+        where season >= {XG_FIRST_SEASON}
+          and loaded_at >= (select max(loaded_at) from raw.play_by_play) - interval 1 day
+          and play->>'$.typeDescKey' in ('goal', 'shot-on-goal', 'missed-shot')
           and coalesce(play->>'$.periodDescriptor.periodType', '') <> 'SO'
-          and season >= {XG_FIRST_SEASON}
     """)[0]
     share = no_coords / total if total else 0.0
     results.append(CheckResult("shot_missing_coordinates", _grade(share, MISSING_COORDS_WARN, MISSING_COORDS_FAIL),
                                round(share, 4), f"warn>{MISSING_COORDS_WARN:.0%} fail>{MISSING_COORDS_FAIL:.0%}",
-                               f"{no_coords} of {total} unblocked attempts, seasons from {XG_FIRST_SEASON}"))
+                               f"{no_coords} of {total} unblocked attempts in the latest load, seasons from {XG_FIRST_SEASON}"))
     return results
 
 

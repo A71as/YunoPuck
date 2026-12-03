@@ -20,7 +20,8 @@ models:
     description: One row per play event.
     tests:
       - dbt_utils_free_unique_combination:
-          columns: [game_id, event_id]
+          arguments:
+            columns: [game_id, event_id]
     columns:
       - name: game_id
         tests:
