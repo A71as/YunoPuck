@@ -1,7 +1,7 @@
 """
 Daily PuckIQ pipeline: land new final games -> load DuckDB -> dbt build -> data-quality checks
 -> score shots with the xG model (out-of-fold) -> export predictions to the app database (grades last
-night's picks). Today's picks are made later, in ``puckiq_picks`` (17:00 UTC) and ``puckiq_game_time`` (D21). In parallel, ``land_snapshots`` lands today's
+night's picks). Today's picks are made later, in ``puckiq_picks`` (noon ET) and ``puckiq_game_time`` (D21). In parallel, ``land_snapshots`` lands today's
 standings and every team's roster and schedule, and ``land_moneypuck`` re-lands the current season's
 MoneyPuck files (separate branches, so neither ever blocks the games).
 

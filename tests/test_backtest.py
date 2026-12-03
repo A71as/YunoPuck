@@ -3,6 +3,7 @@ forward test, so the analytics pages have a season of graded picks. Each pick us
 it (same features as the live forecast), the model never saw those seasons, and every backtested pick is
 labelled as such in the app database so the site can say so."""
 import json
+from pathlib import Path
 
 import duckdb
 import joblib
@@ -210,3 +211,17 @@ def test_repick_skips_a_model_without_lineup_features(stack):
     from puckiq.pipeline import repick
     wh, artifacts, _, _, _ = stack
     assert repick(warehouse=wh, artifacts=artifacts).startswith("skipped")
+
+
+def test_picks_name_the_exact_model_that_made_them(stack):
+    """Retraining reuses the artifact folder, so the version carries the training time (D23: the forward-test
+    record must be splittable by model)."""
+    from puckiq.pipeline import backtest
+    wh, artifacts, _, _, _ = stack
+    metrics = Path(artifacts) / f"winprob_test_{HELD_OUT}" / "metrics.json"
+    metrics.write_text(json.dumps({**json.loads(metrics.read_text()), "trained_at": "2026-12-03T22:18:09+00:00"}))
+    backtest(warehouse=wh, artifacts=artifacts, seasons=[HELD_OUT])
+    con = duckdb.connect(wh, read_only=True)
+    versions = {v for (v,) in con.execute("select distinct model_version from marts.backtest_predictions").fetchall()}
+    con.close()
+    assert versions == {f"winprob_test_{HELD_OUT}@2026-12-03T22:18:09+00:00"}

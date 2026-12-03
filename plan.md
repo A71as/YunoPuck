@@ -125,7 +125,7 @@ None open. Add new questions here as they come up.
 - D20 (2026-12-03, user chose RustFS on Claude's recommendation): The local S3-compatible lake in Docker is RustFS (`rustfs/rustfs:1.0.7`, Apache-2.0), not MinIO. MinIO's `minio/minio` and `minio/mc` images are gone from Docker Hub (API: "object not found"), and Quay returns 401 without a login. Chainguard's MinIO offers only an unpinnable `latest` tag and has no shell for health checks. The pipeline only depends on the S3 API through `PUCKIQ_S3_ENDPOINT`, so the server can be swapped without touching the code.
 - D21 (2026-12-03, user): The win model accounts for nightly lineup deviations (injuries, scratches, starting goalies) and is trained on them. Source: NHL API only (each game's posted lineup and daily roster snapshots; no lineup sites, no paid feed). Picks are made in the early afternoon; a pick is updated only if a game-time decision changes the lineup (e.g., a different starting goalie).
 - D22 (2026-12-03, user): Build the lineup-aware model now, but publish it (model, site, metrics.md, resume numbers) only if it beats the current model on both validation and the 2025-26 held-out test.
-- D23 (2026-12-03, user): "Make the projected lineup model the live model". The user accepted it despite D22: it's better on validation and 2026-27, but 0.0004 worse on 2025-26 log loss, and all gaps are within noise. Live picks are made at 17:00 UTC (noon ET) from projected lineups. A game-time re-pick at 23:00 UTC is shown on the site but never graded.
+- D23 (2026-12-03, user): "Make the projected lineup model the live model". The user accepted it despite D22: it's better on validation and 2026-27, but 0.0004 worse on 2025-26 log loss, and all gaps are within noise. Live picks are made at noon ET from projected lineups. A game-time re-pick at 6 pm ET is shown on the site but never graded.
 - D9 (2026-12-02, round 2 Q7): Nobody knows what happened to the old droplet. Build a new Digital Ocean droplet from scratch with `docker-compose.prod.yml` (app + Postgres) after T0.3. Retire Render (`render.yaml`). Airflow runs locally, not on the droplet.
 
 ## Acceptance criteria (project is done when)
@@ -290,9 +290,10 @@ User: "Make the projected lineup model the live model".
   - Limitation (shown on the site and in the runbook): healthy scratches and which healthy goalie starts can't be seen before puck drop.
 - **DAGs:**
   - `puckiq_daily` (10:00 UTC) no longer forecasts; it grades via export.
-  - New `puckiq_picks` (17:00 UTC: forecast -> export).
-  - New `puckiq_game_time` (23:00 UTC: repick -> export).
-  - Under EDT, 17:00 UTC is 1 pm ET, so a 12:30 pm ET matinee would be skipped (forecast only picks unstarted games).
+  - New `puckiq_picks` (noon ET: forecast -> export).
+  - New `puckiq_game_time` (6 pm ET: repick -> export).
+  - Both run on Eastern wall-clock time (`start_date` in America/New_York), so daylight saving doesn't move them. A first UTC version would have re-picked at 7 pm EDT, which is puck drop.
+  - Test: `next_run_utc` is 17:00/23:00 UTC in January and 16:00/22:00 UTC in July. Red first, failing on the July value.
 - **Backtest rebuilt:** deleted the 1,758 backtested picks (warehouse and app), then re-ran `python -m puckiq.ml.backtest`.
   - Result: 1,758 new. 2025-26 is 53.81% / 0.6878, matching the held-out test. 2026-27 to Dec 2 is 60.09% / 0.6637 (446 games).
   - The 16 live picks (made by the previous model this morning) and the 25 other app rows were untouched.
@@ -309,12 +310,19 @@ User: "Make the projected lineup model the live model".
   - `metrics.md` regenerated (test accuracy 0.538, log loss 0.688, 470 tests).
   - Model summary re-exported. "Our Model" page copy and the predictions-page notice describe the noon pick and its limits.
   - Resume (private): test count 470.
-- **Not done (deploy-adjacent):**
-  - The DAG schedule change reaches the server only with a merge to main, which needs the user's OK. Nothing is pushed.
+- **Model versions:** retraining reuses the artifact folder, so `model_version` is now `<folder>@<trained_at>` (test, red first).
+  - The 1,758 rebuilt backtest rows were relabeled to the new version.
+  - The 16 forward picks made this morning keep `winprob_test_20252026`: the previous model. The lineup model's live record is every forward pick with the `@2026-12-03T22:18:09+00:00` version.
+  - `forward_scorecard` still pools both models.
+- **Isolation, checked properly:** the sha256 of `skateiq.db` and `warehouse/puckiq.duckdb` is the same before and after a full suite run.
+- **"Live" means the local pipeline.** The Docker image excludes `warehouse/` and `ml/artifacts/` (`model.pkl` is git-ignored), and the server doesn't run the pipeline yet (T0.9). A merge to main changes code only, not the public site's numbers.
+- **Not done:**
+  - Nothing is pushed.
+  - There's no freshness guard. The noon pick no longer waits for the 10:00 UTC load, so if `puckiq_daily` fails (Discord alerts) the picks use the previous day's data.
   - Tonight's 16 picks stay as the previous model made them.
 - **Evidence:**
-  - `pytest` -> `470 passed, 1 skipped`.
-  - WSL `tests/test_dags.py` -> `16 passed`.
+  - `pytest` -> `471 passed, 1 skipped`.
+  - WSL `tests/test_dags.py` -> `19 passed` (after the conftest guard; lineup/forward/backtest import in the Airflow env).
   - `ruff check .` clean.
 
 ### 2026-12-03 · D21/D22 · Combining the two models; early-afternoon (projected) lineups — awaiting the user's publish call

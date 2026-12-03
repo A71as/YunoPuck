@@ -38,11 +38,21 @@ def test_daily_dag_runs_the_steps_in_order(dagbag):
     assert dag.max_active_runs == 1 and dag.catchup is False
 
 
+def next_run_utc(dag, day):
+    """When the scheduler would next run the DAG after midnight UTC on ``day`` (wall-clock ET schedules)."""
+    import pendulum
+    from airflow.timetables.trigger import CronTriggerTimetable   # the scheduler's view of the DAG's schedule
+    tt = dag.timetable
+    core = CronTriggerTimetable(tt.expression, timezone=tt.timezone)
+    return core._get_next(pendulum.parse(day, tz="UTC")).in_timezone("UTC").strftime("%Y-%m-%dT%H:%M")
+
+
 def test_picks_are_made_in_the_early_afternoon(dagbag):
-    """D21: one pick per game at 17:00 UTC (noon ET), from the projected starter and lineup."""
+    """D21: one pick per game at noon ET all year, from the projected starter and lineup."""
     dag = dagbag.dags["puckiq_picks"]
     assert chain(dag) == ["forecast", "export_predictions"]
-    assert str(dag.schedule if hasattr(dag, "schedule") else dag.schedule_interval).endswith("0 17 * * *")
+    assert next_run_utc(dag, "2027-01-15") == "2027-01-15T17:00"    # noon EST
+    assert next_run_utc(dag, "2027-07-15") == "2027-07-15T16:00"    # noon EDT: still before any matinee
     assert dag.max_active_runs == 1 and dag.catchup is False
 
 
@@ -50,7 +60,8 @@ def test_game_time_check_updates_picks_before_puck_drop(dagbag):
     """D21: before the 7 pm ET games, re-pick where tonight's roster changed the projection."""
     dag = dagbag.dags["puckiq_game_time"]
     assert chain(dag) == ["repick", "export_predictions"]
-    assert str(dag.schedule if hasattr(dag, "schedule") else dag.schedule_interval).endswith("0 23 * * *")
+    assert next_run_utc(dag, "2027-01-15") == "2027-01-15T23:00"    # 6 pm EST, an hour before 7 pm games
+    assert next_run_utc(dag, "2027-07-15") == "2027-07-15T22:00"    # 6 pm EDT, not puck drop
 
 
 def test_daily_snapshots_are_a_separate_branch(dagbag):
@@ -81,7 +92,8 @@ def test_every_task_alerts_on_failure(dagbag, dag_id):
         assert notify_failure in callbacks, t.task_id
 
 
-@pytest.mark.parametrize("module", ["xgboost", "sklearn", "joblib", "duckdb", "fsspec"])
+@pytest.mark.parametrize("module", ["xgboost", "sklearn", "joblib", "duckdb", "fsspec", "puckiq.ml.lineup",
+                                    "puckiq.ml.forward", "puckiq.ml.backtest"])
 def test_model_step_dependencies_import_in_the_airflow_env(module):
     """score_shots/forecast load pickled sklearn/XGBoost pipelines; a missing package fails the task at run time."""
     import importlib

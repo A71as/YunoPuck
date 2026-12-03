@@ -1,12 +1,14 @@
 """
-Game-time decisions (D21): at 23:00 UTC, an hour before the 7 pm ET games, re-pick today's unstarted games against
+Game-time decisions (D21): at 6 pm ET, an hour before the 7 pm ET games, re-pick today's unstarted games against
 tonight's active rosters from the NHL API. A pick is updated only where a projected skater or the projected
 starter is off the roster and the pick moves 2+ points or flips. The site shows the update; the forward test keeps
 scoring the early-afternoon pick. The NHL API doesn't confirm starting goalies or healthy scratches before
 puck drop, so those can't trigger an update.
 """
 import sys
-from datetime import datetime, timedelta, timezone
+
+import pendulum
+from datetime import timedelta
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -30,8 +32,8 @@ DEFAULT_ARGS = {
 @dag(
     dag_id="puckiq_game_time",
     description="Update picks where tonight's NHL roster changes the projected starter or lineup",
-    schedule="0 23 * * *",            # 23:00 UTC = 6 pm ET (EST)
-    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    schedule="0 18 * * *",            # 6 pm ET all year, an hour before the 7 pm games
+    start_date=pendulum.datetime(2026, 12, 1, tz="America/New_York"),   # cron runs on Eastern wall-clock time
     catchup=False,
     max_active_runs=1,
     default_args=DEFAULT_ARGS,

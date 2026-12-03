@@ -147,6 +147,15 @@ def score(warehouse: Optional[str] = None, artifacts: Optional[str] = None) -> s
     return f"scored out-of-fold: {len(plan)} seasons with {version}"
 
 
+def _model_version(model_path) -> str:
+    """Artifact folder plus training time: retraining reuses the folder, and the forward test must know which
+    model made each pick (D23)."""
+    import json
+    from pathlib import Path
+    trained = json.loads((Path(model_path).parent / "metrics.json").read_text()).get("trained_at")
+    return f"{Path(model_path).parent.name}@{trained}" if trained else Path(model_path).parent.name
+
+
 def _lineup_mode(model_path) -> Optional[str]:
     """"projected" for a lineup-aware model (D22), None for a model trained before it."""
     import json
@@ -175,7 +184,7 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
             from puckiq.ml.lineup import load_inputs, tonights_lineups
             tonight = tonights_lineups(*load_inputs(con), upcoming)
         preds = predict_upcoming(load_team_games(con, lineups=mode), upcoming, joblib.load(model_path), lineups=tonight)
-        new = record_predictions(con, preds, model_version=model_path.parent.name)
+        new = record_predictions(con, preds, model_version=_model_version(model_path))
     finally:
         con.close()
     return f"{new} new predictions for {len(upcoming)} upcoming games"
@@ -212,7 +221,7 @@ def repick(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
                                         lineups=tonights_lineups(shots, player_games, upcoming, available=rosters))
         ups = game_time_updates(first, projected, roster_aware).assign(
             reason="tonight's roster changed the projected lineup or starter")
-        n = record_pick_updates(con, ups, model_version=model_path.parent.name)
+        n = record_pick_updates(con, ups, model_version=_model_version(model_path))
     finally:
         con.close()
     return f"{n} game-time updates for {len(upcoming)} unstarted games"
@@ -240,7 +249,7 @@ def backtest(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
         start = con.execute("select min(game_date) from marts.forward_predictions").fetchall()[0][0] if has_forward else None
         before = pd.Timestamp(start) if start is not None else pd.Timestamp(date.today())
         preds = backtest_predictions(load_team_games(con, lineups=mode), joblib.load(model_path), train_seasons, seasons, before)
-        new = record_backtest(con, preds, model_version=model_path.parent.name)
+        new = record_backtest(con, preds, model_version=_model_version(model_path))
     finally:
         con.close()
     return f"{new} new backtested picks ({len(preds)} games in {list(seasons)} before {before.date()})"

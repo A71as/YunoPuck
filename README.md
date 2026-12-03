@@ -58,7 +58,7 @@ flowchart LR
 - **dbt** (`dbt/puckiq`): games and plays unnested from JSON; shot features (rink coordinates normalized to one net, distance, angle, strength state, empty net, rebounds); marts `fct_games`, `fct_team_games`, `fct_shot_attempts` (incremental: a corrected game is replaced whole) and `dim_teams`. Tests include a custom check that play-by-play goals add up to every final score.
 - **Data quality** (`quality.py`): freshness, duplicates, games with no plays, schema drift (missing or new JSON keys), and shots missing coordinates. Results go to `marts.dq_results`; failures post to a Discord webhook.
 - **Models** (`ml/`): season-forward model selection, GPU XGBoost challengers, leak-free pre-game features (only earlier games), held-out test season, calibration tables, artifacts saved, and metrics in `marts.ml_metrics`.
-- **Orchestration** (`dags/`): `puckiq_daily` (10:00 UTC) runs land → load → dbt build → data quality → score shots → export to the app (grading last night's picks), with one active run, a retry and a failure alert. `puckiq_picks` makes today's picks at 17:00 UTC (noon ET) from each team's projected starter and lineup, and `puckiq_game_time` updates a pick at 23:00 UTC if tonight's NHL roster changes it. `puckiq_backfill` takes a season parameter.
+- **Orchestration** (`dags/`): `puckiq_daily` (10:00 UTC) runs land → load → dbt build → data quality → score shots → export to the app (grading last night's picks), with one active run, a retry and a failure alert. `puckiq_picks` makes today's picks at noon ET from each team's projected starter and lineup, and `puckiq_game_time` updates a pick at 6 pm ET if tonight's NHL roster changes it. `puckiq_backfill` takes a season parameter.
 
 ### Things the real data taught the pipeline
 
