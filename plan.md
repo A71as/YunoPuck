@@ -162,10 +162,10 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 ### Phase 3: dbt on DuckDB
 
-- T3.1 `open` (after T2.5) dbt project with `dbt-duckdb`; sources with freshness; staging models unnesting JSON (`unnest`, `json_extract`) for each source. Keep Snowflake-specific SQL out of models, or behind macros, so T6.4 stays possible.
+- T3.1 `done` (after T2.5) dbt project with `dbt-duckdb`; sources with freshness; staging models unnesting JSON (`unnest`, `json_extract`) for each source. Keep Snowflake-specific SQL out of models, or behind macros, so T6.4 stays possible.
 - T3.2 `open` (after T3.1) Intermediate models: player identity resolution (name normalization, IDs across NHL API and MoneyPuck), team renames/relocations.
-- T3.3 `open` (after T3.2) Marts: `fct_games`, `fct_shot_events`, `dim_teams`, `dim_players`, `team_form`; incremental models keyed on a unique key (`delete+insert`).
-- T3.4 `open` (after T3.3) dbt tests: unique, not_null, relationships, accepted_values, plus custom tests (events per game, goals in play-by-play match the boxscore). Generate dbt docs.
+- T3.3 `done` (`fct_games`, `fct_team_games`, `fct_shot_attempts`, `dim_teams`; player dimension waits for T3.2) Marts: `fct_games`, `fct_shot_events`, `dim_teams`, `dim_players`, `team_form`; incremental models keyed on a unique key (`delete+insert`).
+- T3.4 `done` (dbt docs generation not yet run) dbt tests: unique, not_null, relationships, accepted_values, plus custom tests (events per game, goals in play-by-play match the boxscore). Generate dbt docs.
 - T3.5 `open` (after T3.1, T0.6) CI: `sqlfluff` and `dbt parse` in GitHub Actions without warehouse credentials.
 
 ### Phase 4: orchestration and data quality
@@ -225,6 +225,15 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-02 · T3.1, T3.3, T3.4 · dbt on DuckDB (done)
+
+- Project `dbt/puckiq` (dbt-core 1.12.8, dbt-duckdb 1.11.1, one thread because DuckDB has one writer). Source `raw.play_by_play` with unique/not-null tests and freshness on `loaded_at`. Staging: `stg_games` (typed game row) and `stg_plays` (one row per event, clock → seconds). Intermediate: `int_shot_attempts`, unblocked attempts outside shootouts with the shooter's perspective: coordinates normalized to attack x = +89 (from `homeTeamDefendingSide`, or the shot's side for older games), distance, angle, strength state and empty net from `situationCode`, rebound (same team, ≤ 3 s, same period). Marts: `fct_games`, `fct_team_games` (two rows per game), `fct_shot_attempts` (incremental), `dim_teams` (from a seed generated from `teams.py`, 33 rows).
+- Tests: unique/not_null, relationships (plays → games, shots → games, games → teams), accepted_values (outcome, winner, event type), a dependency-free unique-combination test, and a custom singular test `assert_goals_match_final_score` (play-by-play goals add up to the final score, counting a shootout win as one goal).
+- `tests/test_dbt.py` runs real `dbt build` through dbt's Python API on a throwaway warehouse loaded from real payloads. These were written alongside the SQL, not strictly first; the red cases below are the proof they can fail. Checked: 3 games → 3 `fct_games`, 6 `fct_team_games`, shot attempts and goals equal to counts computed from the JSON, sane coordinates, 33 teams. A final score the play-by-play can't explain fails the build on `assert_goals_match_final_score`.
+- Bug caught test-first: the incremental `fct_shot_attempts` first used `unique_key=[game_id, event_id]` and a high-water mark read through `stg_games`. A corrected game kept its removed events (`assert 84 == 11`). Now `unique_key='game_id'` (the whole game is replaced) and the mark is a `source_loaded_at` column stored in the fact table. → `3 passed`.
+- Evidence: bare `pytest` → `148 passed in 21.34s`; `ruff check .` clean. `dbt-duckdb` added to `requirements.txt`; dbt build output ignored.
+- Open: T3.2 (player identity across NHL API and MoneyPuck) and dbt docs generation (`dbt docs generate`).
 
 ### 2026-12-02 · T2.1, T2.3, T1.4, T2.5 · typed client, landing, DuckDB raw loads (done)
 

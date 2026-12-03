@@ -1,0 +1,100 @@
+"""T3: dbt project builds on DuckDB from raw play-by-play, and its tests catch bad data.
+
+Runs real `dbt build` (dbt-duckdb) against a throwaway warehouse loaded from a
+lake of real play-by-play payloads. Slower than the unit tests (~10-20 s).
+"""
+from pathlib import Path
+
+import pytest
+
+from conftest import PBP, pbp_for
+
+PROJECT = Path(__file__).resolve().parent.parent / "dbt" / "puckiq"
+SEASON = "20262027"
+IDS = [2026020437, 2026020901, 2026020902]
+
+
+def expected_attempts():
+    return sum(
+        1 for p in PBP["plays"]
+        if p["typeDescKey"] in ("goal", "shot-on-goal", "missed-shot")
+        and p["periodDescriptor"].get("periodType") != "SO"
+        and p.get("details", {}).get("xCoord") is not None
+    )
+
+
+def build(tmp_path, monkeypatch, lake, games):
+    from dbt.cli.main import dbtRunner
+    from puckiq.warehouse import Warehouse
+
+    for game_id, payload in games.items():
+        lake.put_json(lake.play_by_play_key(SEASON, game_id), payload)
+    db = tmp_path / "wh.duckdb"
+    wh = Warehouse(str(db), lake)
+    wh.setup()
+    wh.load_play_by_play()
+    wh.close()
+
+    monkeypatch.setenv("PUCKIQ_WAREHOUSE", str(db))
+    result = dbtRunner().invoke([
+        "build", "--project-dir", str(PROJECT), "--profiles-dir", str(PROJECT),
+        "--target-path", str(tmp_path / "target"), "--log-path", str(tmp_path / "logs"), "--quiet",
+    ])
+    return result, db
+
+
+@pytest.mark.slow
+def test_dbt_build_succeeds_and_marts_match_the_raw_data(tmp_path, monkeypatch, lake):
+    import duckdb
+    result, db = build(tmp_path, monkeypatch, lake, {i: pbp_for(i) for i in IDS})
+
+    assert result.success, result.exception
+    con = duckdb.connect(str(db))  # same config as dbt-duckdb's in-process connection
+    q = lambda sql: con.execute(sql).fetchone()[0]  # noqa: E731
+    assert q("select count(*) from marts.fct_games") == 3
+    assert q("select count(*) from marts.fct_team_games") == 6
+    assert q("select count(*) from marts.fct_shot_attempts") == 3 * expected_attempts()
+    assert q("select count(*) from marts.fct_shot_attempts where is_goal") == 3 * (PBP["homeTeam"]["score"] + PBP["awayTeam"]["score"])
+    assert q("select min(x_norm) >= -100 and max(x_norm) <= 100 and min(distance) >= 0 from marts.fct_shot_attempts")
+    assert q("select count(*) from marts.dim_teams") == 33
+
+
+@pytest.mark.slow
+def test_incremental_rebuild_replaces_a_corrected_game_completely(tmp_path, monkeypatch, lake):
+    import duckdb
+    from dbt.cli.main import dbtRunner
+    from puckiq.warehouse import Warehouse
+
+    result, db = build(tmp_path, monkeypatch, lake, {i: pbp_for(i) for i in IDS})
+    assert result.success, result.exception
+
+    # The NHL corrects game IDS[0]: only its first 60 plays remain (goals removed, score set to match).
+    plays = [p for p in PBP["plays"][:60] if p["typeDescKey"] != "goal"]
+    corrected = pbp_for(IDS[0], plays=plays)
+    corrected["homeTeam"]["score"] = corrected["awayTeam"]["score"] = 0
+    corrected["gameOutcome"] = {"lastPeriodType": "REG"}
+    lake.put_json(lake.play_by_play_key(SEASON, IDS[0]), corrected)
+    wh = Warehouse(str(db), lake)
+    assert wh.load_play_by_play() == {"loaded": 1, "skipped": 2}
+    wh.close()
+
+    rerun = dbtRunner().invoke(["run", "--project-dir", str(PROJECT), "--profiles-dir", str(PROJECT),
+                                "--target-path", str(tmp_path / "target"), "--log-path", str(tmp_path / "logs"),
+                                "--quiet", "--select", "fct_shot_attempts"])
+    assert rerun.success, rerun.exception
+    want = sum(1 for p in plays if p["typeDescKey"] in ("shot-on-goal", "missed-shot")
+               and p.get("details", {}).get("xCoord") is not None)
+    con = duckdb.connect(str(db))
+    got = con.execute("select count(*) from marts.fct_shot_attempts where game_id = ?", [IDS[0]]).fetchone()[0]
+    assert got == want
+
+
+@pytest.mark.slow
+def test_dbt_build_fails_when_goals_do_not_match_the_final_score(tmp_path, monkeypatch, lake):
+    bad = pbp_for(IDS[1])
+    bad["homeTeam"]["score"] += 1  # a final score the play-by-play can't explain
+    result, _ = build(tmp_path, monkeypatch, lake, {IDS[0]: pbp_for(IDS[0]), IDS[1]: bad})
+
+    assert not result.success
+    failed = [r.node.name for r in result.result if str(r.status) in ("fail", "error")]
+    assert "assert_goals_match_final_score" in failed

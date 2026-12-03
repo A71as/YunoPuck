@@ -12,6 +12,7 @@ websockets>=12.0  # WebSocket support for FastAPI
 pandas>=2.1.0  # Data analysis for MoneyPuck CSV data
 duckdb>=1.1.0  # Warehouse
 fsspec>=2024.6.0  # Lake storage (local folder or S3)
+dbt-duckdb>=1.8.0  # Transformations (dbt on DuckDB)
 httpx>=0.25.0  # Modern HTTP client
 
 # Environment & Configuration

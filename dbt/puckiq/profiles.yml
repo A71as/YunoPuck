@@ -1,0 +1,9 @@
+puckiq:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Same file the loader writes (python -m puckiq.warehouse load). DuckDB has one writer,
+      # so dbt runs with one thread and never at the same time as a load.
+      path: "{{ env_var('PUCKIQ_WAREHOUSE', '../../warehouse/puckiq.duckdb') }}"
+      threads: 1

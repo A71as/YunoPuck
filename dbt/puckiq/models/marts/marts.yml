@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: fct_games
+    description: One row per finished game with result and unblocked shot attempts by side.
+    columns:
+      - name: game_id
+        tests: [unique, not_null]
+      - name: winner
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["home", "away"]
+      - name: home_abbrev
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_teams')
+                field: abbrev
+      - name: away_abbrev
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_teams')
+                field: abbrev
+
+  - name: fct_team_games
+    description: One row per team per game.
+    tests:
+      - dbt_utils_free_unique_combination:
+          columns: [game_id, team]
+
+  - name: fct_shot_attempts
+    description: Unblocked shot attempts (no shootouts) with expected-goals features.
+    tests:
+      - dbt_utils_free_unique_combination:
+          columns: [game_id, event_id]
+    columns:
+      - name: game_id
+        tests:
+          - relationships:
+              arguments:
+                to: ref('fct_games')
+                field: game_id
+      - name: event_type
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["goal", "shot-on-goal", "missed-shot"]
+      - name: distance
+        tests: [not_null]
+
+  - name: dim_teams
+    columns:
+      - name: abbrev
+        tests: [unique, not_null]

@@ -1,0 +1,34 @@
+abbrev,canonical_name,is_active
+ANA,Anaheim Ducks,true
+BOS,Boston Bruins,true
+BUF,Buffalo Sabres,true
+CGY,Calgary Flames,true
+CAR,Carolina Hurricanes,true
+CHI,Chicago Blackhawks,true
+COL,Colorado Avalanche,true
+CBJ,Columbus Blue Jackets,true
+DAL,Dallas Stars,true
+DET,Detroit Red Wings,true
+EDM,Edmonton Oilers,true
+FLA,Florida Panthers,true
+LAK,Los Angeles Kings,true
+MIN,Minnesota Wild,true
+MTL,Montreal Canadiens,true
+NSH,Nashville Predators,true
+NJD,New Jersey Devils,true
+NYI,New York Islanders,true
+NYR,New York Rangers,true
+OTT,Ottawa Senators,true
+PHI,Philadelphia Flyers,true
+PIT,Pittsburgh Penguins,true
+SJS,San Jose Sharks,true
+SEA,Seattle Kraken,true
+STL,St. Louis Blues,true
+TBL,Tampa Bay Lightning,true
+TOR,Toronto Maple Leafs,true
+VAN,Vancouver Canucks,true
+VGK,Vegas Golden Knights,true
+WSH,Washington Capitals,true
+WPG,Winnipeg Jets,true
+UTA,Utah Mammoth,true
+ARI,Arizona Coyotes,false

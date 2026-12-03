@@ -1,0 +1,18 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: Raw files loaded unchanged from the lake by `python -m puckiq.warehouse load`.
+    tables:
+      - name: play_by_play
+        description: One row per finished game; `payload` is the NHL API play-by-play JSON exactly as received.
+        loaded_at_field: loaded_at
+        freshness:
+          warn_after: {count: 2, period: day}
+          error_after: {count: 4, period: day}
+        columns:
+          - name: game_id
+            tests: [unique, not_null]
+          - name: payload
+            tests: [not_null]

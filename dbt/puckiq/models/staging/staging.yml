@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: stg_games
+    description: One row per finished game.
+    columns:
+      - name: game_id
+        tests: [unique, not_null]
+      - name: home_abbrev
+        tests: [not_null]
+      - name: away_abbrev
+        tests: [not_null]
+      - name: last_period_type
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["REG", "OT", "SO"]
+
+  - name: stg_plays
+    description: One row per play event.
+    tests:
+      - dbt_utils_free_unique_combination:
+          columns: [game_id, event_id]
+    columns:
+      - name: game_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_games')
+                field: game_id
+      - name: event_type
+        tests: [not_null]

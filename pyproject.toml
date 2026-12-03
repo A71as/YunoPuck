@@ -17,6 +17,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = [".", "src"]
+markers = ["slow: runs real dbt builds (~10-20 s)"]
 
 [tool.ruff]
 target-version = "py311"

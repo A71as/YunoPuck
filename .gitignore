@@ -54,3 +54,6 @@ Thumbs.db
 warehouse/
 logs/
 lake/
+dbt/puckiq/target/
+dbt/puckiq/dbt_packages/
+dbt/puckiq/logs/
