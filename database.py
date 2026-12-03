@@ -168,10 +168,55 @@ class AccuracyStats(Base):
 # DATABASE INITIALIZATION
 # ============================================================================
 
+def _default_sql(column) -> str | None:
+    """SQL literal for a column's scalar Python default (None if it has none, or it's a function)."""
+    default = column.default
+    if default is None or not getattr(default, "is_scalar", False):
+        return None
+    value = default.arg
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def upgrade_schema(bind=None, metadata=None) -> list:
+    """Create missing tables, then add columns the models define but an existing table lacks
+    (create_all never alters a table). New columns get the model's default, so existing rows stay valid.
+    Returns the "table.column" names added. Safe to run on every start."""
+    from sqlalchemy import inspect as sa_inspect, text
+    bind = bind or engine
+    metadata = metadata or Base.metadata
+    metadata.create_all(bind=bind)
+    inspector = sa_inspect(bind)
+    planned = []
+    for table in metadata.sorted_tables:
+        existing = {c["name"] for c in inspector.get_columns(table.name)}
+        for column in table.columns:
+            if column.name in existing:
+                continue
+            default = _default_sql(column)
+            if not column.nullable and default is None:
+                raise RuntimeError(f"Can't add required column {table.name}.{column.name} without a default; "
+                                   "migrate it by hand")
+            ddl = f"ALTER TABLE {table.name} ADD COLUMN {column.name} {column.type.compile(dialect=bind.dialect)}"
+            if default is not None:
+                ddl += f" DEFAULT {default}" + ("" if column.nullable else " NOT NULL")
+            planned.append((f"{table.name}.{column.name}", ddl))
+    with bind.begin() as con:
+        for _, ddl in planned:
+            con.execute(text(ddl))
+    added = [name for name, _ in planned]
+    if added:
+        logger.info("Database schema upgraded", extra={"added_columns": added})
+    return added
+
+
 def init_db():
-    """Initialize database tables"""
-    Base.metadata.create_all(bind=engine)
-    logger.info("✅ Database tables created successfully")
+    """Create missing tables and add missing columns (see upgrade_schema)."""
+    upgrade_schema()
+    logger.info("✅ Database tables ready")
 
 
 def get_db():

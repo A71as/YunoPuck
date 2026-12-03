@@ -1,6 +1,6 @@
 # PuckIQ metrics
 
-Generated 2026-12-03T07:06:06+00:00 by `python -m puckiq.metrics` from the warehouse, data-quality results,
+Generated 2026-12-03T07:22:32+00:00 by `python -m puckiq.metrics` from the warehouse, data-quality results,
 model artifacts and the test run. Nothing here is estimated; missing numbers say so.
 
 ## Data
@@ -73,4 +73,4 @@ model artifacts and the test run. Nothing here is estimated; missing numbers say
 
 ## Tests
 
-- Passing tests: 248
+- Passing tests: 253

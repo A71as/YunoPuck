@@ -229,6 +229,14 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-03 · app database upgraded in place on startup (fixes `/api/accuracy` 500)
+
+User: "fix db then continue to T3.2".
+- Cause: the app never created or upgraded tables at startup (only `python database.py` did), and `create_all` never adds columns to an existing table. The local `skateiq.db` lacked 8 `accuracy_stats` columns from original commit 803de75, and also `users.is_admin`, added this session (T0.2b). So login and admin checks would also have failed on any older database, including an old server database.
+- Fix, test-first (`test_db_schema.py`, 5 tests, red: no `upgrade_schema`, then no `init_db` call at startup): `database.upgrade_schema()` creates missing tables and adds missing columns with the model's scalar default (`DEFAULT … NOT NULL` for required ones), so existing rows stay valid; it refuses a required column with no default instead of guessing. It's idempotent and uses the same SQL on SQLite and Postgres. `init_db()` runs it, and the app's startup (`lifespan`) now calls `init_db()`.
+- Real run (backup `skateiq.pre-upgrade.db`, gitignored): added `users.is_admin` and 8 `accuracy_stats` columns; a second run added nothing; `GET /api/accuracy` on the running app → 200 (was 500).
+- Evidence: bare `pytest` → `253 passed, 1 skipped`; `ruff check .` clean.
+
 ### 2026-12-03 · T0.2i · per-client rate limits on the public routes
 
 User: "Yes, start T0.2i". `/api/analyze` no longer calls an LLM (T5.4), but it's public, and the planned Haiku previews (T5.5) will cost per call. Login and register also needed protection against password guessing and spam.

@@ -32,7 +32,7 @@ from game_result_scraper import run_scheduler
 import threading
 
 # Database and auth imports
-from database import get_db, Prediction, ModelPrediction, User, update_accuracy_stats, SessionLocal
+from database import get_db, init_db, Prediction, ModelPrediction, User, update_accuracy_stats, SessionLocal
 from auth import (
     get_current_user, 
     require_current_user, 
@@ -160,6 +160,8 @@ manager = ConnectionManager()
 async def lifespan(app: FastAPI):
     """Start the live score updater and the daily result scraper; stop the updater on shutdown."""
     global live_score_updater
+
+    init_db()   # create missing tables and add columns new code expects, so an older database keeps working
 
     logger.info("🚀 Starting live score updater...")
     live_score_updater = LiveScoreUpdater(live_score_service, manager)
