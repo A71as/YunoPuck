@@ -1,10 +1,11 @@
-/* PuckIQ design tokens. Team accents (--accent, --accent-ink, --accent-text, --accent-bar) are set per
-   team by team_themes.theme_css() on <html data-team="...">; contrast is checked in tests/test_team_themes.py. */
+/* PuckIQ design tokens: the neutral palette. A picked team replaces the colors (page, cards, text, links,
+   accents) via team_themes.theme_css() on <html data-team="...">; contrast is checked in tests/test_team_themes.py. */
 :root {
   /* surfaces */
   --boards: #0B1622;          /* page */
   --surface: #152536;         /* cards, nav */
   --surface-2: #1C3046;       /* raised: inputs, hover */
+  --head-top: var(--surface);  /* top of the page-header gradient */
   --line: rgba(244, 247, 250, 0.10);
   --line-strong: rgba(244, 247, 250, 0.22);
 
@@ -16,6 +17,7 @@
   --goal-red: #E4002B;        /* shapes and large text only on dark: 3.8:1 */
   --goal-red-text: #FF5468;   /* red text on dark: 5.8:1 */
   --blue-line-light: #4DA3FF; /* links and focus on dark: 6.9:1 */
+  --link: var(--blue-line-light);  /* links and focus: the team's color once a team is picked */
   --win: #3DDC97;
   --loss: #FF7A85;
 
@@ -36,7 +38,7 @@
   /* shape and motion */
   --radius: 4px;
   --radius-lg: 8px;
-  --focus-ring: var(--blue-line-light);
+  --focus-ring: var(--link);
   --nav-h: 64px;               /* sticky nav; also the scroll offset for anchors and focus */
   --fast: 150ms;
   --base: 250ms;

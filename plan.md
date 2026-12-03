@@ -246,6 +246,15 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-03 · Site: the whole palette follows the picked team, not just the accents (done)
+
+User: "the entire site palette should change". Test-first (tests/test_team_themes.py, red first: 70 failing).
+- `team_themes.theme()` now also returns page, cards, header band, text, muted text, links and signal colors. They are dark and light shades of the team's hue: the primary, or the secondary when the primary is nearly black, white or gray (Seattle gets sea blue, LA a neutral gray). Devils pages are deep red, Stars deep green, Bruins dark gold.
+- Contrast is checked against each team's own page and cards: body text ≥ 7:1; muted text, links, win and loss ≥ 4.5:1 on all three surfaces; accents as before. Win stays green and loss stays red for every team.
+- When a team's primary vanishes on its own-hue page and the other color is gray or white, the primary is lightened instead (Stars green, not gray; Leafs blue, not white).
+- Neutral theme (no team picked) is exactly tokens.css, pinned by a test. New tokens `--link` (links + focus ring) and `--head-top` (header gradient). The modal backdrop and the mobile `theme-color` follow the page color.
+- Evidence: full suite 440 passed, 1 skipped; ruff clean. Rebuilt the app container and checked NJD, DAL, BOS (Predictions) and SEA (Our Model) in the browser; meta theme-color = `#0A1C1C` = `--boards` on SEA; no console errors.
+
 ### 2026-12-03 · T4.5 (part) · Alembic for the app database; the model summary becomes a served table
 
 User: "continue with development". The next open task is T4.5. With about 16% of the week's usage left before Friday, I did two self-contained slices and wrote down the rest.

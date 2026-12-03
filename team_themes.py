@@ -10,12 +10,25 @@ for jerseys, not for a dark interface, so every theme is derived with WCAG 2.1 c
 - ``bar``         a team's segment in a probability bar: at least 3:1 against a card.
 
 A color that fails is lightened toward white step by step, so it keeps its hue.
+
+The whole palette follows the team, not only the accents: the page (``boards``), cards (``surface``,
+``surface_2``), the header band (``head_top``), text (``ice``, ``muted``) and links are dark and light shades
+of the team's hue (Devils pages are deep red, Stars pages deep green). Signal colors (win, loss, the live
+red) keep their meaning and are only lightened where a team's cards would make them hard to read.
 """
+import colorsys
 from typing import Dict, Optional, Tuple
 
 BOARDS = "#0B1622"       # page background ("rink boards")
 SURFACE = "#152536"      # cards
 INK_LIGHT = "#FFFFFF"
+
+# The neutral palette, exactly as in static/css/tokens.css (test_neutral_palette_is_the_one_in_tokens_css).
+NEUTRAL = {
+    "boards": BOARDS, "surface": SURFACE, "surface_2": "#1C3046", "head_top": SURFACE,
+    "ice": "#F4F7FA", "muted": "#9AA8BA", "link": "#4DA3FF",
+    "goal_red_text": "#FF5468", "win": "#3DDC97", "loss": "#FF7A85",
+}
 
 # Neutral theme, used until a visitor picks a team: goal-light red.
 DEFAULT_COLORS = ("#E4002B", "#4DA3FF")
@@ -94,27 +107,81 @@ def _lighten_until(color: str, against: str, ratio: float) -> str:
 
 # ---- themes -------------------------------------------------------------
 
+def _hls(h: float, lightness: float, saturation: float) -> str:
+    return _hex(c * 255 for c in colorsys.hls_to_rgb(h, lightness, saturation))
+
+
+def _is_chromatic(color: str) -> bool:
+    """False for colors that are nearly black, white or gray."""
+    _, light, s = colorsys.rgb_to_hls(*(c / 255 for c in _rgb(color)))
+    return s >= 0.25 and 0.09 <= light <= 0.92
+
+
+def _team_hue(primary: str, secondary: str) -> Tuple[float, float]:
+    """(hue, saturation) of the team color the page is tinted with: the primary, unless it is nearly black,
+    white or gray (Seattle's navy is almost black, so its sea blue is used). Gray teams get a neutral page."""
+    for color in (primary, secondary):
+        if _is_chromatic(color):
+            h, _, s = colorsys.rgb_to_hls(*(c / 255 for c in _rgb(color)))
+            return h, s
+    return 0.0, 0.0
+
+
+def _palette(primary: str, secondary: str) -> Dict[str, str]:
+    h, s = _team_hue(primary, secondary)
+    boards = _hls(h, 0.075, min(s, 0.65))
+    surface = _hls(h, 0.125, min(s, 0.5))
+    surface_2 = _hls(h, 0.17, min(s, 0.42))
+    p = {
+        "boards": boards, "surface": surface, "surface_2": surface_2,
+        "head_top": _hls(h, 0.21, min(s, 0.7)),
+        "ice": _hls(h, 0.965, min(s, 0.4)),
+        "muted": _lighten_until(_hls(h, 0.72, min(s, 0.25)), surface_2, 4.5),
+    }
+    for key in ("goal_red_text", "win", "loss"):
+        p[key] = _lighten_until(NEUTRAL[key], surface_2, 4.5)
+    return p
+
+
 def theme(abbrev: Optional[str]) -> Dict[str, str]:
+    known = (abbrev or "") in TEAM_COLORS
     primary, secondary = TEAM_COLORS.get(abbrev or "", DEFAULT_COLORS)
-    visible = [c for c in (primary, secondary) if contrast(c, BOARDS) >= 3.0]
-    accent = visible[0] if visible else _lighten_until(primary, BOARDS, 3.0)
-    ink = max((INK_LIGHT, BOARDS), key=lambda c: contrast(c, accent))
+    palette = _palette(primary, secondary) if known else dict(NEUTRAL)
+    boards, surface = palette["boards"], palette["surface"]
+    visible = [c for c in (primary, secondary) if contrast(c, boards) >= 3.0]
+    if known and primary not in visible and not any(_is_chromatic(c) for c in visible) and _is_chromatic(primary):
+        visible = []          # Stars green beats their gray, Leafs blue beats white: lighten the primary instead
+    accent = visible[0] if visible else _lighten_until(primary, boards, 3.0)
+    ink = max((INK_LIGHT, boards), key=lambda c: contrast(c, accent))
     if contrast(ink, accent) < 4.5:                  # mid-tone fill: lighten until dark text reads
-        accent = _lighten_until(accent, BOARDS, 7.0)
-        ink = BOARDS
+        accent = _lighten_until(accent, boards, 7.0)
+        ink = boards
+    accent_text = _lighten_until(accent, palette["surface_2"] if known else surface, 4.5)
+    if known:
+        palette["link"] = accent_text                # links and the focus ring take the team color too
     return {
         "primary": primary,
         "secondary": secondary,
         "accent": accent,
         "accent_ink": ink,
-        "accent_text": _lighten_until(accent, SURFACE, 4.5),
-        "bar": _lighten_until(accent, SURFACE, 3.0),
+        "accent_text": accent_text,
+        "bar": _lighten_until(accent, surface, 3.0),
+        **palette,
     }
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    r, g, b = _rgb(hex_color)
+    return f"rgba({r}, {g}, {b}, {alpha:.2f})"
 
 
 def _vars(t: Dict[str, str]) -> str:
     return (f"--accent:{t['accent']};--accent-ink:{t['accent_ink']};--accent-text:{t['accent_text']};"
-            f"--accent-bar:{t['bar']};--team-primary:{t['primary']};--team-secondary:{t['secondary']}")
+            f"--accent-bar:{t['bar']};--team-primary:{t['primary']};--team-secondary:{t['secondary']};"
+            f"--boards:{t['boards']};--surface:{t['surface']};--surface-2:{t['surface_2']};"
+            f"--head-top:{t['head_top']};--line:{_rgba(t['ice'], 0.10)};--line-strong:{_rgba(t['ice'], 0.22)};"
+            f"--ice:{t['ice']};--muted:{t['muted']};--link:{t['link']};--goal-red-text:{t['goal_red_text']};"
+            f"--win:{t['win']};--loss:{t['loss']}")
 
 
 def theme_css() -> str:

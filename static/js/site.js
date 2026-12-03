@@ -10,10 +10,19 @@
     if (abbrev && cfg.teams[abbrev]) document.documentElement.dataset.team = abbrev;
     else delete document.documentElement.dataset.team;
     try { abbrev ? localStorage.setItem(KEY, abbrev) : localStorage.removeItem(KEY); } catch (e) {}
+    syncThemeColor();
     document.dispatchEvent(new CustomEvent("puckiq:team", { detail: abbrev || null }));
   }
 
+  /* the browser's toolbar color (mobile) follows the team's page color */
+  function syncThemeColor() {
+    var meta = document.querySelector('meta[name="theme-color"]');
+    var boards = getComputedStyle(document.documentElement).getPropertyValue("--boards").trim();
+    if (meta && boards) meta.setAttribute("content", boards);
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
+    syncThemeColor();
     var picker = document.getElementById("teamPicker");
     if (!picker) return;
     picker.value = document.documentElement.dataset.team || "";

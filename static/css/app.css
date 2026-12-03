@@ -31,7 +31,7 @@ body {
   -webkit-tap-highlight-color: transparent;                     /* replaced by the :active states below */
 }
 a, button, select, input, summary { touch-action: manipulation; }
-a { color: var(--blue-line-light); text-underline-offset: 3px; }
+a { color: var(--link); text-underline-offset: 3px; }
 a:active { color: var(--ice); }
 @media (hover: hover) and (pointer: fine) { a:hover { color: var(--ice); } }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
@@ -85,7 +85,7 @@ main { flex: 1; padding-block-end: var(--s8); }
 
 /* ---- page header with rink lines -------------------------------------- */
 .page-head { position: relative; overflow: clip; padding-block: var(--s7) var(--s6); border-block-end: 1px solid var(--line);
-  background: linear-gradient(180deg, var(--surface) 0%, var(--boards) 100%); }
+  background: linear-gradient(180deg, var(--head-top) 0%, var(--boards) 100%); }
 .page-head::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.07;
   background: url("/static/img/rink-lines.svg") center / cover no-repeat; }
 .page-head::after { content: ""; position: absolute; inset-inline: 0; inset-block-end: 0; block-size: 4px; background: var(--accent); }
@@ -202,7 +202,7 @@ dialog.modal { margin: auto; padding: 0; border: 1px solid var(--line-strong); b
   inline-size: min(720px, calc(100% - 2 * var(--s4))); max-block-size: 85dvh; overflow: auto;
   overscroll-behavior: contain; opacity: 0;
   transition: opacity 0.2s var(--ease), display 0.2s allow-discrete, overlay 0.2s allow-discrete; }
-dialog.modal::backdrop { background: rgb(4 9 15 / 0.8); opacity: 0;
+dialog.modal::backdrop { background: color-mix(in srgb, color-mix(in srgb, black 55%, var(--boards)) 80%, transparent); opacity: 0;
   transition: opacity 0.2s var(--ease), display 0.2s allow-discrete, overlay 0.2s allow-discrete; }
 dialog.modal[open], dialog.modal[open]::backdrop { opacity: 1; }
 @starting-style { dialog.modal[open], dialog.modal[open]::backdrop { opacity: 0; } }
@@ -272,7 +272,7 @@ details.deep .deep-body strong, details.deep .deep-body code { color: var(--ice)
 .chart-card p { color: var(--muted); font-size: var(--text-sm); }
 .chart-box { position: relative; block-size: 280px; }
 /* table view of a chart (dataviz: every chart has a table twin) */
-.chart-data summary { cursor: pointer; color: var(--blue-line-light); font-size: var(--text-sm); inline-size: fit-content; }
+.chart-data summary { cursor: pointer; color: var(--link); font-size: var(--text-sm); inline-size: fit-content; }
 .chart-data summary:active { color: var(--ice); }
 @media (hover: hover) and (pointer: fine) { .chart-data summary:hover { color: var(--ice); } }
 .chart-data[open] summary { margin-block-end: var(--s2); }
