@@ -36,6 +36,20 @@ _Avoid_: Nickname
 A franchise moving and taking a new **Team abbreviation** (Arizona `ARI` → Utah `UTA`, 2024). Historical data stays under the old abbreviation.
 _Avoid_: Rename (a rename keeps the abbreviation, e.g. Utah Hockey Club → Utah Mammoth)
 
+## Players
+
+**Player**:
+A person who dressed for at least one **Game**, identified by their NHL player id. The id stays the same through trades, position changes and spelling corrections.
+_Avoid_: Skater (excludes goalies), athlete
+
+**Normalized name**:
+A **Player**'s name reduced to a join key (lower case, no accents or punctuation) for sources that only name players. It is not an identity: different players can share one (the two Sebastian Ahos), so a name match also needs position, team or season.
+_Avoid_: Player key, name id
+
+**Position group**:
+Forward (F: centers and wingers), defense (D) or goalie (G).
+_Avoid_: Role
+
 ## Standings and form
 
 **Record**:

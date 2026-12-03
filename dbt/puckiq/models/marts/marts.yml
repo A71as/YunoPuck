@@ -115,9 +115,19 @@ models:
       - name: is_home
         description: True if the shooting team is the home team.
       - name: shooter_id
-        description: NHL player id of the shooter.
+        description: NHL player id of the shooter (joins to `dim_players`).
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_players')
+                field: player_id
       - name: goalie_id
-        description: NHL player id of the goalie faced, if any.
+        description: NHL player id of the goalie faced, if any (joins to `dim_players`).
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_players')
+                field: player_id
       - name: event_type
         description: "`goal`, `shot-on-goal` or `missed-shot`."
         tests:
@@ -170,3 +180,74 @@ models:
         description: Full team name the app displays.
       - name: is_active
         description: False for franchise codes no longer in use (ATL, PHX, ARI).
+
+  - name: dim_players
+    description: One row per NHL player id. Name, position and team come from the player's most recent game, so a corrected spelling or a position change replaces the old one.
+    columns:
+      - name: player_id
+        description: NHL player id, the player key everywhere in the warehouse.
+        tests: [unique, not_null]
+      - name: first_name
+        description: First name from the most recent game.
+      - name: last_name
+        description: Last name from the most recent game.
+      - name: full_name
+        description: First and last name from the most recent game, as the NHL spells it.
+      - name: name_normalized
+        description: Join key for sources that identify players by name. Lower case, no accents (including ø, ł, ß, æ), periods and apostrophes removed, other separators as single spaces. "Øskar Bäck-O'Néil Jr." becomes "oskar back oneil jr". Nicknames (Max vs Maxwell) are not resolved.
+      - name: position_code
+        description: C, L, R, D or G in the most recent game.
+      - name: position_group
+        description: F (forward), D (defense) or G (goalie), from `position_code`.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["F", "D", "G"]
+      - name: latest_team
+        description: Team abbreviation in the most recent game.
+      - name: games
+        description: Games dressed, all game types.
+      - name: seasons
+        description: Distinct seasons with at least one game.
+      - name: teams
+        description: Distinct NHL team ids played for (a relocated franchise keeps its team id).
+      - name: name_variants
+        description: Distinct spellings of the name seen across games (1 for almost everyone).
+      - name: name_is_ambiguous
+        description: True if another player has the same `name_normalized` (e.g. the two Sebastian Ahos). A name-keyed join on such a player must also match position, team or season.
+      - name: first_game_date
+        description: Date of the first game in the warehouse.
+      - name: last_game_date
+        description: Date of the most recent game in the warehouse.
+
+  - name: fct_player_team_seasons
+    description: Games per player per team per season and game type. A traded player has one row per team.
+    tests:
+      - dbt_utils_free_unique_combination:
+          arguments:
+            columns: [player_id, season, game_type, team_id]
+    columns:
+      - name: player_id
+        description: NHL player id.
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_players')
+                field: player_id
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: game_type
+        description: 1 = preseason, 2 = regular season, 3 = playoffs.
+      - name: team_id
+        description: NHL team id.
+      - name: team
+        description: Team abbreviation that season.
+        tests: [not_null]
+      - name: games
+        description: Games dressed for that team that season.
+      - name: first_game_date
+        description: First game for that team that season.
+      - name: last_game_date
+        description: Last game for that team that season.
+      - name: sweater_numbers
+        description: Jersey numbers worn for that team that season, comma-separated.

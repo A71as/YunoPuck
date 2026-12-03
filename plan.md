@@ -160,14 +160,14 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 - T2.1 `done` (after T0.4) Typed NHL API client: retry with backoff, request delay, cache, pydantic models; fixture-based unit tests.
 - T2.2 `open` (after T2.1, T1.1) Land schedule, standings and rosters as raw JSON in S3/MinIO with deterministic keys (re-runs overwrite the same object).
 - T2.3 `done` (play-by-play; boxscores skipped because play-by-play already carries final scores and teams) Land boxscores and play-by-play for completed games with a resumable journal and a `--season` backfill option.
-- T2.4 `open` (after T2.2) Land MoneyPuck team and shot CSVs with schema validation.
+- T2.4 `open` (after T2.2) Land MoneyPuck team and shot CSVs with schema validation. Then check MoneyPuck's player ids against `dim_players` (moved here from T3.2: nothing to match until MoneyPuck data is landed).
 - T2.5 `done` (local lake; S3 is a URL switch) Load S3 into DuckDB `raw` tables (`read_json` / `read_csv` over `s3://` paths), idempotent by file through `raw.load_manifest` (file key, ETag, rows, loaded_at); a changed ETag reloads that file. Prove it: run the load twice and log identical row counts.
 
 ### Phase 3: dbt on DuckDB
 
 - T3.1 `done` (after T2.5) dbt project with `dbt-duckdb`; sources with freshness; staging models unnesting JSON (`unnest`, `json_extract`) for each source. Keep Snowflake-specific SQL out of models, or behind macros, so T6.4 stays possible.
-- T3.2 `open` (after T3.1) Intermediate models: player identity resolution (name normalization, IDs across NHL API and MoneyPuck), team renames/relocations.
-- T3.3 `done` (`fct_games`, `fct_team_games`, `fct_shot_attempts`, `dim_teams`; player dimension waits for T3.2) Marts: `fct_games`, `fct_shot_events`, `dim_teams`, `dim_players`, `team_form`; incremental models keyed on a unique key (`delete+insert`).
+- T3.2 `done` (2026-12-03; NHL-side identity: `dim_players`, `fct_player_team_seasons`, `normalize_name`; the MoneyPuck id check moved to T2.4) Intermediate models: player identity resolution (name normalization, IDs across NHL API and MoneyPuck), team renames/relocations.
+- T3.3 `done` (`fct_games`, `fct_team_games`, `fct_shot_attempts`, `dim_teams`; `dim_players` and `fct_player_team_seasons` added with T3.2) Marts: `fct_games`, `fct_shot_events`, `dim_teams`, `dim_players`, `team_form`; incremental models keyed on a unique key (`delete+insert`).
 - T3.4 `done` (dbt docs generation not yet run) dbt tests: unique, not_null, relationships, accepted_values, plus custom tests (events per game, goals in play-by-play match the boxscore). Generate dbt docs.
 - T3.5 `open` (after T3.1, T0.6) CI: `sqlfluff` and `dbt parse` in GitHub Actions without warehouse credentials.
 
@@ -228,6 +228,16 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-03 · T3.2 · player identity
+
+User: "continue to T3.2". Scope decision: MoneyPuck isn't landed yet (T2.4 open), so this task resolves identity in the NHL data the pipeline has. The MoneyPuck id check moved to T2.4.
+- Profiled first: `rosterSpots` exists in all 24,880 games (40 per game, 2005-06 on), 4,001 distinct player ids, every shooter (1,696,129) and goalie (1,686,610) id in `fct_shot_attempts` is in that game's roster, 4 players have two spellings (accents, Max/Maxwell), 159 changed position, and no roster team is outside its game.
+- Models, test-first (slow dbt test, red: `dim_players` missing): `stg_roster_spots` (one row per player per game), `int_player_games` (+ season, date, team abbreviation), `dim_players` (one row per NHL player id; name, position and team from the most recent game; games, seasons, teams, name variants, career span), `fct_player_team_seasons` (a traded player gets one row per team), and macro `normalize_name` (lower case, accents removed including ø/ł/ß/æ, which DuckDB's `strip_accents` leaves alone; periods and apostrophes dropped; other separators to one space). New dbt tests: unique player id, accepted position codes and groups, unique player-team-season, and shooter/goalie/player-team-season ids related to `dim_players`.
+- Real-data finding: 13 normalized names belong to two different players (the two Sebastian Ahos; two goalies named Matt Murray, both active 2022-26; Elias Pettersson F and D). A name isn't an identity, so `dim_players.name_is_ambiguous` flags them (test-first, red: column missing) and the glossary says name matches need position, team or season too.
+- Red-green: ordering oldest-first failed the "latest spelling wins" assertion; removing the ø mapping produced `skar back oneil jr` and failed; restored → passed.
+- Real `dbt build`: PASS=49 ERROR=0 in 134 s, so every one of 1.7M shooter and goalie ids resolves. 4,001 players (2,311 F, 1,179 D, 511 G), 995,071 roster spots, 22,776 player-team-seasons, 1,632 in-season regular-season trades, 26 players flagged ambiguous across 13 names. Most games: Ovechkin 1,553 over 21 seasons for one team. Data dictionary regenerated (0 undocumented); GLOSSARY gains Player, Normalized name, Position group.
+- Evidence: bare `pytest` → `254 passed, 1 skipped`; `ruff check .` clean.
 
 ### 2026-12-03 · app database upgraded in place on startup (fixes `/api/accuracy` 500)
 

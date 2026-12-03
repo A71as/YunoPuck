@@ -90,3 +90,35 @@ models:
         description: NHL player id of the shooter (the scorer, for goals).
       - name: goalie_id
         description: NHL player id of the goalie in net, if any.
+
+  - name: stg_roster_spots
+    description: One row per player per game, from the dressed roster the NHL lists with every play-by-play payload.
+    tests:
+      - dbt_utils_free_unique_combination:
+          arguments:
+            columns: [game_id, player_id]
+    columns:
+      - name: game_id
+        description: NHL game id.
+        tests:
+          - relationships:
+              arguments:
+                to: ref('stg_games')
+                field: game_id
+      - name: player_id
+        description: NHL player id, stable across seasons, teams and name changes. The player key everywhere.
+        tests: [not_null]
+      - name: team_id
+        description: NHL team id the player dressed for in this game.
+      - name: first_name
+        description: First name as listed for this game (default language).
+      - name: last_name
+        description: Last name as listed for this game (default language).
+      - name: sweater_number
+        description: Jersey number worn in this game.
+      - name: position_code
+        description: C, L, R (forwards), D (defense) or G (goalie), as listed for this game.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["C", "L", "R", "D", "G"]

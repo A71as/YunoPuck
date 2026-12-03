@@ -127,3 +127,37 @@ def test_dbt_build_fails_when_goals_do_not_match_the_final_score(tmp_path, monke
     assert not result.success
     failed = [r.node.name for r in result.result if str(r.status) in ("fail", "error")]
     assert "assert_goals_match_final_score" in failed
+
+
+@pytest.mark.slow
+def test_players_resolve_by_nhl_id_across_games_teams_and_spellings(tmp_path, monkeypatch, lake):
+    """T3.2: one row per NHL player id; the latest spelling wins; names normalize for joins; trades split
+    a player's season by team; every shooter and goalie is a known player (relationship tests)."""
+    import copy
+    import duckdb
+    early, late, again = pbp_for(IDS[0], gameDate="2026-10-10"), pbp_for(IDS[1], gameDate="2026-11-20"), \
+        pbp_for(IDS[2], gameDate="2026-10-12")
+    late["rosterSpots"] = copy.deepcopy(late["rosterSpots"])
+    moved = late["rosterSpots"][0]
+    pid, old_team = moved["playerId"], moved["teamId"]
+    moved["teamId"] = late["awayTeam"]["id"] if old_team == late["homeTeam"]["id"] else late["homeTeam"]["id"]
+    moved["firstName"], moved["lastName"] = {"default": "Øskar"}, {"default": "Bäck-O'Néil Jr."}
+    moved["positionCode"] = "C"
+    namesake = late["rosterSpots"][5]    # a different player whose name normalizes to the same key
+    namesake["firstName"], namesake["lastName"] = {"default": "Oskar"}, {"default": "Back O'Neil, Jr"}
+
+    result, db = build(tmp_path, monkeypatch, lake, {IDS[0]: early, IDS[1]: late, IDS[2]: again})
+
+    assert result.success, result.exception
+    con = duckdb.connect(str(db))
+    q = lambda sql, *p: con.execute(sql, list(p)).fetchall()  # noqa: E731
+    assert q("select count(*), count(distinct player_id) from marts.dim_players")[0] == \
+        (len({s["playerId"] for s in PBP["rosterSpots"]}),) * 2
+    assert q("""select full_name, name_normalized, position_code, position_group, games, name_variants, teams
+                from marts.dim_players where player_id = ?""", pid) == \
+        [("Øskar Bäck-O'Néil Jr.", "oskar back oneil jr", "C", "F", 3, 2, 2)]
+    assert sorted(q("""select team_id, games, first_game_date::varchar from marts.fct_player_team_seasons
+                       where player_id = ?""", pid)) == sorted([(old_team, 2, "2026-10-10"), (moved["teamId"], 1, "2026-11-20")])
+    assert q("select count(*) from marts.fct_player_team_seasons where team is null") == [(0,)]
+    # a name alone can't identify these two: flagged, so name-keyed joins must add position/team/season
+    assert sorted(q("select player_id from marts.dim_players where name_is_ambiguous")) ==         sorted([(pid,), (namesake["playerId"],)])

@@ -50,3 +50,29 @@ models:
         description: Seconds since the previous event of any kind in the same period (null at a period's first event).
       - name: prev_event_type
         description: Type of the previous event in the game.
+
+  - name: int_player_games
+    description: Roster spots with the game's season and date and the player's team abbreviation for that game. Lives in the staging schema as a view.
+    columns:
+      - name: game_id
+        description: NHL game id.
+      - name: player_id
+        description: NHL player id.
+      - name: team_id
+        description: NHL team id the player dressed for.
+      - name: team
+        description: That team's abbreviation in this game.
+      - name: first_name
+        description: First name as listed for this game.
+      - name: last_name
+        description: Last name as listed for this game.
+      - name: sweater_number
+        description: Jersey number worn in this game.
+      - name: position_code
+        description: C, L, R, D or G, as listed for this game.
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: game_type
+        description: 1 = preseason, 2 = regular season, 3 = playoffs.
+      - name: game_date
+        description: Local calendar date of the game.

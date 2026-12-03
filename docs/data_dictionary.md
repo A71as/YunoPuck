@@ -36,6 +36,24 @@ One row per finished game; `payload` is the NHL API play-by-play JSON exactly as
 
 ## staging
 
+### staging.int_player_games
+
+Roster spots with the game's season and date and the player's team abbreviation for that game. Lives in the staging schema as a view.
+
+| Column | Type | Description |
+|---|---|---|
+| `game_id` | BIGINT | NHL game id. |
+| `player_id` | BIGINT | NHL player id. |
+| `team_id` | INTEGER | NHL team id the player dressed for. |
+| `team` | VARCHAR | That team's abbreviation in this game. |
+| `first_name` | VARCHAR | First name as listed for this game. |
+| `last_name` | VARCHAR | Last name as listed for this game. |
+| `sweater_number` | INTEGER | Jersey number worn in this game. |
+| `position_code` | VARCHAR | C, L, R, D or G, as listed for this game. |
+| `season` | INTEGER | Season as an 8-digit integer. |
+| `game_type` | INTEGER | 1 = preseason, 2 = regular season, 3 = playoffs. |
+| `game_date` | DATE | Local calendar date of the game. |
+
 ### staging.int_shot_attempts
 
 Unblocked shot attempts (goals, shots on goal, missed shots) outside shootouts, from the shooting team's point of view, with coordinates normalized so every shot attacks the net at x = +89. Lives in the staging schema as a view.
@@ -112,7 +130,43 @@ One row per play event. Clock strings become seconds; nested details become colu
 | `shooter_id` | BIGINT | NHL player id of the shooter (the scorer, for goals). |
 | `goalie_id` | BIGINT | NHL player id of the goalie in net, if any. |
 
+### staging.stg_roster_spots
+
+One row per player per game, from the dressed roster the NHL lists with every play-by-play payload.
+
+| Column | Type | Description |
+|---|---|---|
+| `game_id` | BIGINT | NHL game id. |
+| `player_id` | BIGINT | NHL player id, stable across seasons, teams and name changes. The player key everywhere. |
+| `team_id` | INTEGER | NHL team id the player dressed for in this game. |
+| `first_name` | VARCHAR | First name as listed for this game (default language). |
+| `last_name` | VARCHAR | Last name as listed for this game (default language). |
+| `sweater_number` | INTEGER | Jersey number worn in this game. |
+| `position_code` | VARCHAR | C, L, R (forwards), D (defense) or G (goalie), as listed for this game. |
+
 ## marts
+
+### marts.dim_players
+
+One row per NHL player id. Name, position and team come from the player's most recent game, so a corrected spelling or a position change replaces the old one.
+
+| Column | Type | Description |
+|---|---|---|
+| `player_id` | BIGINT | NHL player id, the player key everywhere in the warehouse. |
+| `first_name` | VARCHAR | First name from the most recent game. |
+| `last_name` | VARCHAR | Last name from the most recent game. |
+| `full_name` | VARCHAR | First and last name from the most recent game, as the NHL spells it. |
+| `name_normalized` | VARCHAR | Join key for sources that identify players by name. Lower case, no accents (including ø, ł, ß, æ), periods and apostrophes removed, other separators as single spaces. "Øskar Bäck-O'Néil Jr." becomes "oskar back oneil jr". Nicknames (Max vs Maxwell) are not resolved. |
+| `position_code` | VARCHAR | C, L, R, D or G in the most recent game. |
+| `position_group` | VARCHAR | F (forward), D (defense) or G (goalie), from `position_code`. |
+| `latest_team` | VARCHAR | Team abbreviation in the most recent game. |
+| `games` | BIGINT | Games dressed, all game types. |
+| `seasons` | BIGINT | Distinct seasons with at least one game. |
+| `teams` | BIGINT | Distinct NHL team ids played for (a relocated franchise keeps its team id). |
+| `name_variants` | BIGINT | Distinct spellings of the name seen across games (1 for almost everyone). |
+| `first_game_date` | DATE | Date of the first game in the warehouse. |
+| `last_game_date` | DATE | Date of the most recent game in the warehouse. |
+| `name_is_ambiguous` | BOOLEAN | True if another player has the same `name_normalized` (e.g. the two Sebastian Ahos). A name-keyed join on such a player must also match position, team or season. |
 
 ### marts.dim_teams
 
@@ -162,6 +216,22 @@ One row per finished game with result and unblocked shot attempts by side.
 | `venue` | VARCHAR | Arena name. |
 | `start_time_utc` | TIMESTAMP | Scheduled start time, UTC. |
 
+### marts.fct_player_team_seasons
+
+Games per player per team per season and game type. A traded player has one row per team.
+
+| Column | Type | Description |
+|---|---|---|
+| `player_id` | BIGINT | NHL player id. |
+| `season` | INTEGER | Season as an 8-digit integer. |
+| `game_type` | INTEGER | 1 = preseason, 2 = regular season, 3 = playoffs. |
+| `team_id` | INTEGER | NHL team id. |
+| `team` | VARCHAR | Team abbreviation that season. |
+| `games` | BIGINT | Games dressed for that team that season. |
+| `first_game_date` | DATE | First game for that team that season. |
+| `last_game_date` | DATE | Last game for that team that season. |
+| `sweater_numbers` | VARCHAR | Jersey numbers worn for that team that season, comma-separated. |
+
 ### marts.fct_shot_attempts
 
 Feature table for the expected-goals model. One row per unblocked shot attempt (no shootouts). Incremental. Only games loaded since the last run are rebuilt, each game deleted and reinserted whole.
@@ -175,8 +245,8 @@ Feature table for the expected-goals model. One row per unblocked shot attempt (
 | `period_seconds` | INTEGER | Seconds elapsed in the period. |
 | `team_id` | INTEGER | NHL team id of the shooting team. |
 | `is_home` | BOOLEAN | True if the shooting team is the home team. |
-| `shooter_id` | BIGINT | NHL player id of the shooter. |
-| `goalie_id` | BIGINT | NHL player id of the goalie faced, if any. |
+| `shooter_id` | BIGINT | NHL player id of the shooter (joins to `dim_players`). |
+| `goalie_id` | BIGINT | NHL player id of the goalie faced, if any (joins to `dim_players`). |
 | `event_type` | VARCHAR | `goal`, `shot-on-goal` or `missed-shot`. |
 | `is_goal` | BOOLEAN | True if the attempt was a goal (the xG model's label). |
 | `shot_type` | VARCHAR | Shot type, or `unknown` when the NHL did not record one. |

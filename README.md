@@ -13,7 +13,7 @@ Every task, decision and piece of evidence is logged in [`plan.md`](plan.md), an
 | Full warehouse rebuild from raw files | **~34 s** (parallel batch load) |
 | dbt build on the full history | **33 / 33** models and tests passing in ~1m50s |
 | Data-quality checks (latest run) | **6 / 6** passing |
-| Automated tests | **253** passing, 0 warnings |
+| Automated tests | **254** passing, 0 warnings |
 
 **Expected goals (xG)**, tested on the held-out 2025-26 season (111,099 shots):
 
@@ -85,7 +85,7 @@ The web app: `python nhl_daily_predictions.py` (http://localhost:8001). It serve
 
 ## Tests
 
-`pytest`: 253 tests, all offline. Network calls are faked, real API payloads are captured once into `tests_fixtures/`, and dbt runs real builds against throwaway warehouses. Most new behavior was written test-first, and the bug fixes were each confirmed red-green. CI (`.github/workflows/ci.yml`) runs `ruff` and `pytest`.
+`pytest`: 254 tests, all offline. Network calls are faked, real API payloads are captured once into `tests_fixtures/`, and dbt runs real builds against throwaway warehouses. Most new behavior was written test-first, and the bug fixes were each confirmed red-green. CI (`.github/workflows/ci.yml`) runs `ruff` and `pytest`.
 
 ## Roadmap
 
@@ -94,6 +94,7 @@ Built (evidence in `plan.md`):
 - [x] Raw landing with deterministic keys, resumable backfill, atomic writes
 - [x] DuckDB warehouse: idempotent and rebuildable, loaded in parallel
 - [x] dbt staging, shot features, marts, tests (incl. goals vs final score)
+- [x] Player identity: `dim_players` keyed by NHL id (4,001 players), trades by team-season, normalized names with an ambiguity flag
 - [x] Data-quality checks with a results table and Discord alerting
 - [x] Airflow daily and season-backfill DAGs (Airflow 3.4)
 - [x] xG model and win-probability model, selected by season-forward validation, evaluated on a held-out season
@@ -105,7 +106,7 @@ Next:
 
 - [ ] Turn on the Discord alert (needs a webhook URL) and record a forced-failure test
 - [ ] S3 for the lake: code done and tested end to end against a local S3 mock; needs a real AWS bucket
-- [ ] Player identity across the NHL API and MoneyPuck
+- [ ] Match MoneyPuck player ids to `dim_players` (after MoneyPuck files are landed)
 - [ ] Rebuild the public server (Docker Compose, app + PostgreSQL)
 
 ## Project layout

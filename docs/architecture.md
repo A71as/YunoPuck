@@ -17,7 +17,7 @@ flowchart LR
     subgraph wh["DuckDB warehouse"]
         rawt["raw.play_by_play<br/>raw.load_manifest"]
         stg["staging<br/>stg_games, stg_plays,<br/>int_shot_attempts"]
-        marts["marts<br/>fct_games, fct_team_games,<br/>fct_shot_attempts (incremental), dim_teams"]
+        marts["marts<br/>fct_games, fct_team_games,<br/>fct_shot_attempts (incremental),<br/>dim_teams, dim_players, fct_player_team_seasons"]
         dq["marts.dq_results"]
         ml["marts.shot_xg, team_game_xg,<br/>forward_predictions, ml_metrics"]
     end
@@ -36,7 +36,7 @@ flowchart LR
 
     api --> client --> raw_files
     raw_files -- "read_text, fingerprint manifest" --> rawt
-    rawt -- "dbt build (models + 25 tests)" --> stg --> marts
+    rawt -- "dbt build (models + 37 tests)" --> stg --> marts
     marts -- "6 data-quality checks" --> dq
     dq -- "failure" --> discord
     marts --> xg --> ml
@@ -52,7 +52,7 @@ Airflow 3 runs one task per pipeline step. Each step is a plain function in `src
 |---|---|---|---|
 | 1 | `land` | Lands every finished game of the current season not already in the lake. Resumable. Games in progress are skipped. | lake files |
 | 2 | `load_warehouse` | Loads new or changed files (by fingerprint) in parallel batches. One transaction per batch. | `raw.*` |
-| 3 | `dbt_build` | Staging views, shot features, marts, plus 25 tests (keys, relationships, accepted values, and goals that match the final score). | `staging.*`, `marts.fct_*`, `dim_teams` |
+| 3 | `dbt_build` | Staging views, shot features, marts, plus 37 tests (keys, relationships including every shooter and goalie to a known player, accepted values, and goals that match the final score). | `staging.*`, `marts.fct_*`, `dim_teams`, `dim_players` |
 | 4 | `data_quality` | Freshness, duplicates, empty games, missing or new payload keys, and missing shot coordinates. A failure stops the DAG. | `marts.dq_results` |
 | 5 | `score_shots` | Rescores every shot out-of-fold with the selected xG recipe. Each season is scored by a model trained only on earlier seasons. | `marts.shot_xg`, `marts.team_game_xg` |
 | 6 | `forecast` | Predicts today's unplayed games and keeps the first prediction per game (the live forward test). | `marts.forward_predictions` |
