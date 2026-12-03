@@ -58,3 +58,4 @@ dbt/puckiq/target/
 dbt/puckiq/dbt_packages/
 dbt/puckiq/logs/
 ml/artifacts/**/*.pkl
+ml/prelim/

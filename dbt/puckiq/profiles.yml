@@ -8,5 +8,5 @@ puckiq:
       path: "{{ env_var('PUCKIQ_WAREHOUSE', '../../warehouse/puckiq.duckdb') }}"
       threads: 1
       settings:
-        memory_limit: "{{ env_var('PUCKIQ_DUCKDB_MEMORY', '8GB') }}"
+        memory_limit: "{{ env_var('PUCKIQ_DUCKDB_MEMORY', '20GB') }}"
         preserve_insertion_order: false

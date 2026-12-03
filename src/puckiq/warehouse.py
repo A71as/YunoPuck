@@ -11,9 +11,11 @@ skipped and a changed file replaces its rows in one transaction.
 import argparse
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor
 from typing import Dict
 
 import duckdb
+import pandas as pd
 
 from puckiq.lake import Lake
 
@@ -45,18 +47,20 @@ create table if not exists raw.load_manifest (
 );
 """
 
-LOAD_PBP = """
+# One batch of files: DuckDB reads them in parallel (read_text over a list); batch_files maps uri -> key.
+LOAD_PBP_BATCH = """
 insert into raw.play_by_play
 select cast(j->>'$.id' as bigint), cast(j->>'$.season' as integer), cast(j->>'$.gameType' as integer),
        cast(j->>'$.gameDate' as date), j->>'$.homeTeam.abbrev', j->>'$.awayTeam.abbrev', j->>'$.gameState',
-       ?, j, now()
-from (select cast(content as json) as j from read_text(?))
+       b.source_key, j, now()
+from (select filename, cast(content as json) as j from read_text($uris)) r
+join batch_files b on b.uri = r.filename
 """
 
 
 def tune(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
     """Bound memory for season-scale JSON work (unnesting every play can need tens of GB otherwise)."""
-    con.execute(f"set memory_limit = '{os.getenv('PUCKIQ_DUCKDB_MEMORY', '8GB')}'")
+    con.execute(f"set memory_limit = '{os.getenv('PUCKIQ_DUCKDB_MEMORY', '20GB')}'")
     con.execute("set preserve_insertion_order = false")
     con.execute("set TimeZone = 'UTC'")  # now() and loaded_at in UTC, like the checks' clock
     return con
@@ -77,25 +81,35 @@ class Warehouse:
     def close(self) -> None:
         self.con.close()
 
-    def load_play_by_play(self) -> Dict[str, int]:
-        """Load new or changed play-by-play files. Safe to re-run."""
+    def load_play_by_play(self, batch_size: int = 500, workers: int = 16) -> Dict[str, int]:
+        """Load new or changed play-by-play files. Safe to re-run.
+
+        Fingerprints are computed in a thread pool, and changed files are loaded in batches:
+        DuckDB reads each batch in parallel, and each batch commits (rows + manifest) as one
+        transaction. A bad file rolls back only its batch; the next run picks up from there."""
         manifest = dict(self.query("select source_key, fingerprint from raw.load_manifest"))
-        loaded = skipped = 0
-        for key in self.lake.list("nhl/play_by_play/"):
-            fingerprint = self.lake.fingerprint(key)
-            if manifest.get(key) == fingerprint:
-                skipped += 1
-                continue
+        keys = self.lake.list("nhl/play_by_play/")
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            fingerprints = dict(zip(keys, pool.map(self.lake.fingerprint, keys)))
+        changed = [k for k in keys if manifest.get(k) != fingerprints[k]]
+        for i in range(0, len(changed), batch_size):
+            batch = changed[i:i + batch_size]
+            frame = pd.DataFrame({"source_key": batch, "uri": [self.lake.uri(k) for k in batch],
+                                  "fingerprint": [fingerprints[k] for k in batch]})
+            self.con.register("batch_files", frame)
             self.con.execute("begin")
             try:
-                self.con.execute("delete from raw.play_by_play where source_key = ?", [key])
-                self.con.execute(LOAD_PBP, [key, self.lake.uri(key)])
-                self.con.execute("insert or replace into raw.load_manifest values (?, ?, 1, now())", [key, fingerprint])
+                self.con.execute("delete from raw.play_by_play where source_key in (select source_key from batch_files)")
+                self.con.execute(LOAD_PBP_BATCH, {"uris": frame["uri"].tolist()})
+                self.con.execute("""insert or replace into raw.load_manifest
+                                    select source_key, fingerprint, 1, now() from batch_files""")
                 self.con.execute("commit")
             except Exception:
                 self.con.execute("rollback")
                 raise
-            loaded += 1
+            finally:
+                self.con.unregister("batch_files")
+        loaded, skipped = len(changed), len(keys) - len(changed)
         logger.info("Loaded play-by-play", extra={"loaded": loaded, "skipped": skipped})
         return {"loaded": loaded, "skipped": skipped}
 

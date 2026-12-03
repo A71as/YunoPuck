@@ -228,6 +228,14 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-03 · using the hardware (user approved items 1–3 and WSL)
+
+- Machine: AMD Ryzen 7 9800X3D (8 cores / 16 threads), 31 GB RAM, NVIDIA RTX 4080 Super (16 GB, driver 610.88), Samsung 990 Pro NVMe.
+- WSL: `C:\Users\Atlas\.wslconfig` → `memory=24GB`, `processors=16`; after `wsl --shutdown`, WSL reports 16 threads and 23 GB.
+- DuckDB memory default 8 GB → 20 GB (`tune()` and the dbt profile; still `PUCKIQ_DUCKDB_MEMORY`).
+- Parallel batch loading, test-first (red: `unexpected keyword argument 'batch_size'`, and a broken file left 0 rows instead of committing the first batch): fingerprints in a thread pool, changed files loaded in batches of 500 with `read_text` over the batch's file list (DuckDB reads them in parallel), rows + manifest committed per batch. A bad file rolls back only its batch; the next run resumes. Benchmark: full rebuild of 22,887 files in 29.9 s (the one-at-a-time loader managed 2,734 files in 41 s, about 5.7 min at this size): ~11× faster. Warehouse file 0.24 GB.
+- Evidence: bare `pytest` → `209 passed, 1 skipped`; `ruff check .` clean.
+
 ### 2026-12-03 · real-data dbt build green; quality checks on the real warehouse
 
 - Windows: `python -m puckiq.warehouse load` → `{'loaded': 2734, 'skipped': 16006}` in 41 s; `dbt build` → `PASS=33 WARN=0 ERROR=0` in 1m26s on 18,740 real games. That includes `assert_goals_match_final_score` across every game (shootouts too) and the team relationships with ATL/PHX.
