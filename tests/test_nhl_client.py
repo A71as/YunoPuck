@@ -59,3 +59,13 @@ def test_game_ids_for_a_season():
     from puckiq.nhl import season_game_ids
     ids = season_game_ids("20242025", game_type=2)
     assert [next(ids) for _ in range(3)] == [2024020001, 2024020002, 2024020003]
+
+
+def test_game_roster_lists_each_teams_active_players():
+    """Pre-game, rosterSpots is tonight's active roster: who could play (D21 game-time decisions)."""
+    from puckiq.nhl import NHLClient
+    client = NHLClient(fetch=FakeNHL({2026020437: PBP}), min_interval=0)
+    roster = client.game_roster(2026020437)
+    assert list(roster.columns) == ["team", "player_id", "position"]
+    assert set(roster["team"]) == {PBP["homeTeam"]["abbrev"], PBP["awayTeam"]["abbrev"]}
+    assert len(roster) == len(PBP["rosterSpots"]) and roster["player_id"].is_unique

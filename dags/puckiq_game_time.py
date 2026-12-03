@@ -1,0 +1,52 @@
+"""
+Game-time decisions (D21): at 23:00 UTC, an hour before the 7 pm ET games, re-pick today's unstarted games against
+tonight's active rosters from the NHL API. A pick is updated only where a projected skater or the projected
+starter is off the roster and the pick moves 2+ points or flips. The site shows the update; the forward test keeps
+scoring the early-afternoon pick. The NHL API doesn't confirm starting goalies or healthy scratches before
+puck drop, so those can't trigger an update.
+"""
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(REPO / "src"), str(REPO)]
+
+try:  # Airflow 3
+    from airflow.sdk import dag, task
+except ImportError:  # Airflow 2
+    from airflow.decorators import dag, task
+
+from puckiq import pipeline  # noqa: E402
+
+DEFAULT_ARGS = {
+    "owner": "puckiq",
+    "retries": 1,
+    "retry_delay": timedelta(minutes=10),
+    "on_failure_callback": pipeline.notify_failure,
+}
+
+
+@dag(
+    dag_id="puckiq_game_time",
+    description="Update picks where tonight's NHL roster changes the projected starter or lineup",
+    schedule="0 23 * * *",            # 23:00 UTC = 6 pm ET (EST)
+    start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
+    catchup=False,
+    max_active_runs=1,
+    default_args=DEFAULT_ARGS,
+    tags=["puckiq"],
+)
+def puckiq_game_time():
+    @task
+    def repick() -> str:
+        return pipeline.repick()
+
+    @task
+    def export_predictions() -> int:
+        return pipeline.export_predictions()
+
+    repick() >> export_predictions()
+
+
+puckiq_game_time()

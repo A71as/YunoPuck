@@ -94,3 +94,39 @@ def test_load_team_games_rejects_an_unknown_lineup_mode():
     from puckiq.ml.winprob import load_team_games
     with pytest.raises(ValueError, match="lineups"):
         load_team_games(duckdb.connect(), lineups="guess")
+
+
+def test_tonights_lineups_cover_both_teams_of_each_upcoming_game():
+    upcoming = pd.DataFrame({"game_id": [3], "game_date": [pd.Timestamp("2025-10-05")],
+                             "home_team": ["NJD"], "away_team": ["NYR"]})
+    f = lineup.tonights_lineups(_dated_shots(), _player_games(), upcoming).set_index("team")
+    assert sorted(f.index) == ["NJD", "NYR"] and (f["game_id"] == 3).all()
+    expected = 0.9 / (3 + lineup.GOALIE_SHRINK) * lineup.SHOTS_PER_GAME
+    assert f.loc["NJD", "goalie_gsax"] == pytest.approx(expected)
+
+
+# --- game-time decision: tonight's active roster (NHL rosterSpots) removes players who are gone -------------
+
+def test_projection_drops_skaters_no_longer_on_tonights_roster():
+    shots = _dated_shots()
+    full = lineup.projected_lineup_features(shots, _player_games(), _schedule()).set_index(["game_id", "team"])
+    gone = pd.DataFrame({"team": ["NJD", "NJD", "NJD"], "player_id": [8, 30, 31]})   # scorer 7 hurt/traded
+    cut = lineup.projected_lineup_features(shots, _player_games(), _schedule(), available=gone).set_index(["game_id", "team"])
+    assert cut.loc[(3, "NJD"), "lineup_delta"] < full.loc[(3, "NJD"), "lineup_delta"]
+    assert cut.loc[(3, "NYR"), "lineup_delta"] == full.loc[(3, "NYR"), "lineup_delta"]   # no roster posted: unchanged
+
+
+def test_projected_starter_is_replaced_when_he_is_off_tonights_roster():
+    avail = pd.DataFrame({"team": ["NJD"] * 3, "player_id": [7, 8, 30]})              # 31 (last starter) is out
+    f = lineup.projected_lineup_features(_dated_shots(), _player_games(), _schedule(), available=avail)
+    njd = f.set_index(["game_id", "team"]).loc[(3, "NJD")]
+    # goalie 30 instead: one shot faced (0.2 xG, a goal) -> GSAx -0.8 over 1 shot
+    assert njd["goalie_gsax"] == pytest.approx(-0.8 / (1 + lineup.GOALIE_SHRINK) * lineup.SHOTS_PER_GAME)
+
+
+def test_tonights_lineups_accept_dates_at_any_precision():
+    """The API's game dates (pd.Timestamp(day): seconds) and the warehouse's (microseconds) must still line up."""
+    upcoming = pd.DataFrame({"game_id": [3], "home_team": ["NJD"], "away_team": ["NYR"],
+                             "game_date": pd.Series([pd.Timestamp("2025-10-05")]).astype("datetime64[s]")})
+    shots = _dated_shots().assign(game_date=lambda d: d["game_date"].astype("datetime64[us]"))
+    assert len(lineup.tonights_lineups(shots, _player_games(), upcoming)) == 2

@@ -195,3 +195,12 @@ def test_predictions_are_probabilities_for_the_home_team():
     preds = train_and_evaluate(synthetic_games(), [20222023, 20232024], 20242025)["predictions"]
     assert {"game_id", "home_team", "away_team", "home_win_prob", "home_won"} <= set(preds.columns)
     assert preds["home_win_prob"].between(0, 1).all()
+
+
+def test_training_records_the_features_it_used():
+    from puckiq.ml.winprob import FEATURES, LINEUP_FEATURES, train_and_evaluate
+    tg = synthetic_games().assign(goalie_gsax=0.0, lineup_delta=0.0)
+    m = train_and_evaluate(tg, [20222023, 20232024], 20242025, features=FEATURES + LINEUP_FEATURES)
+    assert m["metrics"]["features"] == FEATURES + LINEUP_FEATURES
+    assert list(m["model"].feature_names_in_) == FEATURES + LINEUP_FEATURES
+    assert set(LINEUP_FEATURES) <= set(m["coefficients"])

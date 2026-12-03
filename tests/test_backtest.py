@@ -180,3 +180,33 @@ def test_export_never_rewrites_a_pick_that_already_exists(stack):
     assert row.home_prob == 30 and row.is_correct == ("away" == ("home" if g.won else "away"))
     assert s.query(database.Prediction).count() == len(live)
     s.close()
+
+
+def test_a_game_time_update_is_served_but_the_first_pick_is_graded(stack):
+    """D21: the site shows the updated pick; the accuracy record keeps scoring the early-afternoon one."""
+    from puckiq.ml.forward import record_pick_updates
+    from puckiq.pipeline import export_predictions
+    wh, _, Session, live, _ = stack
+    gid = int(live.iloc[0]["game_id"])
+    export_predictions(warehouse=wh, session_factory=Session)
+    con = duckdb.connect(wh)
+    up = pd.DataFrame({"game_id": [gid], "home_win_prob": [0.45], "previous_prob": [0.6],
+                       "reason": ["starter off tonight's roster"], "features": ["{}"]})
+    record_pick_updates(con, up, model_version="v_live")
+    record_pick_updates(con, up.assign(home_win_prob=0.42), model_version="v_live")   # latest update wins
+    con.close()
+
+    export_predictions(warehouse=wh, session_factory=Session)
+
+    s = Session()
+    served = s.query(database.ModelPrediction).filter_by(game_id=gid).one()
+    graded = s.query(database.Prediction).filter_by(game_id=str(gid)).one()
+    assert served.home_win_prob == 0.42 and "game-time update" in served.model_version
+    assert graded.home_prob == 60
+    s.close()
+
+
+def test_repick_skips_a_model_without_lineup_features(stack):
+    from puckiq.pipeline import repick
+    wh, artifacts, _, _, _ = stack
+    assert repick(warehouse=wh, artifacts=artifacts).startswith("skipped")

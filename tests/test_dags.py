@@ -33,9 +33,24 @@ def chain(dag, start=None):
 
 def test_daily_dag_runs_the_steps_in_order(dagbag):
     dag = dagbag.dags["puckiq_daily"]
-    assert chain(dag, "land") == ["land", "load_warehouse", "dbt_build", "data_quality", "score_shots", "forecast",
-                                  "export_predictions", "export_model_summary"]
+    assert chain(dag, "land") == ["land", "load_warehouse", "dbt_build", "data_quality", "score_shots",
+                                  "export_predictions", "export_model_summary"]   # grades last night's picks
     assert dag.max_active_runs == 1 and dag.catchup is False
+
+
+def test_picks_are_made_in_the_early_afternoon(dagbag):
+    """D21: one pick per game at 17:00 UTC (noon ET), from the projected starter and lineup."""
+    dag = dagbag.dags["puckiq_picks"]
+    assert chain(dag) == ["forecast", "export_predictions"]
+    assert str(dag.schedule if hasattr(dag, "schedule") else dag.schedule_interval).endswith("0 17 * * *")
+    assert dag.max_active_runs == 1 and dag.catchup is False
+
+
+def test_game_time_check_updates_picks_before_puck_drop(dagbag):
+    """D21: before the 7 pm ET games, re-pick where tonight's roster changed the projection."""
+    dag = dagbag.dags["puckiq_game_time"]
+    assert chain(dag) == ["repick", "export_predictions"]
+    assert str(dag.schedule if hasattr(dag, "schedule") else dag.schedule_interval).endswith("0 23 * * *")
 
 
 def test_daily_snapshots_are_a_separate_branch(dagbag):
@@ -58,7 +73,7 @@ def test_backfill_dag_takes_a_validated_season(dagbag):
     assert dag.params["season"] == "20252026"
 
 
-@pytest.mark.parametrize("dag_id", ["puckiq_daily", "puckiq_backfill"])
+@pytest.mark.parametrize("dag_id", ["puckiq_daily", "puckiq_backfill", "puckiq_picks", "puckiq_game_time"])
 def test_every_task_alerts_on_failure(dagbag, dag_id):
     from puckiq.pipeline import notify_failure
     for t in dagbag.dags[dag_id].tasks:

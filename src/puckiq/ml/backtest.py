@@ -15,7 +15,7 @@ from typing import Iterable, Optional
 import duckdb
 import pandas as pd
 
-from puckiq.ml.winprob import FEATURES, game_table
+from puckiq.ml.winprob import game_table, model_features
 
 DEFAULT_SEASONS = (20252026, 20262027)
 
@@ -27,6 +27,7 @@ def backtest_predictions(team_games: pd.DataFrame, model, train_seasons: Iterabl
     leaked = sorted(set(seasons) & set(train_seasons))
     if leaked:
         raise ValueError(f"the model was trained on {leaked}; backtest only seasons it never saw")
+    features = model_features(model)
     rows = game_table(team_games)
     rows = rows[rows["season"].isin(seasons) & (pd.to_datetime(rows["game_date"]) < pd.Timestamp(before))]
     if played_only:
@@ -35,8 +36,8 @@ def backtest_predictions(team_games: pd.DataFrame, model, train_seasons: Iterabl
     return pd.DataFrame({
         "game_id": rows["game_id"].to_numpy(), "game_date": rows["game_date"].to_numpy(),
         "home_team": rows["home_team"].to_numpy(), "away_team": rows["away_team"].to_numpy(),
-        "home_win_prob": model.predict_proba(rows[FEATURES])[:, 1] if len(rows) else [],
-        "features": [json.dumps({f: round(float(v), 4) for f, v in zip(FEATURES, r)}) for r in rows[FEATURES].to_numpy()],
+        "home_win_prob": model.predict_proba(rows[features])[:, 1] if len(rows) else [],
+        "features": [json.dumps({f: round(float(v), 4) for f, v in zip(features, r)}) for r in rows[features].to_numpy()],
     })
 
 

@@ -11,6 +11,8 @@ earlier games.
 For training, the lineup is the one that actually dressed (known about an hour before puck drop). For the
 nightly pick it is the projected lineup until the NHL posts the real one (see the runbook).
 """
+from typing import Optional
+
 import duckdb
 import pandas as pd
 
@@ -107,16 +109,22 @@ def _record_through(df: pd.DataFrame, key: str, cols, window: int) -> pd.DataFra
 
 def _asof_before(left: pd.DataFrame, right: pd.DataFrame, by: str) -> pd.DataFrame:
     """For each left row, the latest right row with the same ``by`` dated strictly before it."""
+    left, right = (d.assign(game_date=d["game_date"].astype("datetime64[ns]")) for d in (left, right))  # one precision
     return pd.merge_asof(left.sort_values("game_date"), right.sort_values("game_date"), on="game_date", by=by,
                          allow_exact_matches=False)
 
 
-def projected_lineup_features(shots: pd.DataFrame, player_games: pd.DataFrame, schedule: pd.DataFrame) -> pd.DataFrame:
+def projected_lineup_features(shots: pd.DataFrame, player_games: pd.DataFrame, schedule: pd.DataFrame,
+                              available: Optional[pd.DataFrame] = None) -> pd.DataFrame:
     """Per (game, team) in ``schedule``, the early-afternoon version of the lineup features (decision D21).
 
     Before the NHL posts tonight's lineup the pick assumes the team's previous game repeats: the same starting
     goalie and the same dressed skaters, each valued on his record through his last game. Tonight's actual
     lineup is never read, so this works for unplayed games and trains on exactly what the pick will know.
+
+    ``available`` (team, player_id) is tonight's active roster, for game-time decisions: for the teams it lists,
+    skaters no longer on the roster drop out, and if the last starter is gone the team's most recent starter
+    who is on it takes his place. Teams it doesn't list keep the plain projection.
     """
     shots = shots.assign(game_date=pd.to_datetime(shots["game_date"]))
     pg = player_games.assign(game_date=pd.to_datetime(player_games["game_date"]))
@@ -126,6 +134,15 @@ def projected_lineup_features(shots: pd.DataFrame, player_games: pd.DataFrame, s
     # goalie: last game's starter, valued through his last game before tonight
     starters = starting_goalies(shots).merge(shots[["game_id", "game_date"]].drop_duplicates(), on="game_id")
     proj = _asof_before(sched, starters[["team", "game_date", "goalie_id"]], by="team")
+    if available is not None:
+        on_roster = set(zip(available["team"], available["player_id"]))
+        listed = proj["team"].isin(set(available["team"]))
+        gone = listed & ~pd.Series([(tm, g) in on_roster for tm, g in zip(proj["team"], proj["goalie_id"])], index=proj.index)
+        here = starters[[(tm, g) in on_roster for tm, g in zip(starters["team"], starters["goalie_id"])]]
+        alt = _asof_before(sched, here[["team", "game_date", "goalie_id"]].rename(columns={"goalie_id": "alt"}), by="team")
+        proj = proj.merge(alt[["game_id", "team", "alt"]], on=["game_id", "team"], how="left")
+        proj.loc[gone.to_numpy(), "goalie_id"] = proj.loc[gone.to_numpy(), "alt"]
+        proj = proj.drop(columns="alt")
     gg = (shots.groupby(["game_id", "goalie_id"], as_index=False)
           .agg(shots=("xg", "size"), xg_against=("xg", "sum"), goals_against=("is_goal", "sum"),
                game_date=("game_date", "first")))
@@ -146,6 +163,10 @@ def projected_lineup_features(shots: pd.DataFrame, player_games: pd.DataFrame, s
                         .rename(columns={"game_id": "last_game"}), by="team").dropna(subset=["last_game"])
     roster = last.astype({"last_game": "int64"}).merge(
         pg[["game_id", "team", "player_id"]].rename(columns={"game_id": "last_game"}), on=["last_game", "team"])
+    if available is not None:
+        keep = ~roster["team"].isin(set(available["team"])) | pd.Series(
+            [(tm, pl) in on_roster for tm, pl in zip(roster["team"], roster["player_id"])], index=roster.index)
+        roster = roster[keep]
     roster = _asof_before(roster, sk[["player_id", "game_date", "value"]], by="player_id").fillna({"value": SKATER_PRIOR})
     projected_value = roster.groupby(["game_id", "team"], as_index=False)["value"].sum()
 
@@ -162,3 +183,11 @@ def projected_lineup_features(shots: pd.DataFrame, player_games: pd.DataFrame, s
     out["lineup_delta"] = (out["value"] - out["usual"]).fillna(0.0)
     out["goalie_gsax"] = out["goalie_gsax"].fillna(0.0)
     return out.sort_values(["game_id", "team"])[["game_id", "team", "lineup_delta", "goalie_gsax"]].reset_index(drop=True)
+
+
+def tonights_lineups(shots: pd.DataFrame, player_games: pd.DataFrame, upcoming: pd.DataFrame,
+                     available: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """Projected lineup features for upcoming games (game_id, game_date, home_team, away_team), one row per team."""
+    schedule = pd.concat([upcoming[["game_id", "game_date", side]].rename(columns={side: "team"})
+                          for side in ("home_team", "away_team")], ignore_index=True)
+    return projected_lineup_features(shots, player_games, schedule, available=available)

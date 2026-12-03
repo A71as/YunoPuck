@@ -35,6 +35,11 @@ FEATURES = ["diff_xg_for", "diff_xg_against", "diff_goal_diff", "diff_points_pct
 # D21: starting goalie and dressed lineup (puckiq.ml.lineup); used only when load_team_games(lineups=...)
 LINEUP_FEATURES = ["diff_goalie_gsax", "diff_lineup_delta"]
 
+
+def model_features(model) -> list:
+    """The feature columns a saved model was trained on (models from before D22 used FEATURES)."""
+    return list(getattr(model, "feature_names_in_", FEATURES))
+
 # Elo: K per game, home-ice advantage in rating points, share of a rating kept into a new season.
 ELO_K, ELO_HFA, CARRY = 6.0, 35.0, 0.7
 
@@ -173,7 +178,7 @@ WIN_GRID = [dict(max_depth=d, learning_rate=0.05, n_estimators=n) for d, n in ((
 
 
 def train_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test_season: int,
-                       model_factory=None, games: pd.DataFrame = None) -> dict:
+                       model_factory=None, games: pd.DataFrame = None, features: Optional[List[str]] = None) -> dict:
     if test_season in train_seasons:
         raise ValueError("test season must not be in the training seasons")
     games = game_table(team_games) if games is None else games
@@ -182,16 +187,17 @@ def train_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test_
     if train.empty or test.empty:
         raise ValueError(f"no games for train {train_seasons} or test season {test_season}")
 
+    features = list(features or FEATURES)
     model_factory = model_factory or logistic_factory()
-    model = model_factory().fit(train[FEATURES], train["home_won"])
+    model = model_factory().fit(train[features], train["home_won"])
     y = test["home_won"].to_numpy()
-    p = model.predict_proba(test[FEATURES])[:, 1]
+    p = model.predict_proba(test[features])[:, 1]
     home_rate = float(train["home_won"].mean())
     heur = test["heuristic_prob"].clip(1e-4, 1 - 1e-4).to_numpy()
 
     metrics = {
         "model": "winprob", "model_type": model_factory.name,
-        "train_seasons": list(train_seasons), "test_season": test_season,
+        "train_seasons": list(train_seasons), "test_season": test_season, "features": features,
         "n_train": int(len(train)), "n_test": int(len(test)),
         "log_loss": float(log_loss(y, p, labels=[0, 1])),
         "brier": float(brier_score_loss(y, p)),
@@ -209,29 +215,31 @@ def train_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test_
                    .agg(n=("home_won", "size"), mean_predicted=("home_win_prob", "mean"), observed_rate=("home_won", "mean"))
                    .reset_index())
     calibration["bin"] = calibration["bin"].astype(str)
-    coefs = (dict(zip(FEATURES, model.named_steps["clf"].coef_[0].round(4).tolist()))
+    coefs = (dict(zip(features, model.named_steps["clf"].coef_[0].round(4).tolist()))
              if hasattr(model, "named_steps") else
-             dict(zip(FEATURES, np.round(model.feature_importances_, 4).tolist())))
+             dict(zip(features, np.round(model.feature_importances_, 4).tolist())))
     return {"metrics": metrics, "calibration": calibration, "predictions": preds.drop(columns="bin"),
             "coefficients": coefs, "model": model}
 
 
 def select_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test_season: int,
-                        n_folds: int = 3, device: str = "cpu") -> dict:
+                        n_folds: int = 3, device: str = "cpu", features: Optional[List[str]] = None) -> dict:
     """Pick logistic vs small XGBoost configs by season-forward validation, refit the winner, test once."""
     from puckiq.ml.select import select_model
     if test_season in train_seasons:
         raise ValueError("test season must not be in the training seasons")
+    features = list(features or FEATURES)
     games = game_table(team_games)
     factories = [logistic_factory()] + [xgb_factory(device=device, **g) for g in WIN_GRID]
 
     def fit_predict(factory):
-        return lambda train, val: factory().fit(train[FEATURES], train["home_won"]).predict_proba(val[FEATURES])[:, 1]
+        return lambda train, val: factory().fit(train[features], train["home_won"]).predict_proba(val[features])[:, 1]
 
     best, cv = select_model(games[games["season"].isin(train_seasons)], train_seasons,
                             {f.name: fit_predict(f) for f in factories}, label="home_won", n_folds=n_folds)
     report = train_and_evaluate(team_games, train_seasons, test_season,
-                                model_factory=next(f for f in factories if f.name == best), games=games)
+                                model_factory=next(f for f in factories if f.name == best), games=games,
+                                features=features)
     report["metrics"]["selected_by"] = f"season-forward validation log loss ({n_folds} folds)"
     report["metrics"]["cv_mean_log_loss"] = {k: round(v, 5) for k, v in cv.groupby("candidate")["log_loss"].mean().items()}
     report["cv"] = cv
@@ -292,12 +300,16 @@ def main(argv=None):
     parser.add_argument("--select", action="store_true", help="choose logistic vs XGBoost by season-forward validation")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--folds", type=int, default=3)
+    parser.add_argument("--lineups", choices=["projected", "actual"],
+                        help="add the starting goalie and lineup features (D21); the live model uses projected")
     args = parser.parse_args(argv)
     con = duckdb.connect(args.warehouse)
     try:
-        tg = load_team_games(con)
-        report = (select_and_evaluate(tg, args.train, args.test, n_folds=args.folds, device=args.device)
-                  if args.select else train_and_evaluate(tg, args.train, args.test))
+        tg = load_team_games(con, lineups=args.lineups)
+        features = FEATURES + LINEUP_FEATURES if args.lineups else FEATURES
+        report = (select_and_evaluate(tg, args.train, args.test, n_folds=args.folds, device=args.device, features=features)
+                  if args.select else train_and_evaluate(tg, args.train, args.test, features=features))
+        report["metrics"]["lineups"] = args.lineups
         out = save_report(report, args.out, con=con)
     finally:
         con.close()

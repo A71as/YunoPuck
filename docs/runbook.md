@@ -76,7 +76,8 @@ In the Airflow UI (`bash scripts/airflow_wsl.sh standalone`, http://localhost:80
 | `dbt_build` | A model's SQL failed on a new payload shape | Reproduce it with a fixture in `tests/test_dbt.py`, fix the model, and re-run. |
 | `data_quality` | See the next table | Read `marts.dq_results` for the run. The alert has the same summary. |
 | `score_shots` | No trained xG model, or out of memory | With no model the task logs "skipped" and passes. For memory, see `load_warehouse`. |
-| `forecast` | The schedule endpoint failed, or the win model is missing | Re-run before puck drop. A prediction made after a game starts doesn't count in the forward test, and forecasting keeps only the first prediction per game. |
+| `forecast` (`puckiq_picks`, 17:00 UTC) | The schedule endpoint failed, or the win model is missing | Re-run before puck drop. A prediction made after a game starts doesn't count in the forward test, and forecasting keeps only the first prediction per game. |
+| `repick` (`puckiq_game_time`, 23:00 UTC) | An NHL play-by-play request failed | Re-run before puck drop, or skip it: the early-afternoon pick stands. Updates are shown on the site but never graded; the NHL API can't tell us starting goalies or healthy scratches, only who is on tonight's roster. |
 | `export_predictions` | The app database can't be reached | Check `DATABASE_URL` and re-run. Export only adds games not already exported. |
 | `land_snapshots` | Some rosters or schedules failed (the error says how many, e.g. "1 of 65") | It's a separate branch, so the game pipeline still ran. `lake/_journal/snapshots_<season>.jsonl` names each failed key and its error. Re-run: snapshots overwrite the same keys. By hand: `python -m puckiq.ingest snapshots --season 20262027 --date 2026-12-04`. |
 | `land_moneypuck` | MoneyPuck is down, or a file fails validation (missing column, wrong season, not a zip) | Separate branch: our NHL pipeline still ran. The error and `lake/_journal/moneypuck.jsonl` say which file and why; nothing was written for it. Wait a day and re-run (`python -m puckiq.moneypuck land --first 20262027`). If a column was renamed, update `SHOT_COLUMNS`/`TEAM_COLUMNS` in `src/puckiq/moneypuck.py` with a fixture and a test. An HTML page instead of a zip can mean the download was blocked: don't retry in a loop, and ask MoneyPuck before scraping anything not on their data page. |
@@ -135,11 +136,11 @@ Training seasons run through 2024-25. 2025-26 is the held-out test season, and 2
 SEASONS="20092010 20102011 20112012 20122013 20132014 20142015 20152016 20162017 20172018 20182019 20192020 20212022 20222023 20232024 20242025"
 python -m puckiq.ml.xg --select --train $SEASONS --test 20252026 --device cuda
 python -m puckiq.ml.score --out-of-fold --device cuda      # the win model's xG features must be out-of-fold
-python -m puckiq.ml.winprob --select --train $SEASONS --test 20252026
+python -m puckiq.ml.winprob --select --lineups projected --train $SEASONS --test 20252026   # D22 live model
 python -m puckiq.metrics --tests-passed <n>                # refresh metrics.md
 ```
 
-`--select` picks the model type (and the xG training window) by season-forward validation inside the training seasons. The test season is scored once, at the end. A new model folder is used by the daily DAG from the next run on. Predictions already made keep their `model_version`.
+`--lineups projected` adds the starting-goalie and lineup features as the early-afternoon pick knows them (each team's last starter and skaters, D21). The saved `metrics.json` records it, and the forecast, game-time re-pick and backtest use the same features. `--select` picks the model type (and the xG training window) by season-forward validation inside the training seasons. The test season is scored once, at the end. A new model folder is used by the daily DAG from the next run on. Predictions already made keep their `model_version`.
 
 ## Backtest picks for the analytics pages
 

@@ -125,6 +125,7 @@ None open. Add new questions here as they come up.
 - D20 (2026-12-03, user chose RustFS on Claude's recommendation): The local S3-compatible lake in Docker is RustFS (`rustfs/rustfs:1.0.7`, Apache-2.0), not MinIO. MinIO's `minio/minio` and `minio/mc` images are gone from Docker Hub (API: "object not found"), and Quay returns 401 without a login. Chainguard's MinIO offers only an unpinnable `latest` tag and has no shell for health checks. The pipeline only depends on the S3 API through `PUCKIQ_S3_ENDPOINT`, so the server can be swapped without touching the code.
 - D21 (2026-12-03, user): The win model accounts for nightly lineup deviations (injuries, scratches, starting goalies) and is trained on them. Source: NHL API only (each game's posted lineup and daily roster snapshots; no lineup sites, no paid feed). Picks are made in the early afternoon; a pick is updated only if a game-time decision changes the lineup (e.g., a different starting goalie).
 - D22 (2026-12-03, user): Build the lineup-aware model now, but publish it (model, site, metrics.md, resume numbers) only if it beats the current model on both validation and the 2025-26 held-out test.
+- D23 (2026-12-03, user): "Make the projected lineup model the live model". The user accepted it despite D22: it's better on validation and 2026-27, but 0.0004 worse on 2025-26 log loss, and all gaps are within noise. Live picks are made at 17:00 UTC (noon ET) from projected lineups. A game-time re-pick at 23:00 UTC is shown on the site but never graded.
 - D9 (2026-12-02, round 2 Q7): Nobody knows what happened to the old droplet. Build a new Digital Ocean droplet from scratch with `docker-compose.prod.yml` (app + Postgres) after T0.3. Retire Render (`render.yaml`). Airflow runs locally, not on the droplet.
 
 ## Acceptance criteria (project is done when)
@@ -265,6 +266,56 @@ User: "the entire site palette should change". Test-first (tests/test_team_theme
 - When a team's primary vanishes on its own-hue page and the other color is gray or white, the primary is lightened instead (Stars green, not gray; Leafs blue, not white).
 - Neutral theme (no team picked) is exactly tokens.css, pinned by a test. New tokens `--link` (links + focus ring) and `--head-top` (header gradient). The modal backdrop and the mobile `theme-color` follow the page color.
 - Evidence: full suite 440 passed, 1 skipped; ruff clean. Rebuilt the app container and checked NJD, DAL, BOS (Predictions) and SEA (Our Model) in the browser; meta theme-color = `#0A1C1C` = `--boards` on SEA; no console errors.
+
+### 2026-12-03 · D23 · Projected-lineup model is live (local), picks at noon ET, game-time re-pick
+
+User: "Make the projected lineup model the live model".
+- **Model:** `python -m puckiq.ml.winprob --select --lineups projected --train <15 seasons> --test 20252026`.
+  - `--select` chose logistic again (validation log loss 0.65626, vs 0.65732 for the previous model).
+  - 2025-26 test: 53.81% / log loss 0.6878 / AUC 0.564.
+  - `metrics.json` records `features` and `lineups: projected`.
+  - Backups (git-ignored): `ml/artifacts_backup/winprob_test_20252026_pre_lineups`, `warehouse/puckiq.pre-lineups.duckdb`, `skateiq.pre-lineups.db`, and a scratchpad copy of the resume.
+- **Code:**
+  - `winprob.model_features(model)` (from `feature_names_in_`; old models fall back to FEATURES).
+  - `train_and_evaluate`/`select_and_evaluate(features=...)`.
+  - `forward.predict_upcoming(..., lineups=)` refuses a lineup model with no lineup.
+  - `backtest_predictions` uses the model's own features.
+  - `pipeline.forecast`/`backtest` read the lineup mode from `metrics.json`.
+  - `lineup.tonights_lineups` (one row per team for upcoming games).
+- **Game-time decisions (NHL API only):**
+  - `NHLClient.game_roster(game_id)` reads play-by-play `rosterSpots`. Before puck drop that's the active roster (about 23 per team), not the dressed lineup, and it never names the starter.
+  - `projected_lineup_features(available=)` drops projected skaters who are off the roster. If the projected starter is off it, his place goes to the team's latest starter who is on it.
+  - `pipeline.repick` compares the roster-aware pick with the *same model's* projected pick, so a model change is never taken for a game-time decision. It keeps the result in `marts.pick_updates` (latest update per game) only if the pick moved 2+ points or flipped.
+  - `export_predictions` serves the update in `model_predictions` (model_version "... (game-time update)"). The graded `predictions` table and the forward test keep the noon pick.
+  - Limitation (shown on the site and in the runbook): healthy scratches and which healthy goalie starts can't be seen before puck drop.
+- **DAGs:**
+  - `puckiq_daily` (10:00 UTC) no longer forecasts; it grades via export.
+  - New `puckiq_picks` (17:00 UTC: forecast -> export).
+  - New `puckiq_game_time` (23:00 UTC: repick -> export).
+  - Under EDT, 17:00 UTC is 1 pm ET, so a 12:30 pm ET matinee would be skipped (forecast only picks unstarted games).
+- **Backtest rebuilt:** deleted the 1,758 backtested picks (warehouse and app), then re-ran `python -m puckiq.ml.backtest`.
+  - Result: 1,758 new. 2025-26 is 53.81% / 0.6878, matching the held-out test. 2026-27 to Dec 2 is 60.09% / 0.6637 (446 games).
+  - The 16 live picks (made by the previous model this morning) and the 25 other app rows were untouched.
+- **Dry run on a warehouse copy, tonight's 12 games, real NHL API:**
+  - The forecast works.
+  - The first `repick` version flagged 5 "updates" that were really the model change. Fixed: `game_time_updates`, with a test.
+  - After the fix: 0 updates. Also fixed a datetime-precision merge bug (regression test).
+- **Found and fixed a test-isolation bug** (from the served-summary slice): `test_pipeline_step_writes_the_summary_file` wrote a fake summary into the real `skateiq.db`.
+  - An autouse fixture in `conftest.py` now points `database.engine`/`SessionLocal` at a temp file in every test.
+  - Verified: the real summary's `generated_at` and row counts are the same before and after a full suite run.
+- **Published:**
+  - README table: every column recomputed on the same 10,102-game validation, plus a 2026-27 backtest row and a noise note.
+  - The 59.7% validation row from the old analysis is replaced by 60.0%.
+  - `metrics.md` regenerated (test accuracy 0.538, log loss 0.688, 470 tests).
+  - Model summary re-exported. "Our Model" page copy and the predictions-page notice describe the noon pick and its limits.
+  - Resume (private): test count 470.
+- **Not done (deploy-adjacent):**
+  - The DAG schedule change reaches the server only with a merge to main, which needs the user's OK. Nothing is pushed.
+  - Tonight's 16 picks stay as the previous model made them.
+- **Evidence:**
+  - `pytest` -> `470 passed, 1 skipped`.
+  - WSL `tests/test_dags.py` -> `16 passed`.
+  - `ruff check .` clean.
 
 ### 2026-12-03 · D21/D22 · Combining the two models; early-afternoon (projected) lineups — awaiting the user's publish call
 

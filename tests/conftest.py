@@ -45,3 +45,17 @@ class FakeNHL:
 def lake(tmp_path):
     from puckiq.lake import Lake
     return Lake(str(tmp_path / "lake"))
+
+
+@pytest.fixture(autouse=True)
+def _never_touch_the_real_app_database(tmp_path, monkeypatch):
+    """Code that defaults to database.SessionLocal (e.g. pipeline exports without a session_factory) writes to a
+    throwaway SQLite file in tests, never to the developer's skateiq.db."""
+    import database
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    engine = create_engine(f"sqlite:///{tmp_path / 'app_guard.db'}", connect_args={"check_same_thread": False})
+    monkeypatch.setattr(database, "engine", engine)
+    monkeypatch.setattr(database, "SessionLocal", sessionmaker(autocommit=False, autoflush=False, bind=engine))
+    yield
+    engine.dispose()

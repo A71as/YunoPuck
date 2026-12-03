@@ -14,7 +14,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from puckiq.ml.winprob import FEATURES, game_table
+from puckiq.ml.winprob import LINEUP_FEATURES, game_table, model_features
 
 
 def _season_of(day: pd.Timestamp) -> int:
@@ -22,8 +22,15 @@ def _season_of(day: pd.Timestamp) -> int:
     return int(f"{start}{start + 1}")
 
 
-def predict_upcoming(history: pd.DataFrame, upcoming: pd.DataFrame, model) -> pd.DataFrame:
-    """Home-win probabilities for upcoming games (one batch, each team at most once)."""
+def predict_upcoming(history: pd.DataFrame, upcoming: pd.DataFrame, model,
+                     lineups: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """Home-win probabilities for upcoming games (one batch, each team at most once).
+
+    A lineup-aware model (D21) also needs ``lineups``: tonight's (game_id, team, goalie_gsax, lineup_delta),
+    from ``puckiq.ml.lineup.projected_lineup_features``."""
+    features = model_features(model)
+    if set(LINEUP_FEATURES) & set(features) and lineups is None:
+        raise ValueError("this model uses lineup features; pass tonight's projected lineups")
     teams = pd.concat([upcoming["home_team"], upcoming["away_team"]])
     if teams.duplicated().any():
         raise ValueError("a team appears twice in one batch; predict one game day at a time")
@@ -34,16 +41,53 @@ def predict_upcoming(history: pd.DataFrame, upcoming: pd.DataFrame, model) -> pd
             placeholders.append(dict(game_id=g.game_id, season=_season_of(day), game_date=day, team=team, opponent=opp,
                                      is_home=is_home, goals_for=np.nan, goals_against=np.nan, xg_for=np.nan,
                                      xg_against=np.nan, won=False, went_past_regulation=False))
-    combined = pd.concat([history, pd.DataFrame(placeholders)], ignore_index=True)
+    tonight = pd.DataFrame(placeholders)
+    if lineups is not None:
+        tonight = tonight.merge(lineups[["game_id", "team", "goalie_gsax", "lineup_delta"]], on=["game_id", "team"],
+                                how="left").fillna({"goalie_gsax": 0.0, "lineup_delta": 0.0})
+    combined = pd.concat([history, tonight], ignore_index=True)
     rows = game_table(combined)
     rows = rows[rows["game_id"].isin(upcoming["game_id"])].set_index("game_id").loc[upcoming["game_id"]].reset_index()
     return pd.DataFrame({
         "game_id": rows["game_id"], "game_date": rows["game_date"],
         "home_team": rows["home_team"], "away_team": rows["away_team"],
-        "home_win_prob": model.predict_proba(rows[FEATURES])[:, 1],
+        "home_win_prob": model.predict_proba(rows[features])[:, 1],
         # the inputs behind each prediction, so the app can explain it
-        "features": [json.dumps({f: round(float(v), 4) for f, v in zip(FEATURES, r)}) for r in rows[FEATURES].to_numpy()],
+        "features": [json.dumps({f: round(float(v), 4) for f, v in zip(features, r)}) for r in rows[features].to_numpy()],
     })
+
+
+def pick_updates(first: pd.DataFrame, new: pd.DataFrame, min_change: float = 0.02) -> pd.DataFrame:
+    """Game-time updates (D21): games whose re-pick moved by at least ``min_change`` or flipped the favourite."""
+    m = new.merge(first[["game_id", "home_win_prob"]].rename(columns={"home_win_prob": "previous_prob"}), on="game_id")
+    moved = (m["home_win_prob"] - m["previous_prob"]).abs() >= min_change
+    flipped = (m["home_win_prob"] > 0.5) != (m["previous_prob"] > 0.5)
+    return m[moved | flipped].reset_index(drop=True)
+
+
+def game_time_updates(first: pd.DataFrame, projected: pd.DataFrame, roster_aware: pd.DataFrame,
+                      min_change: float = 0.02) -> pd.DataFrame:
+    """D21: games where tonight's roster moved the pick, judged against the same model's projected pick (so a
+    model change is never mistaken for a game-time decision). previous_prob is the stored early-afternoon pick."""
+    moved = pick_updates(projected, roster_aware, min_change)[["game_id", "home_win_prob", "features"]]
+    return moved.merge(first[["game_id", "home_win_prob"]].rename(columns={"home_win_prob": "previous_prob"}),
+                       on="game_id")
+
+
+def record_pick_updates(con: duckdb.DuckDBPyConnection, updates: pd.DataFrame, model_version: str) -> int:
+    """Store the latest game-time update per game. The forward test still scores the first pick."""
+    con.execute("create schema if not exists marts")
+    con.execute("""create table if not exists marts.pick_updates (
+        game_id bigint primary key, home_win_prob double, previous_prob double, reason varchar,
+        features varchar, model_version varchar, updated_at timestamp)""")
+    if updates.empty:
+        return 0
+    con.register("ups", updates.assign(model_version=model_version))
+    con.execute("delete from marts.pick_updates where game_id in (select game_id from ups)")
+    con.execute("""insert into marts.pick_updates select game_id, home_win_prob, previous_prob, reason, features,
+                   model_version, now() from ups""")
+    con.unregister("ups")
+    return len(updates)
 
 
 def record_predictions(con: duckdb.DuckDBPyConnection, preds: pd.DataFrame, model_version: str) -> int:

@@ -147,6 +147,13 @@ def score(warehouse: Optional[str] = None, artifacts: Optional[str] = None) -> s
     return f"scored out-of-fold: {len(plan)} seasons with {version}"
 
 
+def _lineup_mode(model_path) -> Optional[str]:
+    """"projected" for a lineup-aware model (D22), None for a model trained before it."""
+    import json
+    from pathlib import Path
+    return json.loads((Path(model_path).parent / "metrics.json").read_text()).get("lineups")
+
+
 def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
              client: Optional[NHLClient] = None, today: Optional[date] = None) -> str:
     """Predict today's unplayed games with the latest win model and keep the first prediction (forward test)."""
@@ -160,13 +167,55 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     upcoming = (client or NHLClient()).upcoming_games(today or date.today())
     if upcoming.empty:
         return "no upcoming games today"
+    mode = _lineup_mode(model_path)
     con = tune(duckdb.connect(warehouse or warehouse_path()))
     try:
-        preds = predict_upcoming(load_team_games(con), upcoming, joblib.load(model_path))
+        tonight = None
+        if mode:   # D21: the early-afternoon pick assumes each team's last starter and lineup repeat
+            from puckiq.ml.lineup import load_inputs, tonights_lineups
+            tonight = tonights_lineups(*load_inputs(con), upcoming)
+        preds = predict_upcoming(load_team_games(con, lineups=mode), upcoming, joblib.load(model_path), lineups=tonight)
         new = record_predictions(con, preds, model_version=model_path.parent.name)
     finally:
         con.close()
     return f"{new} new predictions for {len(upcoming)} upcoming games"
+
+
+def repick(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
+           client: Optional[NHLClient] = None, today: Optional[date] = None) -> str:
+    """D21 game-time decisions: re-pick today's unstarted games against tonight's active rosters (NHL rosterSpots).
+    Where a projected skater or the projected starter is off the roster and that moves the pick 2+ points (or flips
+    it) against the same model's projected pick,
+    the update goes to marts.pick_updates. The forward test keeps scoring the early-afternoon pick."""
+    import joblib
+    import pandas as pd
+    from puckiq.ml.forward import game_time_updates, predict_upcoming, record_pick_updates
+    from puckiq.ml.lineup import load_inputs, tonights_lineups
+    from puckiq.ml.winprob import load_team_games
+    model_path = _latest(artifacts or str(REPO / "ml" / "artifacts"), "winprob_test_*/model.pkl")
+    mode = _lineup_mode(model_path) if model_path else None
+    if not mode:
+        return "skipped: the live model has no lineup features"
+    client = client or NHLClient()
+    upcoming = client.upcoming_games(today or date.today())
+    if upcoming.empty:
+        return "no unstarted games today"
+    rosters = pd.concat([client.game_roster(int(g)) for g in upcoming["game_id"]], ignore_index=True)
+    con = tune(duckdb.connect(warehouse or warehouse_path()))
+    try:
+        ids = ", ".join(str(int(g)) for g in upcoming["game_id"])
+        first = con.execute(f"select game_id, home_win_prob from marts.forward_predictions where game_id in ({ids})").df()
+        shots, player_games = load_inputs(con)
+        history, model = load_team_games(con, lineups=mode), joblib.load(model_path)
+        projected = predict_upcoming(history, upcoming, model, lineups=tonights_lineups(shots, player_games, upcoming))
+        roster_aware = predict_upcoming(history, upcoming, model,
+                                        lineups=tonights_lineups(shots, player_games, upcoming, available=rosters))
+        ups = game_time_updates(first, projected, roster_aware).assign(
+            reason="tonight's roster changed the projected lineup or starter")
+        n = record_pick_updates(con, ups, model_version=model_path.parent.name)
+    finally:
+        con.close()
+    return f"{n} game-time updates for {len(upcoming)} unstarted games"
 
 
 def backtest(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
@@ -183,13 +232,14 @@ def backtest(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
         logger.warning("No trained win-probability model yet; skipping backtest")
         return "skipped: no win-probability model"
     train_seasons = json.loads((model_path.parent / "metrics.json").read_text())["train_seasons"]
+    mode = _lineup_mode(model_path)
     con = tune(duckdb.connect(warehouse or warehouse_path()))
     try:
         has_forward = con.execute("""select count(*) from information_schema.tables
                                      where table_schema = 'marts' and table_name = 'forward_predictions'""").fetchall()[0][0]
         start = con.execute("select min(game_date) from marts.forward_predictions").fetchall()[0][0] if has_forward else None
         before = pd.Timestamp(start) if start is not None else pd.Timestamp(date.today())
-        preds = backtest_predictions(load_team_games(con), joblib.load(model_path), train_seasons, seasons, before)
+        preds = backtest_predictions(load_team_games(con, lineups=mode), joblib.load(model_path), train_seasons, seasons, before)
         new = record_backtest(con, preds, model_version=model_path.parent.name)
     finally:
         con.close()
@@ -247,6 +297,8 @@ def export_predictions(warehouse: Optional[str] = None, session_factory=None) ->
             "select table_name from information_schema.tables where table_schema = 'marts'").fetchall()}
         backtested = con.execute("""select game_id, cast(game_date as varchar), home_team, away_team, home_win_prob
                                     from marts.backtest_predictions""").fetchall() if "backtest_predictions" in tables else []
+        updates = con.execute("""select game_id, home_win_prob, features, model_version
+                                 from marts.pick_updates""").fetchall() if "pick_updates" in tables else []
         results = {gid: (winner, hs, aws) for gid, winner, hs, aws in con.execute(
             "select game_id, winner, home_score, away_score from marts.fct_games").fetchall()} if "fct_games" in tables else {}
     finally:
@@ -260,6 +312,11 @@ def export_predictions(warehouse: Optional[str] = None, session_factory=None) ->
                                         features=features)
                for gid, day, home, away, p, version, features in rows if gid not in existing]
         session.add_all(new)
+        session.commit()
+        for gid, p, features, version in updates:   # D21 game-time update: served on the site, never graded
+            row = session.query(database.ModelPrediction).filter_by(game_id=gid).first()
+            if row is not None:
+                row.home_win_prob, row.features, row.model_version = p, features, f"{version} (game-time update)"
         session.commit()
         picks = [(gid, day, home, away, p, "") for gid, day, home, away, p, _, _ in rows]
         picks += [(gid, day, home, away, p, BACKTEST_NOTE) for gid, day, home, away, p in backtested]

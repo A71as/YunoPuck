@@ -137,6 +137,16 @@ class NHLClient:
         ClubSchedule.model_validate(data)
         return data
 
+    def game_roster(self, game_id: int):
+        """Tonight's active roster for a game (play-by-play rosterSpots): team, player_id, position. Before puck drop
+        it lists who could play, not who dresses, and it never says who starts in goal."""
+        import pandas as pd
+        data = self.play_by_play(game_id)
+        abbrev = {data["homeTeam"]["id"]: data["homeTeam"]["abbrev"], data["awayTeam"]["id"]: data["awayTeam"]["abbrev"]}
+        rows = [{"team": abbrev.get(s["teamId"]), "player_id": s["playerId"], "position": s.get("positionCode")}
+                for s in data.get("rosterSpots", [])]
+        return pd.DataFrame(rows, columns=["team", "player_id", "position"]).drop_duplicates("player_id")
+
     def upcoming_games(self, day: date):
         """Games on a date that haven't started (FUT/PRE): game_id, game_date, home_team, away_team (abbrevs)."""
         import pandas as pd

@@ -72,8 +72,9 @@
         If something looks wrong, the pipeline stops and alerts instead of publishing bad numbers.</p></li>
       <li><h3>Learn what makes a shot dangerous</h3><p>An expected-goals model rates every shot by where it came from,
         the angle, the shot type and the game situation.</p></li>
-      <li><h3>Predict, then grade</h3><p>Each morning the model predicts the day’s games. Predictions lock before
-        puck drop and are scored against the final result.</p></li>
+      <li><h3>Predict, then grade</h3><p>At noon ET the model predicts the day’s games, using each team’s projected
+        starting goalie and lineup. The pick is scored against the final result; if tonight’s roster changes before
+        puck drop, the site shows an update, but the noon pick is the one that counts.</p></li>
     </ol>
   </section>
 
@@ -88,7 +89,8 @@
         team would have scored <strong>{{ win.always_home_accuracy | pct }}</strong>, and the site's old record-based
         formula <strong>{{ win.baseline_heuristic_accuracy | pct }}</strong>. Its probabilities also score
         better (log loss {{ "%.3f" | format(win.log_loss) }} vs {{ "%.3f" | format(win.baseline_home_log_loss) }}).</p>
-      <p>It doesn’t know about injuries or tonight’s starting goalie, and it says so.</p>
+      <p>It assumes each team’s last starting goalie and skaters play again, and drops anyone no longer on tonight’s
+        roster. The NHL doesn’t confirm starting goalies or healthy scratches before puck drop, so the model can’t see those.</p>
     </div>
   </section>
   {% endif %}
@@ -171,7 +173,9 @@
           <p><strong>Shot model:</strong> distance and angle to the net (coordinates normalized to one end), shot type,
             strength state (5v5, power play…), empty net, and rebounds.</p>
           {% if win and win.coefficients %}
-          <p><strong>Win model:</strong> differences between the two teams before the game, using only earlier games.
+          <p><strong>Win model:</strong> differences between the two teams before the game, using only earlier games,
+            including the projected starter’s goals saved above expected (<code>diff_goalie_gsax</code>) and how the
+            projected skaters compare with each team’s usual lineup (<code>diff_lineup_delta</code>).
             Standardized logistic-regression coefficients (positive favors the home team):</p>
           <table class="data-table">
             <thead><tr><th>Feature</th><th class="right">Coefficient</th></tr></thead>

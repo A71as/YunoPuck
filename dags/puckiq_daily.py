@@ -1,7 +1,7 @@
 """
 Daily PuckIQ pipeline: land new final games -> load DuckDB -> dbt build -> data-quality checks
--> score shots with the xG model (out-of-fold) -> forecast today's games (live forward test)
--> export predictions to the app database. In parallel, ``land_snapshots`` lands today's
+-> score shots with the xG model (out-of-fold) -> export predictions to the app database (grades last
+night's picks). Today's picks are made later, in ``puckiq_picks`` (17:00 UTC) and ``puckiq_game_time`` (D21). In parallel, ``land_snapshots`` lands today's
 standings and every team's roster and schedule, and ``land_moneypuck`` re-lands the current season's
 MoneyPuck files (separate branches, so neither ever blocks the games).
 
@@ -63,10 +63,6 @@ def puckiq_daily():
         return pipeline.score()      # skipped until an xG model is trained
 
     @task
-    def forecast() -> str:
-        return pipeline.forecast()   # forward test: first prediction per upcoming game is kept
-
-    @task
     def export_predictions() -> int:
         return pipeline.export_predictions()   # into the app DB, where /api/analyze serves them
 
@@ -84,7 +80,7 @@ def puckiq_daily():
 
     land_snapshots()
     land_moneypuck()
-    (land() >> load_warehouse() >> dbt_build() >> data_quality() >> score_shots() >> forecast()
+    (land() >> load_warehouse() >> dbt_build() >> data_quality() >> score_shots()
      >> export_predictions() >> export_model_summary())
 
 

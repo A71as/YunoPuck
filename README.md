@@ -25,12 +25,15 @@ Every task, decision and piece of evidence is logged in [`plan.md`](plan.md), an
 
 XGBoost (GPU) with a 3-season training window. It was chosen out of 21 candidates (logistic regression and XGBoost configurations × training windows of 3, 5 or all seasons) by season-forward validation on 2022-23 to 2024-25; the test season was never used to choose. Training on all history over-predicted by 11%, because the NHL's shot-type and rebound tagging drifts over time.
 
-**Game win probability**: logistic regression on pre-game Elo, team xG for and against, goal differential, form, rest and back-to-backs. Team xG comes from an xG model that never saw those shots (out-of-fold scoring).
+**Game win probability**: logistic regression on pre-game Elo, team xG for and against, goal differential, form, rest and back-to-backs, plus tonight's lineup: the projected starting goalie's goals saved above expected and how the projected skaters compare with the team's usual lineup. The pick is made at noon ET, before lineups are posted, so it assumes each team's last starter and skaters repeat; it's updated before puck drop if tonight's NHL roster says otherwise. Team xG comes from an xG model that never saw those shots (out-of-fold scoring).
 
-| Evaluation | PuckIQ | Elo alone | App's original formula | Home team always |
-|---|---|---|---|---|
-| Validation, 8 seasons 2016-17 → 2024-25 (season-forward, ~9,800 games) | **59.7%** (log loss 0.665) | 59.1% (0.669) | 57.7% (0.681) | 54.5% (0.689) |
-| Held-out test, 2025-26 (1,312 games) | **53.7%** (0.687) | 52.9% | 52.9% (0.699) | 52.2% (0.693) |
+| Evaluation | PuckIQ | PuckIQ without lineups | Elo alone | App's original formula | Home team always |
+|---|---|---|---|---|---|
+| Validation, 8 seasons 2016-17 → 2024-25 (season-forward, 10,102 games) | **60.0%** (log loss 0.664) | 59.8% (0.664) | 59.0% (0.668) | 57.7% (0.681) | 54.5% (0.689) |
+| Held-out test, 2025-26 (1,312 games) | **53.8%** (0.688) | 53.7% (0.687) | 52.9% | 52.9% (0.699) | 52.2% (0.693) |
+| 2026-27 to Dec 2, backtested (446 games, pre-game data only) | **60.1%** (0.664) | 58.7% (0.666) | 57.6% (0.674) | 54.5% (0.704) | 51.6% (0.694) |
+
+The lineup features help on validation and 2026-27 but are a hair worse on 2025-26 log loss; none of the gaps between the two PuckIQ columns is bigger than the noise (a paired bootstrap on log loss gives 95% intervals that include zero). From 2026-12-03 on, every pick is made before the game and scored as made (the live forward test).
 
 For context: betting favorites won 58.6% of NHL games from 2013-14 to 2019-20, a strong published model reached 59.8%, and the estimated ceiling for single NHL games is about 62%, since results are roughly three-quarters luck. The validation average sits in that range. 2025-26 was unusually unpredictable for every method: the lowest home win rate (52.2%), the highest overtime share (24.8%) and tight parity since 2015-16. Elo alone dropped to 52.9% that season, from 55–62% in every other. On 1,312 games, accuracy also carries about ±1.4 points of standard error.
 
@@ -55,7 +58,7 @@ flowchart LR
 - **dbt** (`dbt/puckiq`): games and plays unnested from JSON; shot features (rink coordinates normalized to one net, distance, angle, strength state, empty net, rebounds); marts `fct_games`, `fct_team_games`, `fct_shot_attempts` (incremental: a corrected game is replaced whole) and `dim_teams`. Tests include a custom check that play-by-play goals add up to every final score.
 - **Data quality** (`quality.py`): freshness, duplicates, games with no plays, schema drift (missing or new JSON keys), and shots missing coordinates. Results go to `marts.dq_results`; failures post to a Discord webhook.
 - **Models** (`ml/`): season-forward model selection, GPU XGBoost challengers, leak-free pre-game features (only earlier games), held-out test season, calibration tables, artifacts saved, and metrics in `marts.ml_metrics`.
-- **Orchestration** (`dags/`): `puckiq_daily` runs land → load → dbt build → data quality → score shots → forecast → export to the app, with one active run, a retry and a failure alert. `puckiq_backfill` takes a season parameter.
+- **Orchestration** (`dags/`): `puckiq_daily` (10:00 UTC) runs land → load → dbt build → data quality → score shots → export to the app (grading last night's picks), with one active run, a retry and a failure alert. `puckiq_picks` makes today's picks at 17:00 UTC (noon ET) from each team's projected starter and lineup, and `puckiq_game_time` updates a pick at 23:00 UTC if tonight's NHL roster changes it. `puckiq_backfill` takes a season parameter.
 
 ### Things the real data taught the pipeline
 

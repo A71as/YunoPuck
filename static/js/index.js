@@ -94,7 +94,7 @@
       var data = await res.json().catch(function () { return {}; });
       if (res.status === 404) {
         out.innerHTML = '<div class="notice"><strong>Prediction not posted yet.</strong> The model predicts each ' +
-          "day’s games every morning (10:00 UTC), before puck drop.</div>";
+          "day’s games at noon ET (17:00 UTC), before puck drop, and updates a pick if tonight’s roster changes it.</div>";
       } else if (res.status === 423) {
         out.innerHTML = '<div class="notice"><strong>Locked.</strong> This game has started, so its prediction ' +
           "can no longer change.</div>";
