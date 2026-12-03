@@ -1,0 +1,222 @@
+# PuckIQ local stack: app Postgres, RustFS (S3-compatible lake), Airflow (LocalExecutor) and the web app.
+#
+#   cp .env.example .env            # then fill in the "Docker Compose stack" section yourself
+#   docker compose -f infra/docker-compose.yml --env-file .env up -d --build
+#
+# Airflow UI http://localhost:8080 · app http://localhost:8001 · RustFS console http://localhost:9001
+# Everything listens on 127.0.0.1 only. This file is separate from the root docker-compose.yml on purpose:
+# the old deploy scripts run plain `docker-compose` on the server, which reads the root file.
+name: puckiq
+
+x-airflow-common: &airflow-common
+  build:
+    context: ..
+    dockerfile: infra/airflow/Dockerfile
+  image: puckiq-airflow:local
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?set it in .env}@airflow-db:5432/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?set it in .env}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?set it in .env}
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/puckiq/dags
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    # Local only (ports are bound to 127.0.0.1): every UI visitor is an admin, no login.
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    # Pipeline settings (docs/runbook.md). The lake is the RustFS bucket; the warehouse and dbt's
+    # output live in the puckiq_data volume because the repo is mounted read-only.
+    PUCKIQ_LAKE_URL: s3://puckiq-lake
+    PUCKIQ_S3_ENDPOINT: http://rustfs:9000
+    AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set it in .env}
+    AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set it in .env}
+    AWS_REGION: us-east-1
+    PUCKIQ_WAREHOUSE: /opt/puckiq-data/warehouse/puckiq.duckdb
+    PUCKIQ_DUCKDB_MEMORY: ${PUCKIQ_DUCKDB_MEMORY:-4GB}
+    PUCKIQ_XGB_DEVICE: cpu
+    PUCKIQ_DBT: /opt/dbt-venv/bin/dbt
+    DBT_TARGET_PATH: /opt/puckiq-data/dbt/target
+    DBT_LOG_PATH: /opt/puckiq-data/dbt/logs
+    DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    PYTHONDONTWRITEBYTECODE: "1"
+    LOG_FORMAT: text
+    # export_predictions writes the served predictions table in the app database
+    DATABASE_URL: postgresql://puckiq:${PUCKIQ_DB_PASSWORD:?set it in .env}@postgres:5432/puckiq
+    DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+  volumes:
+    - ..:/opt/puckiq:ro
+    - puckiq_data:/opt/puckiq-data
+    - airflow_logs:/opt/airflow/logs
+  depends_on: &airflow-depends
+    airflow-init:
+      condition: service_completed_successfully
+
+services:
+  # App database (users, accuracy stats, served predictions)
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: puckiq
+      POSTGRES_USER: puckiq
+      POSTGRES_PASSWORD: ${PUCKIQ_DB_PASSWORD:?set it in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U puckiq -d puckiq"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # S3-compatible object store for the raw lake (MinIO's community images are no longer published)
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    restart: unless-stopped
+    security_opt:
+      - "no-new-privileges:true"
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set it in .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set it in .env}
+    volumes:
+      - rustfs_data:/data
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # One-shot: create the lake bucket if it doesn't exist (idempotent)
+  lake-bucket:
+    build:
+      context: ..
+      dockerfile: infra/airflow/Dockerfile
+    image: puckiq-airflow:local
+    entrypoint:
+      - python
+      - -c
+      - |
+        import os, s3fs
+        fs = s3fs.S3FileSystem(key=os.environ["AWS_ACCESS_KEY_ID"], secret=os.environ["AWS_SECRET_ACCESS_KEY"],
+                               client_kwargs={"endpoint_url": os.environ["PUCKIQ_S3_ENDPOINT"]})
+        bucket = os.environ["PUCKIQ_LAKE_URL"].removeprefix("s3://").split("/")[0]
+        if not fs.exists(bucket):
+            fs.mkdir(bucket)
+        print("lake bucket ready:", bucket)
+    environment:
+      PUCKIQ_LAKE_URL: s3://puckiq-lake
+      PUCKIQ_S3_ENDPOINT: http://rustfs:9000
+      AWS_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?set it in .env}
+      AWS_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?set it in .env}
+      AWS_REGION: us-east-1
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    restart: "no"
+
+  # Airflow metadata database (kept apart from the app database)
+  airflow-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?set it in .env}
+    volumes:
+      - airflow_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # One-shot: create or upgrade the Airflow metadata schema
+  airflow-init:
+    <<: *airflow-common
+    command: ["db", "migrate"]
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    # LocalExecutor runs tasks inside the scheduler container, so it waits for the lake and the app DB.
+    depends_on:
+      <<: *airflow-depends
+      lake-bucket:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  # Web app: reads the served tables in the app database
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: puckiq-app:local
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://puckiq:${PUCKIQ_DB_PASSWORD:?set it in .env}@postgres:5432/puckiq
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set it in .env}
+      ENVIRONMENT: development
+      PORT: 8001
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8001/health').raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+volumes:
+  postgres_data:
+  airflow_db_data:
+  rustfs_data:
+  puckiq_data:
+  airflow_logs:

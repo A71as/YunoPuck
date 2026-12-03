@@ -107,6 +107,7 @@ Next:
 - [ ] Turn on the Discord alert (needs a webhook URL) and record a forced-failure test
 - [ ] S3 for the lake: code done and tested end to end against a local S3 mock; needs a real AWS bucket
 - [ ] Match MoneyPuck player ids to `dim_players` (after MoneyPuck files are landed)
+- [ ] Local Docker Compose stack (Postgres, RustFS as S3, Airflow, app): [`infra/docker-compose.yml`](infra/docker-compose.yml) is written and checked against the Compose schema and tests; its first live `docker compose up` is still to come
 - [ ] Rebuild the public server (Docker Compose, app + PostgreSQL)
 
 ## Project layout
@@ -115,6 +116,7 @@ Next:
 src/puckiq/          pipeline: nhl, ingest, lake, warehouse, quality, pipeline, metrics, ml/
 dbt/puckiq/          dbt project (staging, intermediate, marts, tests, teams seed)
 dags/                Airflow DAGs (daily, backfill)
+infra/               local Docker Compose stack and the Airflow image
 tests/               pipeline, dbt, model and DAG tests
 scripts/             backfill progress, Airflow-in-WSL helper
 nhl_daily_predictions.py, *.py   the FastAPI app (to move under src/ later)

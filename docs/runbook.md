@@ -6,7 +6,7 @@ What to do when the pipeline fails, how to backfill, and how to rebuild the ware
 
 | What | Default | Override |
 |---|---|---|
-| Lake (raw JSON) | `lake/` | `PUCKIQ_LAKE_URL` (e.g. `s3://bucket/prefix`); `PUCKIQ_S3_ENDPOINT` for MinIO or a mock |
+| Lake (raw JSON) | `lake/` | `PUCKIQ_LAKE_URL` (e.g. `s3://bucket/prefix`); `PUCKIQ_S3_ENDPOINT` for an S3-compatible server (RustFS in the Compose stack) or a mock |
 | Warehouse | `warehouse/puckiq.duckdb` | `PUCKIQ_WAREHOUSE` |
 | DuckDB memory cap | 20 GB | `PUCKIQ_DUCKDB_MEMORY` (e.g. `8GB` on a small server) |
 | dbt executable | `dbt` | `PUCKIQ_DBT` |
@@ -19,6 +19,27 @@ What to do when the pipeline fails, how to backfill, and how to rebuild the ware
 | Trained models | `ml/artifacts/{xg,winprob}_test_<season>/` | the newest matching folder is used |
 
 Airflow runs in WSL against its own copy of the data, at `~/puckiq-data`. Run `bash scripts/airflow_wsl.sh sync` to refresh that copy from the Windows checkout. It's kept on WSL's disk because reading across `/mnt/c` is about 20× slower.
+
+## Local stack (Docker Compose)
+
+`infra/docker-compose.yml` runs the whole thing in containers: the app's Postgres, RustFS as the S3 lake (MinIO's community images are no longer published), Airflow 3.4 with LocalExecutor and its own Postgres, and the web app. It is separate from the root `docker-compose.yml`, which the old deploy scripts use.
+
+```powershell
+Copy-Item .env.example .env   # fill in the "Docker Compose stack" section yourself
+docker compose -f infra/docker-compose.yml --env-file .env up -d --build
+```
+
+| Service | Address (this machine only) | Notes |
+|---|---|---|
+| Airflow UI | http://localhost:8080 | no login (local only); DAGs start paused |
+| Web app | http://localhost:8001 | reads the served tables in the app Postgres |
+| RustFS console | http://localhost:9001 | bucket `puckiq-lake`, created by the `lake-bucket` step |
+| App Postgres | localhost:5432 | database and user `puckiq` |
+
+- The repo is mounted read-only at `/opt/puckiq`, so DAG and pipeline edits apply without a rebuild. The warehouse and dbt's output live in the `puckiq_data` volume; the trained models are read from the repo's `ml/artifacts/`.
+- The stack starts with an empty lake and warehouse. Run the backfill DAG for a season to fill them. To reuse an existing local warehouse, copy it in with `docker compose cp warehouse/puckiq.duckdb airflow-scheduler:/opt/puckiq-data/warehouse/` (stop the scheduler first: DuckDB has one writer).
+- Rebuild the Airflow image after changing `infra/airflow/requirements-*.txt`. Keep the two `duckdb==` pins equal: the pipeline and dbt open the same file.
+- Reset everything: `docker compose -f infra/docker-compose.yml down -v` deletes the volumes, including the warehouse.
 
 ## Is today's run healthy?
 

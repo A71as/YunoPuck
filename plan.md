@@ -10,7 +10,8 @@ State lives in this file. A fresh session should be able to continue from it alo
 - Last check on this machine: `pytest` 254 passed, 1 skipped; `ruff` clean; `dbt build` 49/49.
 - 2026-12-03, second device (`C:\Users\lizal\SkateIQ`, Python 3.14.5, fresh `.venv`, no `lake/` or `warehouse/` copied yet): preflight `254 passed, 1 skipped, 1 warning` (the warning is new: Starlette deprecates `httpx` in its TestClient on this machine's newer versions). T0.5 done here: `260 passed, 1 skipped, 1 warning`. `metrics.md` was not regenerated (it needs the warehouse).
 - T3.5 done here too: `262 passed, 1 skipped, 1 warning`.
-- Next tasks I can do without the user: T1.1 Docker Compose, T2.2, T2.4 MoneyPuck (read its terms first), T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
+- T1.1 written and statically checked here (`273 passed, 1 skipped, 1 warning`); its live `docker compose up` waits on Docker being installed (Human queue).
+- Next tasks I can do without the user: T2.2, T2.4 MoneyPuck (read its terms first), T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
 - Waiting on the user: T4.3 Discord webhook, T1.2 AWS bucket, T0.9 droplet, T5.5 Anthropic key (only if chosen).
 - Not in git, so a new device starts without them:
   - `lake/` (2.5 GB raw JSON) and `warehouse/` (DuckDB). Either copy both folders over, or re-land with `python -m puckiq.ingest backfill --season ...` (polite rate: about 3.5 hours for all 21 seasons) and rebuild.
@@ -43,8 +44,8 @@ State lives in this file. A fresh session should be able to continue from it alo
 |---|---|---|
 | Sources | NHL API (`api-web.nhle.com`), MoneyPuck CSVs | Schedule, standings, rosters, boxscores, play-by-play; team and shot data |
 | Ingestion | Python (`httpx`, `pydantic`) | Typed clients with retry/backoff, request delay, cache; pydantic models validate payloads at the edge |
-| Landing (raw) | AWS S3 | Immutable raw JSON/CSV, partitioned `source/entity/season=/date=/`; MinIO in Docker for offline dev |
-| Warehouse | DuckDB (D14) | One `warehouse/puckiq.duckdb` file (gitignored) with `raw` → `staging` → `marts` schemas; raw tables loaded straight from S3/MinIO with DuckDB's `httpfs` and `read_json`/`read_csv`; a `raw.load_manifest` table records which files were loaded, so loads are idempotent by file. Single writer: pipeline tasks that write run one at a time |
+| Landing (raw) | AWS S3 | Immutable raw JSON/CSV, partitioned `source/entity/season=/date=/`; RustFS (S3-compatible, D20) in Docker for offline dev |
+| Warehouse | DuckDB (D14) | One `warehouse/puckiq.duckdb` file (gitignored) with `raw` → `staging` → `marts` schemas; raw tables loaded straight from S3/RustFS with DuckDB's `httpfs` and `read_json`/`read_csv`; a `raw.load_manifest` table records which files were loaded, so loads are idempotent by file. Single writer: pipeline tasks that write run one at a time |
 | Warehouse (optional extra) | Snowflake | Only if time allows near the end: the same dbt project run once against a Snowflake trial via a second dbt target, with run logs and credits kept as evidence |
 | Transform | dbt Core (`dbt-duckdb`) | Staging, intermediate, marts; tests, source freshness, docs site |
 | Orchestration | Apache Airflow (Docker Compose, LocalExecutor) | Daily DAG, season backfill DAG; dbt rendered as tasks with `astronomer-cosmos` (one dbt thread because of DuckDB's single writer) |
@@ -73,7 +74,7 @@ puckiq/
 │   ├── clients/        # nhl_api.py, moneypuck.py (from api_utils.py, moneypuck_service.py, caching.py)
 │   ├── ingest/         # schedule, standings, rosters, boxscore, play_by_play, results (from game_result_scraper.py, live_scores.py)
 │   ├── models/         # pydantic schemas for each payload (from validators.py)
-│   ├── land/           # S3 writer (local MinIO / AWS)
+│   ├── land/           # S3 writer (local RustFS / AWS)
 │   ├── load/           # S3 → DuckDB raw loader with load manifest + Postgres export
 │   ├── quality/        # custom DQ checks, dq_results writer, alerting
 │   ├── ml/             # features, train, evaluate, score
@@ -120,11 +121,12 @@ None open. Add new questions here as they come up.
 - D18 (2026-12-03, from the data, per D13): Shot coordinates and situation codes exist from 2009-10 on. In a 10 % sample, 2005-06 to 2008-09 are missing x/y on 99.6–99.7 % of unblocked attempts and situationCode on ~98–99 %, and record about 30 % fewer attempts per game; from 2009-10 missing x/y is ≤ 0.1 %. So the xG model and the win model (whose features include team xG) train on 2009-10 through 2024-25 minus 2020-21; test 2025-26 and the live 2026-27 forward test stay as in D17. 2005-06 to 2008-09 stay in the warehouse for goals-based history.
 - D17 (2026-12-02, user confirmed): Model seasons. Train on 2005-06 through 2024-25 (minus 2020-21; 2012-13 and 2019-20 included per D13), held-out test season 2025-26, and 2026-27 as a live forward test scored as games finish. 2026-27 is never used for training and isn't part of the history backfill; the daily DAG lands it. The xG model starts at the first season with reliable shot locations (D13), checked once the backfill is done. Replaces the split in D11.
 - D16 (2026-12-02, Claude's call after the user said "do as much of the roadmap as we can"; user may override): (a) new pipeline code lives in a new `src/puckiq/` package, and the existing app files stay at the root until T4.5 points the app at served tables (T0.4 is narrowed to the pipeline package, so the working app doesn't churn before applying); (b) no Docker on this machine, so landing writes to a local `lake/` folder with the exact S3 key layout behind an fsspec URL, and S3/MinIO is a config switch once Docker or AWS credentials exist (T1.2); (c) Airflow runs in WSL Ubuntu (`airflow standalone`) instead of Docker Compose (T1.1, T4.1).
+- D20 (2026-12-03, user chose RustFS on Claude's recommendation): The local S3-compatible lake in Docker is RustFS (`rustfs/rustfs:1.0.7`, Apache-2.0), not MinIO. MinIO's `minio/minio` and `minio/mc` images are gone from Docker Hub (API: "object not found"), and Quay returns 401 without a login. Chainguard's MinIO offers only an unpinnable `latest` tag and has no shell for health checks. The pipeline only depends on the S3 API through `PUCKIQ_S3_ENDPOINT`, so the server can be swapped without touching the code.
 - D9 (2026-12-02, round 2 Q7): Nobody knows what happened to the old droplet. Build a new Digital Ocean droplet from scratch with `docker-compose.prod.yml` (app + Postgres) after T0.3. Retire Render (`render.yaml`). Airflow runs locally, not on the droplet.
 
 ## Acceptance criteria (project is done when)
 
-- [ ] One command brings up Postgres, MinIO, Airflow and the app locally (`docker compose up`).
+- [ ] One command brings up Postgres, RustFS (S3), Airflow and the app locally (`docker compose -f infra/docker-compose.yml --env-file .env up`).
 - [ ] A daily DAG lands raw data in S3, loads DuckDB `raw` from S3 (idempotent by file), runs `dbt build`, runs DQ checks, exports served tables to Postgres; a backfill DAG takes a season parameter.
 - [ ] dbt has staging, intermediate and mart layers on DuckDB with passing tests, source freshness, and a generated docs site.
 - [ ] DQ results land in `DQ_RESULTS`, and a forced failure triggers an alert (screenshot or log in the Log).
@@ -164,14 +166,14 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 ### Phase 1: infrastructure
 
-- T1.1 `open` (after T0.5) Docker Compose: Postgres, MinIO, Airflow (webserver, scheduler, metadata DB), app. `.env.example` lists every variable.
+- T1.1 `doing` (2026-12-03: `infra/docker-compose.yml` + Airflow image written, schema-valid, 11 static tests; the first live `docker compose up` needs Docker, which this machine lacks: Human queue) (after T0.5) Docker Compose: Postgres, RustFS (was MinIO, D20), Airflow (webserver, scheduler, metadata DB), app. `.env.example` lists every variable.
 - T1.2 `human` AWS: create the S3 bucket and IAM user/role (or approve Terraform in T1.4). User types credentials.
 - T1.4 `done` (DDL lives in `src/puckiq/warehouse.py`; the DuckDB S3 secret is `warehouse.configure_s3`, tested against a moto S3 mock 2026-12-03; IAM policy waits for T1.2) `infra/sql/duckdb_setup.sql`: `raw`/`staging`/`marts` schemas, `raw.load_manifest`, `httpfs` and a `CREATE SECRET` using the AWS credential chain (MinIO endpoint for local dev). Least-privilege IAM policy JSON in `infra/aws/`. Record why in `docs/adr/0002-duckdb-instead-of-snowflake.md` and `docs/adr/0003-s3-credential-chain-not-keys.md`.
 
 ### Phase 2: ingestion and landing
 
 - T2.1 `done` (after T0.4) Typed NHL API client: retry with backoff, request delay, cache, pydantic models; fixture-based unit tests.
-- T2.2 `open` (after T2.1, T1.1) Land schedule, standings and rosters as raw JSON in S3/MinIO with deterministic keys (re-runs overwrite the same object).
+- T2.2 `open` (after T2.1, T1.1) Land schedule, standings and rosters as raw JSON in S3/RustFS with deterministic keys (re-runs overwrite the same object).
 - T2.3 `done` (play-by-play; boxscores skipped because play-by-play already carries final scores and teams) Land boxscores and play-by-play for completed games with a resumable journal and a `--season` backfill option.
 - T2.4 `open` (after T2.2) Land MoneyPuck team and shot CSVs with schema validation. Then check MoneyPuck's player ids against `dim_players` (moved here from T3.2: nothing to match until MoneyPuck data is landed).
 - T2.5 `done` (local lake; S3 is a URL switch) Load S3 into DuckDB `raw` tables (`read_json` / `read_csv` over `s3://` paths), idempotent by file through `raw.load_manifest` (file key, ETag, rows, loaded_at); a changed ETag reloads that file. Prove it: run the load twice and log identical row counts.
@@ -230,6 +232,8 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - New Digital Ocean droplet and GitHub deploy secrets (T0.9).
 - Anthropic API key with billing, only if T5.5 happens.
 - Final OK before any push.
+- Install Docker (Docker Desktop on Windows, or Docker Engine in WSL) so T1.1's stack can run live: `docker compose -f infra/docker-compose.yml --env-file .env up -d --build`, after filling the Compose section of `.env` yourself.
+- Before any merge to `main`: the old deploy scripts (`deploy.yml`'s SSH fallback, `deploy-webhook.sh`, `deploy.sh`) run plain `docker-compose`, which reads the root `docker-compose.yml`. Point them at `docker-compose.prod.yml` as part of T0.9.
 
 ## Log
 
@@ -241,6 +245,19 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-03 · T1.1 · local Docker Compose stack (written and checked; not yet run)
+
+User: "T1.1 Docker Compose", then "RustFS" for the S3 server (D20).
+- No Docker on this machine (not on Windows, not in WSL) and no Airflow in WSL, so this entry checks the stack without running it.
+- **Deploy safety:** `deploy.yml`'s SSH fallback, `deploy-webhook.sh` and `deploy.sh` run plain `docker-compose` on the server, which reads the root `docker-compose.yml`. The new stack is therefore `infra/docker-compose.yml` (where the target layout puts it), and the root file is unchanged; a test pins its services to `postgres` + `app`. Moving the deploy to `docker-compose.prod.yml` is in the Human queue with T0.9.
+- `infra/docker-compose.yml` (project `puckiq`): app `postgres`; `rustfs` (S3 on 9000, console 9001, health `/health` as in RustFS's own compose file); one-shot `lake-bucket` (s3fs creates `puckiq-lake` if missing); `airflow-db` (Postgres 16, separate from the app DB); `airflow-init` (`db migrate`); `airflow-apiserver`, `airflow-scheduler`, `airflow-dag-processor` (LocalExecutor, layout from Airflow 3.4.0's official compose file, which was downloaded and read); `app` (root Dockerfile). Every port binds to 127.0.0.1. Secrets are `${VAR:?}` (required, no default) from `.env`; `.env.example` gains a Compose section with blank values and the commands to generate them. The repo is mounted read-only at `/opt/puckiq` (the DAG tasks only read it: checked by grepping `src/puckiq` for writes, which only the training and docs commands do). The warehouse and dbt's target/logs live in the `puckiq_data` volume. The scheduler waits for the lake bucket and the app DB, because LocalExecutor runs tasks in the scheduler container.
+- `infra/airflow/`: `Dockerfile` (`apache/airflow:3.4.0-python3.12`, tag confirmed on Docker Hub; pipeline packages installed next to a pinned `apache-airflow`; dbt in `/opt/dbt-venv`), `requirements-pipeline.txt` (from the pipeline's actual imports), `requirements-dbt.txt` (dbt-core 1.12.8, dbt-duckdb 1.11.1). Both pin `duckdb==2.0.1`, the version the warehouse was built with here, because both open the same file.
+- Tests (`tests/test_compose.py`, 11), red first (file missing): services, every variable documented in `.env.example`, secrets required, no literal credentials, localhost-only ports, pinned images, startup order and health checks, the pipeline's env inside Airflow, read-only repo plus data volume, one DuckDB pin, root compose untouched. One fix to the test itself: it counted the escaped `$${HOSTNAME}` as a `.env` variable. Forced failures: a `:-changeme` default on a secret, `8080:8080` without 127.0.0.1, and `duckdb==1.4.0` in the dbt venv each turned exactly one test red (`1 failed, 10 passed`); restoring the file passed all 11.
+- Schema check against the official compose-spec JSON schema (fetched from `compose-spec/compose-spec`): `infra/docker-compose.yml` and the root file are both valid. Control: an invalid `depends_on` condition is rejected, but a misspelled service key (`healthchek`) is not, so key names were checked by hand.
+- Docs: runbook gains a "Local stack (Docker Compose)" section; README roadmap lists the stack as written but not yet run.
+- Not verified: building the images, starting the stack, the first DAG run in containers. Possible snags to watch for in that first run: dbt writing anything into the read-only project folder, and RustFS volume permissions (it runs as uid 10001; a named volume should be fine).
+- Evidence: bare `pytest` → `273 passed, 1 skipped, 1 warning`; `ruff check .` → `All checks passed!`.
 
 ### 2026-12-03 · T3.5 · sqlfluff and `dbt parse` in CI
 
