@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from api_utils import fetch_json
 from logging_config import setup_logging
 from nhl_rosters import RosterService, default_rosters
+from teams import canonical_name, game_date_str, team_abbrev
 from openai import OpenAI
 from dotenv import load_dotenv
 import hashlib
@@ -52,67 +53,36 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 NHL_API_BASE = "https://api-web.nhle.com/v1"  # For schedules and live scores
 MONEYPUCK_BASE = "https://moneypuck.com"  # For team stats and analytics
 
-# Team name normalization - map short names to full names
-TEAM_NAME_MAP = {
-    # Short name -> Full name
-    "Ducks": "Anaheim Ducks",
-    "Bruins": "Boston Bruins",
-    "Sabres": "Buffalo Sabres",
-    "Flames": "Calgary Flames",
-    "Hurricanes": "Carolina Hurricanes",
-    "Blackhawks": "Chicago Blackhawks",
-    "Avalanche": "Colorado Avalanche",
-    "Blue Jackets": "Columbus Blue Jackets",
-    "Stars": "Dallas Stars",
-    "Red Wings": "Detroit Red Wings",
-    "Oilers": "Edmonton Oilers",
-    "Panthers": "Florida Panthers",
-    "Kings": "Los Angeles Kings",
-    "Wild": "Minnesota Wild",
-    "Canadiens": "Montreal Canadiens",
-    "Montréal Canadiens": "Montreal Canadiens",
-    "Predators": "Nashville Predators",
-    "Devils": "New Jersey Devils",
-    "Islanders": "New York Islanders",
-    "Rangers": "New York Rangers",
-    "Senators": "Ottawa Senators",
-    "Flyers": "Philadelphia Flyers",
-    "Penguins": "Pittsburgh Penguins",
-    "Sharks": "San Jose Sharks",
-    "Kraken": "Seattle Kraken",
-    "Blues": "St. Louis Blues",
-    "Lightning": "Tampa Bay Lightning",
-    "Maple Leafs": "Toronto Maple Leafs",
-    "Canucks": "Vancouver Canucks",
-    "Golden Knights": "Vegas Golden Knights",
-    "Capitals": "Washington Capitals",
-    "Jets": "Winnipeg Jets",
-    "Mammoth": "Utah Hockey Club",  # Utah's short name
-    "Hockey Club": "Utah Hockey Club",
-    "Coyotes": "Arizona Coyotes",
-}
-
+# Team names: one registry (teams.py) resolves every alias through the abbreviation
 def normalize_team_name(team_name: str) -> str:
-    """Convert any team name variation to the full official name"""
-    if not team_name:
-        return team_name
-    
-    # Already full name
-    if team_name in ["Anaheim Ducks", "Boston Bruins", "Buffalo Sabres", "Calgary Flames",
-                     "Carolina Hurricanes", "Chicago Blackhawks", "Colorado Avalanche",
-                     "Columbus Blue Jackets", "Dallas Stars", "Detroit Red Wings",
-                     "Edmonton Oilers", "Florida Panthers", "Los Angeles Kings",
-                     "Minnesota Wild", "Montreal Canadiens", "Nashville Predators",
-                     "New Jersey Devils", "New York Islanders", "New York Rangers",
-                     "Ottawa Senators", "Philadelphia Flyers", "Pittsburgh Penguins",
-                     "San Jose Sharks", "Seattle Kraken", "St. Louis Blues",
-                     "Tampa Bay Lightning", "Toronto Maple Leafs", "Vancouver Canucks",
-                     "Vegas Golden Knights", "Washington Capitals", "Winnipeg Jets",
-                     "Utah Hockey Club", "Arizona Coyotes"]:
-        return team_name
-    
-    # Map from short name
-    return TEAM_NAME_MAP.get(team_name, team_name)
+    """Any team alias ('Devils', 'NJD', 'Mammoth') -> canonical full name; unknown input unchanged"""
+    return canonical_name(team_name)
+
+
+def store_prediction(db: Session, home_team: str, away_team: str, game_date, result: Dict) -> Prediction:
+    """Upsert a prediction keyed on (canonical home, canonical away, YYYY-MM-DD).
+
+    The result scraper and the lock check look rows up with the same keys, so
+    finished games reconcile no matter which alias the request used."""
+    home, away, day = canonical_name(home_team), canonical_name(away_team), game_date_str(game_date)
+    fields = dict(
+        home_prob=float(result["home_prob"]),
+        away_prob=float(result["away_prob"]),
+        confidence=str(result["confidence"]),
+        predicted_winner="home" if result["home_prob"] > result["away_prob"] else "away",
+        analysis_text=result.get("analysis", ""),
+    )
+    row = db.query(Prediction).filter(
+        Prediction.home_team == home, Prediction.away_team == away, Prediction.game_date == day
+    ).first()
+    if row:
+        for key, value in fields.items():
+            setattr(row, key, value)
+    else:
+        row = Prediction(home_team=home, away_team=away, game_date=day, user_id=None, **fields)
+        db.add(row)
+    db.commit()
+    return row
 
 # Initialize OpenAI client
 client = OpenAI(api_key=OPENAI_API_KEY) if OPENAI_API_KEY else None
@@ -253,19 +223,7 @@ class NHLDataFetcher:
         self.moneypuck = MoneyPuckService()
         self.rosters = rosters or default_rosters
         # HTTP goes through api_utils.fetch_json (retry/backoff, shared User-Agent)
-        self.team_abbrevs = {
-            "Anaheim Ducks": "ANA", "Boston Bruins": "BOS", "Buffalo Sabres": "BUF",
-            "Calgary Flames": "CGY", "Carolina Hurricanes": "CAR", "Chicago Blackhawks": "CHI",
-            "Colorado Avalanche": "COL", "Columbus Blue Jackets": "CBJ", "Dallas Stars": "DAL",
-            "Detroit Red Wings": "DET", "Edmonton Oilers": "EDM", "Florida Panthers": "FLA",
-            "Los Angeles Kings": "LAK", "Minnesota Wild": "MIN", "Montreal Canadiens": "MTL",
-            "Nashville Predators": "NSH", "New Jersey Devils": "NJD", "New York Islanders": "NYI",
-            "New York Rangers": "NYR", "Ottawa Senators": "OTT", "Philadelphia Flyers": "PHI",
-            "Pittsburgh Penguins": "PIT", "San Jose Sharks": "SJS", "Seattle Kraken": "SEA",
-            "St. Louis Blues": "STL", "Tampa Bay Lightning": "TBL", "Toronto Maple Leafs": "TOR",
-            "Vancouver Canucks": "VAN", "Vegas Golden Knights": "VGK", "Washington Capitals": "WSH",
-            "Winnipeg Jets": "WPG", "Arizona Coyotes": "ARI", "Utah Hockey Club": "UTA"
-        }
+        # Team names/abbreviations: teams.py
     
     def get_todays_games(self) -> list:
         """Fetch today's NHL games from NHL Stats API"""
@@ -350,11 +308,8 @@ class NHLDataFetcher:
                 return []
     
     def get_team_abbrev(self, team_name: str) -> str:
-        """Get team abbreviation from full name"""
-        for full_name, abbrev in self.team_abbrevs.items():
-            if team_name.lower() in full_name.lower():
-                return abbrev
-        return team_name[:3].upper()
+        """Get team abbreviation from any team alias"""
+        return team_abbrev(team_name) or team_name[:3].upper()
     
     def get_team_stats(self, team_name: str) -> Dict[str, Any]:
         """Get current season team statistics from MoneyPuck (enhanced analytics)"""
@@ -913,44 +868,9 @@ async def analyze_matchup(request: dict):
                 from database import SessionLocal
                 db = SessionLocal()
                 try:
-                    # Parse game date
-                    if 'T' in game_date:
-                        game_date_obj = datetime.fromisoformat(game_date.replace('Z', '+00:00'))
-                    else:
-                        game_date_obj = datetime.strptime(game_date, '%Y-%m-%d')
-                    
-                    # Check if prediction already exists
-                    existing = db.query(Prediction).filter(
-                        Prediction.home_team == result.get("home_team", home_team),
-                        Prediction.away_team == result.get("away_team", away_team),
-                        Prediction.game_date == game_date_obj
-                    ).first()
-                    
-                    if existing:
-                        # Update existing prediction
-                        existing.home_prob = float(result["home_prob"])
-                        existing.away_prob = float(result["away_prob"])
-                        existing.confidence = str(result["confidence"])
-                        existing.predicted_winner = "home" if result["home_prob"] > result["away_prob"] else "away"
-                        existing.analysis_text = result.get("analysis", "")
-                    else:
-                        # Create new prediction
-                        prediction = Prediction(
-                            home_team=result.get("home_team", home_team),
-                            away_team=result.get("away_team", away_team),
-                            game_date=game_date_obj,
-                            home_prob=float(result["home_prob"]),
-                            away_prob=float(result["away_prob"]),
-                            confidence=str(result["confidence"]),
-                            predicted_winner="home" if result["home_prob"] > result["away_prob"] else "away",
-                            analysis_text=result.get("analysis", ""),
-                            user_id=None  # Anonymous prediction
-                        )
-                        db.add(prediction)
-                    
-                    db.commit()
+                    existing = store_prediction(db, home_team, away_team, game_date, result)
                     logger.info(f"📊 Stored prediction in database")
-                    
+
                     # Add lock status and live scores to result
                     if existing:
                         result["is_locked"] = existing.is_locked
@@ -1088,11 +1008,9 @@ async def update_game_result(request: dict, db: Session = Depends(get_db)):
         if winner not in ["home", "away"]:
             raise HTTPException(status_code=400, detail="Winner must be 'home' or 'away'")
         
-        # Parse game date
-        if 'T' in game_date:
-            game_date_obj = datetime.fromisoformat(game_date.replace('Z', '+00:00'))
-        else:
-            game_date_obj = datetime.strptime(game_date, '%Y-%m-%d')
+        # Same keys as store_prediction: canonical names, YYYY-MM-DD
+        home_team, away_team = canonical_name(home_team), canonical_name(away_team)
+        game_date_obj = game_date_str(game_date)
         
         # Find prediction
         prediction = db.query(Prediction).filter(
@@ -1118,7 +1036,7 @@ async def update_game_result(request: dict, db: Session = Depends(get_db)):
             "prediction": {
                 "home_team": prediction.home_team,
                 "away_team": prediction.away_team,
-                "game_date": prediction.game_date.isoformat(),
+                "game_date": prediction.game_date,
                 "predicted_winner": prediction.predicted_winner,
                 "actual_winner": prediction.actual_winner,
                 "is_correct": prediction.is_correct
@@ -1143,11 +1061,9 @@ async def lock_prediction(request: dict, db: Session = Depends(get_db)):
         if not all([home_team, away_team, game_date]):
             raise HTTPException(status_code=400, detail="Missing required fields: home_team, away_team, game_date")
         
-        # Parse game date
-        if 'T' in game_date:
-            game_date_obj = datetime.fromisoformat(game_date.replace('Z', '+00:00'))
-        else:
-            game_date_obj = datetime.strptime(game_date, '%Y-%m-%d')
+        # Same keys as store_prediction: canonical names, YYYY-MM-DD
+        home_team, away_team = canonical_name(home_team), canonical_name(away_team)
+        game_date_obj = game_date_str(game_date)
         
         # Find prediction
         prediction = db.query(Prediction).filter(
@@ -1166,7 +1082,7 @@ async def lock_prediction(request: dict, db: Session = Depends(get_db)):
                 "prediction": {
                     "home_team": prediction.home_team,
                     "away_team": prediction.away_team,
-                    "game_date": prediction.game_date.isoformat(),
+                    "game_date": prediction.game_date,
                     "is_locked": prediction.is_locked
                 }
             }
@@ -1181,7 +1097,7 @@ async def lock_prediction(request: dict, db: Session = Depends(get_db)):
             "prediction": {
                 "home_team": prediction.home_team,
                 "away_team": prediction.away_team,
-                "game_date": prediction.game_date.isoformat(),
+                "game_date": prediction.game_date,
                 "is_locked": prediction.is_locked
             }
         }

@@ -787,7 +787,7 @@ def get_html_template():
             'Seattle Kraken': '🦑', 'Kraken': '🦑',
             'Anaheim Ducks': '🦆', 'Ducks': '🦆',
             'San Jose Sharks': '🦈', 'Sharks': '🦈',
-            'Utah Hockey Club': '🏔️'
+            'Utah Mammoth': '🦣', 'Mammoth': '🦣', 'Utah Hockey Club': '🦣'
         };
         
         function getTeamEmoji(teamName) {

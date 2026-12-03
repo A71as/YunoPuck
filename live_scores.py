@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 import logging
 
 from api_utils import HTTPStatusError, fetch_json_async
+from teams import canonical_name
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,8 @@ class LiveScoreService:
                     "game_id": str(game.get("id", "")),
                     "home_team": home_team.get("name", {}).get("default", ""),
                     "away_team": away_team.get("name", {}).get("default", ""),
+                    "home_abbrev": home_team.get("abbrev", ""),
+                    "away_abbrev": away_team.get("abbrev", ""),
                     "home_score": home_team.get("score", 0),
                     "away_score": away_team.get("score", 0),
                     "game_state": game.get("gameState", "FUT"),
@@ -113,11 +116,14 @@ class LiveScoreService:
             try:
                 for game in live_games:
                     game_date = game.get("date", datetime.now().strftime('%Y-%m-%d'))
-                    
+                    # Same keys as stored predictions: canonical names (teams.py), YYYY-MM-DD
+                    home_name = canonical_name(game.get("home_abbrev")) or game["home_team"]
+                    away_name = canonical_name(game.get("away_abbrev")) or game["away_team"]
+
                     # Find predictions for this game
                     predictions = db.query(Prediction).filter(
-                        Prediction.home_team == game["home_team"],
-                        Prediction.away_team == game["away_team"],
+                        Prediction.home_team == home_name,
+                        Prediction.away_team == away_name,
                         Prediction.game_date == game_date
                     ).all()
                     
@@ -156,8 +162,8 @@ class LiveScoreService:
                     # Add game info to response
                     lock_info.append({
                         "game_id": game["game_id"],
-                        "home_team": game["home_team"],
-                        "away_team": game["away_team"],
+                        "home_team": home_name,
+                        "away_team": away_name,
                         "date": game_date,
                         "is_locked": is_locked,
                         "lock_reason": lock_reason,

@@ -11,6 +11,7 @@ import logging
 
 from api_utils import fetch_json, fetch_text
 from nhl_standings import StandingsService, default_standings, missing_record
+from teams import HISTORICAL_CODES, TEAMS, canonical_name, team_abbrev as lookup_abbrev
 
 logger = logging.getLogger(__name__)
 
@@ -26,53 +27,9 @@ class MoneyPuckService:
         self.cache_timestamp = None
         self.cache_ttl = timedelta(hours=1)
         
-        # Team abbreviation mapping (MoneyPuck uses different abbreviations)
-        self.team_mapping = {
-            "Anaheim Ducks": "ANA",
-            "Boston Bruins": "BOS",
-            "Buffalo Sabres": "BUF",
-            "Calgary Flames": "CGY",
-            "Carolina Hurricanes": "CAR",
-            "Chicago Blackhawks": "CHI",
-            "Colorado Avalanche": "COL",
-            "Columbus Blue Jackets": "CBJ",
-            "Dallas Stars": "DAL",
-            "Detroit Red Wings": "DET",
-            "Edmonton Oilers": "EDM",
-            "Florida Panthers": "FLA",
-            "Los Angeles Kings": "LAK",
-            "Minnesota Wild": "MIN",
-            "Montreal Canadiens": "MTL",
-            "Montréal Canadiens": "MTL",
-            "Nashville Predators": "NSH",
-            "New Jersey Devils": "NJD",
-            "New York Islanders": "NYI",
-            "New York Rangers": "NYR",
-            "Ottawa Senators": "OTT",
-            "Philadelphia Flyers": "PHI",
-            "Pittsburgh Penguins": "PIT",
-            "San Jose Sharks": "SJS",
-            "Seattle Kraken": "SEA",
-            "St. Louis Blues": "STL",
-            "Tampa Bay Lightning": "TBL",
-            "Toronto Maple Leafs": "TOR",
-            "Vancouver Canucks": "VAN",
-            "Vegas Golden Knights": "VGK",
-            "Washington Capitals": "WSH",
-            "Winnipeg Jets": "WPG",
-            # Utah Hockey Club (2024-25 season, formerly Arizona Coyotes)
-            "Utah Hockey Club": "UTA",
-            # Arizona Coyotes (historical, relocated to Utah in 2024)
-            "Arizona Coyotes": "ARI"
-        }
-        
-        # Special case: Utah uses Arizona's historical data for older seasons
-        self.historical_mapping = {
-            "Utah Hockey Club": ["UTA", "ARI"]  # Try UTA first, fallback to ARI for historical data
-        }
-        
-        # Reverse mapping for display names
-        self.abbrev_to_name = {v: k for k, v in self.team_mapping.items()}
+        # Team identity comes from teams.py (aliases -> abbreviation -> canonical name)
+        self.team_mapping = {name: abbrev for abbrev, name in TEAMS.items()}
+        self.abbrev_to_name = dict(TEAMS)
     
     def _get_current_season(self) -> str:
         """Determine current NHL season year (e.g., '2025' for 2025-26 season)"""
@@ -130,11 +87,10 @@ class MoneyPuckService:
             df = self._get_team_data()
             
             # Get team abbreviation(s) - handle special cases like Utah
-            abbrevs_to_try = []
-            if team_name in self.historical_mapping:
-                abbrevs_to_try = self.historical_mapping[team_name]
-            else:
-                abbrevs_to_try = [self.team_mapping.get(team_name, team_name[:3].upper())]
+            abbrev = lookup_abbrev(team_name) or team_name[:3].upper()
+            # Utah: try UTA, then Arizona's code for older seasons (HISTORICAL_CODES)
+            abbrevs_to_try = HISTORICAL_CODES.get(abbrev, [abbrev])
+            team_name = canonical_name(team_name)
             
             # Try each abbreviation until we find data
             team_row = None
@@ -226,7 +182,7 @@ class MoneyPuckService:
             
         except Exception as e:
             logger.exception(f"Error getting team stats for {team_name}: {e}")
-            return self._get_default_stats(team_name, self.team_mapping.get(team_name, "UNK"))
+            return self._get_default_stats(team_name, lookup_abbrev(team_name) or "UNK")
     
     def _get_default_stats(self, team_name: str, abbrev: str) -> Dict:
         """Return default stats when data is unavailable (no record is claimed)"""

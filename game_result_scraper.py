@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 import logging
 
 from api_utils import fetch_json
+from teams import canonical_name
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +48,13 @@ class NHLResultScraper:
                     else:
                         winner = "tie"  # Rare in NHL but possible in regulation
                     
+                    # Canonical names from the abbreviation: the feed only says "Devils"/"Mammoth",
+                    # predictions are stored as "New Jersey Devils"/"Utah Mammoth" (teams.py)
                     completed_games.append({
-                        "home_team": home_team.get("name", {}).get("default", ""),
-                        "away_team": away_team.get("name", {}).get("default", ""),
+                        "home_team": canonical_name(home_team.get("abbrev")) or home_team.get("name", {}).get("default", ""),
+                        "away_team": canonical_name(away_team.get("abbrev")) or away_team.get("name", {}).get("default", ""),
+                        "home_abbrev": home_team.get("abbrev", ""),
+                        "away_abbrev": away_team.get("abbrev", ""),
                         "home_score": home_score,
                         "away_score": away_score,
                         "winner": winner,
