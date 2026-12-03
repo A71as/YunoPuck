@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -89,16 +90,32 @@ def load_summary(db: Session = None):
         return None
 
 
+def backtested_through(db: Session):
+    """'Dec 2, 2026' when backtested picks (puckiq.pipeline.BACKTEST_NOTE) count in the accuracy numbers, else None."""
+    try:
+        last = (db.query(func.max(database.Prediction.game_date))
+                .filter(database.Prediction.analysis_text.like("Backtested%")).scalar())
+    except SQLAlchemyError as e:
+        db.rollback()
+        logger.warning(f"Predictions table unreadable: {e}")
+        return None
+    if not last:
+        return None
+    from datetime import date
+    d = date.fromisoformat(last)
+    return f"{d:%b} {d.day}, {d.year}"
+
+
 # ---- pages ---------------------------------------------------------------
 
 @router.get("/", response_class=HTMLResponse)
-async def predictions_page(request: Request):
-    return _render(request, "index.html", "predictions")
+async def predictions_page(request: Request, db: Session = Depends(database.get_db)):
+    return _render(request, "index.html", "predictions", backtested_through=backtested_through(db))
 
 
 @router.get("/analytics", response_class=HTMLResponse)
-async def analytics_page(request: Request):
-    return _render(request, "analytics.html", "analytics")
+async def analytics_page(request: Request, db: Session = Depends(database.get_db)):
+    return _render(request, "analytics.html", "analytics", backtested_through=backtested_through(db))
 
 
 @router.get("/model", response_class=HTMLResponse)

@@ -189,6 +189,25 @@ def test_home_away_accuracy_is_null_until_a_prediction_is_graded(client, app_db)
     assert "accuracy}%" not in js, "analytics.js prints the raw accuracy with a % sign; null would show 'null%'"
 
 
+@pytest.mark.parametrize("path", ["/", "/analytics"])
+def test_pages_with_accuracy_numbers_say_which_picks_are_backtested(client, app_db, path):
+    """Backtested picks count in the tiles and charts, so the page says they were made after the fact."""
+    import database
+    from puckiq.pipeline import BACKTEST_NOTE
+    assert "backtested" not in client.get(path).text.lower()           # nothing backtested: no note
+
+    s = app_db()
+    for day, note in (("2025-10-08", BACKTEST_NOTE), ("2026-12-02", BACKTEST_NOTE), ("2026-12-03", "")):
+        s.add(database.Prediction(home_team="New Jersey Devils", away_team="Ottawa Senators", game_date=day,
+                                  home_prob=60, away_prob=40, confidence=3, predicted_winner="home",
+                                  analysis_text=note))
+    s.commit()
+    s.close()
+    html = client.get(path).text
+    assert 'class="backtest-note"' in html
+    assert "through Dec 2, 2026 are backtested" in html and "before each game" in html
+
+
 def test_model_page_reads_the_served_table_first(client, app_db):
     """T4.5: in production the summary comes from the app database (the image has no warehouse/ folder)."""
     import database

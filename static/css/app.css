@@ -228,6 +228,7 @@ dialog.modal[open], dialog.modal[open]::backdrop { opacity: 1; }
 .site-footer .container { display: grid; gap: var(--s3); }
 .footer-links { display: flex; flex-wrap: wrap; gap: var(--s4); }
 .fine-print { font-size: var(--text-xs); max-inline-size: 80ch; }
+.backtest-note { font-size: var(--text-xs); max-inline-size: 80ch; color: var(--muted); margin-block: var(--s3) var(--s4); }
 
 /* ---- Our Model page ---------------------------------------------------- */
 .section { padding-block-start: var(--s7); display: grid; gap: var(--s5); }

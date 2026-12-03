@@ -246,6 +246,15 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-03 · Backtest 2025-26 and 2026-27 onto the analytics pages; live picks recorded and graded daily (code done; real run pending on the first device)
+
+User: "use the model to run through the 25-26 season and up to the 26-27 season to populate the analytics page and also run predictions for todays matches going forward". User chose to run it on the first device (it holds the models, every season and the forward test) and a small "backtested" note on the pages.
+- `puckiq.ml.backtest`: the saved win model replays the chosen seasons with the live forecast's pre-game features, up to the first day of `marts.forward_predictions`. Refuses seasons the model trained on. Writes `marts.backtest_predictions`, never the forward-test table, so the live record stays live-only.
+- `pipeline.export_predictions` now also syncs model picks (backtested and live) into the app's `predictions` table, which the accuracy tiles and analytics charts read, and grades them from `marts.fct_games`. An existing pick is never rewritten, only graded. Site-made rows are matched by names + date only when they have no game id. The daily DAG's existing `export_predictions` task therefore records and grades each day's live picks (the result scraper was never scheduled in the app).
+- Predictions and Analytics pages show "Picks through <date> are backtested: made later by the same model, using only data from before each game" when backtested rows exist.
+- Test-first: `tests/test_backtest.py` (7 tests, red first), including a leak check (a pick's probability is the same with its own and later games removed). Plus 2 page tests. Bug found by the tests: DuckDB 2 needs `fetchall()` instead of `fetchone()` before the next statement on a connection.
+- Evidence: bare `pytest` → `449 passed, 1 skipped, 1 warning`; `ruff check .` clean. Not run on real data here (this device has no trained model). On the first device: `git pull`, then `python -m puckiq.ml.backtest` (runbook: "Backtest picks for the analytics pages").
+
 ### 2026-12-03 · Site: the whole palette follows the picked team, not just the accents (done)
 
 User: "the entire site palette should change". Test-first (tests/test_team_themes.py, red first: 70 failing).

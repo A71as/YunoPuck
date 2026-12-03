@@ -169,6 +169,33 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     return f"{new} new predictions for {len(upcoming)} upcoming games"
 
 
+def backtest(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
+             seasons=(20252026, 20262027)) -> str:
+    """Replay ``seasons`` with the latest win model, up to the first day of the live forward test (or today),
+    into marts.backtest_predictions. Seasons the model trained on are refused."""
+    import json
+    import joblib
+    import pandas as pd
+    from puckiq.ml.backtest import backtest_predictions, record_backtest
+    from puckiq.ml.winprob import load_team_games
+    model_path = _latest(artifacts or str(REPO / "ml" / "artifacts"), "winprob_test_*/model.pkl")
+    if model_path is None:
+        logger.warning("No trained win-probability model yet; skipping backtest")
+        return "skipped: no win-probability model"
+    train_seasons = json.loads((model_path.parent / "metrics.json").read_text())["train_seasons"]
+    con = tune(duckdb.connect(warehouse or warehouse_path()))
+    try:
+        has_forward = con.execute("""select count(*) from information_schema.tables
+                                     where table_schema = 'marts' and table_name = 'forward_predictions'""").fetchall()[0][0]
+        start = con.execute("select min(game_date) from marts.forward_predictions").fetchall()[0][0] if has_forward else None
+        before = pd.Timestamp(start) if start is not None else pd.Timestamp(date.today())
+        preds = backtest_predictions(load_team_games(con), joblib.load(model_path), train_seasons, seasons, before)
+        new = record_backtest(con, preds, model_version=model_path.parent.name)
+    finally:
+        con.close()
+    return f"{new} new backtested picks ({len(preds)} games in {list(seasons)} before {before.date()})"
+
+
 def model_summary_path() -> str:
     """PUCKIQ_MODEL_SUMMARY, else next to the warehouse file (in Compose the repo is read-only)."""
     return os.getenv("PUCKIQ_MODEL_SUMMARY") or str(Path(warehouse_path()).parent / "model_summary.json")
@@ -216,6 +243,12 @@ def export_predictions(warehouse: Optional[str] = None, session_factory=None) ->
         rows = con.execute("""select game_id, cast(game_date as varchar), home_team, away_team, home_win_prob,
                                      model_version, features
                               from marts.forward_predictions""").fetchall()
+        tables = {t for (t,) in con.execute(
+            "select table_name from information_schema.tables where table_schema = 'marts'").fetchall()}
+        backtested = con.execute("""select game_id, cast(game_date as varchar), home_team, away_team, home_win_prob
+                                    from marts.backtest_predictions""").fetchall() if "backtest_predictions" in tables else []
+        results = {gid: (winner, hs, aws) for gid, winner, hs, aws in con.execute(
+            "select game_id, winner, home_score, away_score from marts.fct_games").fetchall()} if "fct_games" in tables else {}
     finally:
         con.close()
     database.Base.metadata.create_all(bind=database.engine) if session_factory is None else None
@@ -228,9 +261,53 @@ def export_predictions(warehouse: Optional[str] = None, session_factory=None) ->
                for gid, day, home, away, p, version, features in rows if gid not in existing]
         session.add_all(new)
         session.commit()
+        picks = [(gid, day, home, away, p, "") for gid, day, home, away, p, _, _ in rows]
+        picks += [(gid, day, home, away, p, BACKTEST_NOTE) for gid, day, home, away, p in backtested]
+        sync_app_picks(session, picks, results)
         return len(new)
     finally:
         session.close()
+
+
+BACKTEST_NOTE = "Backtested: picked after the game from data available before puck drop."
+
+
+def sync_app_picks(session, picks, results: Dict) -> Dict[str, int]:
+    """Put model picks in the app's predictions table, which the accuracy tiles and analytics pages read.
+
+    picks: (game_id, YYYY-MM-DD, home, away, home_win_prob, note); results: game_id -> (winner, home, away score).
+    A pick already in the table (made earlier, on the site or by a previous run) is never changed; only its
+    result is filled in once the game is final. Backtested picks carry BACKTEST_NOTE so the site can say so."""
+    import database
+    from teams import canonical_name
+    Prediction = database.Prediction
+    created = graded = 0
+    for gid, day, home, away, p, note in picks:
+        home, away = canonical_name(home), canonical_name(away)
+        row = (session.query(Prediction).filter(Prediction.game_id == str(gid)).first()
+               or session.query(Prediction).filter(Prediction.game_id.is_(None),      # made on the site
+                                                   Prediction.home_team == home, Prediction.away_team == away,
+                                                   Prediction.game_date == day).first())
+        if row is None:
+            home_prob = int(round(p * 100))
+            row = Prediction(home_team=home, away_team=away, game_date=day, game_id=str(gid), user_id=None,
+                             home_prob=home_prob, away_prob=100 - home_prob,
+                             confidence=max(1, min(10, 1 + round(abs(p - 0.5) * 18))),   # same scale as /api/analyze
+                             predicted_winner="home" if home_prob > 50 else "away", analysis_text=note,
+                             is_locked=bool(note))
+            session.add(row)
+            created += 1
+        if row.is_correct is None and gid in results:
+            winner, home_score, away_score = results[gid]
+            row.actual_winner, row.actual_home_score, row.actual_away_score = winner, home_score, away_score
+            row.is_correct = row.predicted_winner == winner
+            row.is_locked, row.game_status = True, "FINAL"
+            graded += 1
+    session.commit()
+    if created or graded:
+        database.update_accuracy_stats(session)
+    logger.info("app picks: %d added, %d graded", created, graded)
+    return {"created": created, "graded": graded}
 
 
 def notify_failure(context: dict, webhook: Optional[str] = None, post: Callable = requests.post) -> bool:

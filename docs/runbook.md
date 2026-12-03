@@ -141,6 +141,16 @@ python -m puckiq.metrics --tests-passed <n>                # refresh metrics.md
 
 `--select` picks the model type (and the xG training window) by season-forward validation inside the training seasons. The test season is scored once, at the end. A new model folder is used by the daily DAG from the next run on. Predictions already made keep their `model_version`.
 
+## Backtest picks for the analytics pages
+
+Run once, on the machine that holds the warehouse, the trained models and the live forward test:
+
+```bash
+python -m puckiq.ml.backtest          # 2025-26 and 2026-27 up to the first live pick, then export to the app
+```
+
+It writes `marts.backtest_predictions` (never `marts.forward_predictions`, so the live record stays live-only), then copies the picks, graded, into the app's `predictions` table. Backtested rows start with "Backtested" in `analysis_text`, and the Predictions and Analytics pages then show a note saying which picks were backtested. It refuses seasons the model trained on, and running it again adds nothing. From then on the daily DAG's `export_predictions` adds each day's live picks to the same table and grades them once the games are final.
+
 ## Regenerate the docs
 
 ```bash
