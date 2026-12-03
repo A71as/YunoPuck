@@ -50,3 +50,47 @@ def test_missing_a_strong_skater_lowers_the_lineup():
 def test_game_table_adds_home_minus_away_lineup_features():
     from puckiq.ml.winprob import LINEUP_FEATURES
     assert LINEUP_FEATURES == ["diff_goalie_gsax", "diff_lineup_delta"]
+
+
+# --- projected (early-afternoon) lineup: what the pick knows before the NHL posts tonight's lineup -------------
+
+def _dated_shots():
+    return _shots().assign(game_date=pd.to_datetime(["2025-10-01"] * 4 + ["2025-10-03"] * 2))
+
+
+def _schedule():
+    # game 3 is tonight: not played yet, so no shots and no posted lineup
+    return pd.DataFrame({"game_id": [1, 1, 2, 2, 3, 3], "team": ["NJD", "NYR"] * 3,
+                         "game_date": pd.to_datetime(["2025-10-01"] * 2 + ["2025-10-03"] * 2 + ["2025-10-05"] * 2)})
+
+
+def _player_games(tonight_skaters=()):
+    rows = [{"game_id": g, "team": "NJD", "player_id": p, "game_date": d}
+            for g, d in [(1, "2025-10-01"), (2, "2025-10-03")] for p in (7, 8)]
+    rows += [{"game_id": 3, "team": "NJD", "player_id": p, "game_date": "2025-10-05"} for p in tonight_skaters]
+    return pd.DataFrame(rows)
+
+
+def test_projected_starter_is_last_games_starter_valued_through_that_game():
+    f = lineup.projected_lineup_features(_dated_shots(), _player_games(), _schedule()).set_index(["game_id", "team"])
+    # tonight NJD's projected starter is 31 (started game 2). His record before tonight: games 1-2,
+    # 3 shots, 0.9 xG against, 0 goals -> GSAx 0.9 over 3 shots (+ shrink), per 30 shots
+    expected = 0.9 / (3 + lineup.GOALIE_SHRINK) * lineup.SHOTS_PER_GAME
+    assert f.loc[(3, "NJD"), "goalie_gsax"] == pytest.approx(expected)
+    assert f.loc[(1, "NJD"), "goalie_gsax"] == 0       # no previous game: league average
+
+
+def test_projected_lineup_ignores_tonights_posted_lineup():
+    """The afternoon pick can't know who dresses tonight, so tonight's actual lineup must not change it."""
+    a = lineup.projected_lineup_features(_dated_shots(), _player_games(), _schedule())
+    b = lineup.projected_lineup_features(_dated_shots(), _player_games(tonight_skaters=(99, 98)), _schedule())
+    pd.testing.assert_frame_equal(a, b)
+    assert set(a.columns) == {"game_id", "team", "lineup_delta", "goalie_gsax"}
+    assert len(a.query("game_id == 3 and team == 'NJD'")) == 1   # tonight's unplayed game still gets features
+
+
+def test_load_team_games_rejects_an_unknown_lineup_mode():
+    import duckdb
+    from puckiq.ml.winprob import load_team_games
+    with pytest.raises(ValueError, match="lineups"):
+        load_team_games(duckdb.connect(), lineups="guess")

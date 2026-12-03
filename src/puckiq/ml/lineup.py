@@ -52,7 +52,9 @@ def goalie_quality(goalie_games: pd.DataFrame, window: int = GOALIE_WINDOW, shri
     g = goalie_games.sort_values(["goalie_id", "game_date", "game_id"]).copy()
     g["gsax"] = g["xg_against"] - g["goals_against"]
     by = g.groupby("goalie_id", sort=False)
-    prior = lambda col: by[col].transform(lambda s: s.shift(1).rolling(window, min_periods=1).sum()).fillna(0)
+
+    def prior(col):
+        return by[col].transform(lambda s: s.shift(1).rolling(window, min_periods=1).sum()).fillna(0)
     g["gsax_per_shot"] = prior("gsax") / (prior("shots") + shrink).where(lambda d: d > 0, 1)
     return g[["goalie_id", "game_id", "gsax_per_shot"]].reset_index(drop=True)
 
@@ -91,3 +93,72 @@ def team_lineup_features(shots: pd.DataFrame, player_games: pd.DataFrame) -> pd.
     lines = lineup_strength(pg, ixg)
     return lines.merge(starters[["game_id", "team", "goalie_gsax"]], on=["game_id", "team"], how="left") \
                 .fillna({"goalie_gsax": 0.0})
+
+
+def _record_through(df: pd.DataFrame, key: str, cols, window: int) -> pd.DataFrame:
+    """Rolling sums per ``key`` through each game, that game included (his record *after* it)."""
+    df = df.sort_values([key, "game_date", "game_id"]).copy()
+    by = df.groupby(key, sort=False)
+    for c in cols:
+        df[c + "_sum"] = by[c].transform(lambda s: s.rolling(window, min_periods=1).sum())
+    df["n_through"] = (by.cumcount() + 1).clip(upper=window)
+    return df
+
+
+def _asof_before(left: pd.DataFrame, right: pd.DataFrame, by: str) -> pd.DataFrame:
+    """For each left row, the latest right row with the same ``by`` dated strictly before it."""
+    return pd.merge_asof(left.sort_values("game_date"), right.sort_values("game_date"), on="game_date", by=by,
+                         allow_exact_matches=False)
+
+
+def projected_lineup_features(shots: pd.DataFrame, player_games: pd.DataFrame, schedule: pd.DataFrame) -> pd.DataFrame:
+    """Per (game, team) in ``schedule``, the early-afternoon version of the lineup features (decision D21).
+
+    Before the NHL posts tonight's lineup the pick assumes the team's previous game repeats: the same starting
+    goalie and the same dressed skaters, each valued on his record through his last game. Tonight's actual
+    lineup is never read, so this works for unplayed games and trains on exactly what the pick will know.
+    """
+    shots = shots.assign(game_date=pd.to_datetime(shots["game_date"]))
+    pg = player_games.assign(game_date=pd.to_datetime(player_games["game_date"]))
+    sched = schedule[["game_id", "team", "game_date"]].drop_duplicates().assign(
+        game_date=lambda d: pd.to_datetime(d["game_date"]))
+
+    # goalie: last game's starter, valued through his last game before tonight
+    starters = starting_goalies(shots).merge(shots[["game_id", "game_date"]].drop_duplicates(), on="game_id")
+    proj = _asof_before(sched, starters[["team", "game_date", "goalie_id"]], by="team")
+    gg = (shots.groupby(["game_id", "goalie_id"], as_index=False)
+          .agg(shots=("xg", "size"), xg_against=("xg", "sum"), goals_against=("is_goal", "sum"),
+               game_date=("game_date", "first")))
+    gg["gsax"] = gg["xg_against"] - gg["goals_against"]
+    gg = _record_through(gg, "goalie_id", ["gsax", "shots"], GOALIE_WINDOW)
+    gg["goalie_gsax"] = gg["gsax_sum"] / (gg["shots_sum"] + GOALIE_SHRINK) * SHOTS_PER_GAME
+    has_g = proj["goalie_id"].notna()
+    goalie = _asof_before(proj[has_g].astype({"goalie_id": "int64"}),
+                          gg[["goalie_id", "game_date", "goalie_gsax"]].astype({"goalie_id": "int64"}), by="goalie_id")
+
+    # skaters: last game's dressed lineup, each valued through his last game before tonight
+    ixg = shots.groupby(["game_id", "shooter_id"], as_index=False)["xg"].sum().rename(
+        columns={"shooter_id": "player_id", "xg": "ixg"})
+    sk = _record_through(pg.merge(ixg, on=["game_id", "player_id"], how="left").fillna({"ixg": 0.0}),
+                         "player_id", ["ixg"], SKATER_WINDOW)
+    sk["value"] = (sk["ixg_sum"] + SKATER_SHRINK * SKATER_PRIOR) / (sk["n_through"] + SKATER_SHRINK)
+    last = _asof_before(sched, pg[["team", "game_date", "game_id"]].drop_duplicates()
+                        .rename(columns={"game_id": "last_game"}), by="team").dropna(subset=["last_game"])
+    roster = last.astype({"last_game": "int64"}).merge(
+        pg[["game_id", "team", "player_id"]].rename(columns={"game_id": "last_game"}), on=["last_game", "team"])
+    roster = _asof_before(roster, sk[["player_id", "game_date", "value"]], by="player_id").fillna({"value": SKATER_PRIOR})
+    projected_value = roster.groupby(["game_id", "team"], as_index=False)["value"].sum()
+
+    # the team's usual level: mean of its actual (pre-game valued) lineups over its last TEAM_WINDOW games
+    actual = lineup_strength(pg, ixg).merge(pg[["game_id", "team", "game_date"]].drop_duplicates(), on=["game_id", "team"])
+    actual = actual.sort_values(["team", "game_date", "game_id"])
+    actual["usual"] = actual.groupby("team", sort=False)["lineup_value"].transform(
+        lambda s: s.rolling(TEAM_WINDOW, min_periods=1).mean())
+    usual = _asof_before(sched, actual[["team", "game_date", "usual"]], by="team")
+
+    out = (usual[["game_id", "team", "usual"]]
+           .merge(projected_value, on=["game_id", "team"], how="left")
+           .merge(goalie[["game_id", "team", "goalie_gsax"]], on=["game_id", "team"], how="left"))
+    out["lineup_delta"] = (out["value"] - out["usual"]).fillna(0.0)
+    out["goalie_gsax"] = out["goalie_gsax"].fillna(0.0)
+    return out.sort_values(["game_id", "team"])[["game_id", "team", "lineup_delta", "goalie_gsax"]].reset_index(drop=True)

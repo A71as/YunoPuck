@@ -266,6 +266,39 @@ User: "the entire site palette should change". Test-first (tests/test_team_theme
 - Neutral theme (no team picked) is exactly tokens.css, pinned by a test. New tokens `--link` (links + focus ring) and `--head-top` (header gradient). The modal backdrop and the mobile `theme-color` follow the page color.
 - Evidence: full suite 440 passed, 1 skipped; ruff clean. Rebuilt the app container and checked NJD, DAL, BOS (Predictions) and SEA (Our Model) in the browser; meta theme-color = `#0A1C1C` = `--boards` on SEA; no console errors.
 
+### 2026-12-03 · D21/D22 · Combining the two models; early-afternoon (projected) lineups — awaiting the user's publish call
+
+User: "Tune 1-4 and continue with the strongest approach" (gate, blend, recalibrate, regularize).
+- **Tuning (validation only: 8 season-forward folds, 10,102 games; log loss):**
+  - current 0.66413; lineup-aware 0.66367.
+  - Gate (use the lineup pick only when it differs by more than t): the best t of 0.005 scored 0.66366. That gain is noise; larger t was worse.
+  - Blend: the best weight was 1.0, i.e. the lineup model alone.
+  - Recalibration: slope 1.03, so the model isn't overconfident. Recalibrating made log loss worse (0.66391).
+  - Regularization: the best C was 1.0, the default. Smaller C was worse.
+  - **Nothing to combine: the lineup model already contains the current one.**
+- **Leak found (advisor):** the actual starter and dressed lineup are only known at game time, so they flatter the early-afternoon pick D21 makes.
+  - New `lineup.projected_lineup_features(shots, player_games, schedule)` assumes the previous game repeats: same starter, same skaters, each valued on his record through his last game. It never reads tonight's lineup, so it works for unplayed games.
+  - `winprob.load_team_games(lineups=None|"actual"|"projected")` replaces `with_lineups`.
+  - Tests: `tests/test_lineup.py` +3, red first. Red-green: letting the projection see tonight's own game fails both projection tests.
+- **Projected vs actual features:** correlation 0.58 for goalie and 0.72 for lineup. Both models are trained on the 15 seasons, as deployed. Score on the 446 2026-27 games before the forward test, scored once:
+
+  | | Validation acc / LL | 2025-26 acc / LL | 2026-27 acc / LL |
+  |---|---|---|---|
+  | current | 59.83% / 0.66413 | 53.66% / 0.68738 | 58.74% / 0.66566 |
+  | lineup, projected (afternoon pick) | 60.01% / 0.66355 | 53.81% / 0.68779 | 60.09% / 0.66373 |
+  | lineup, actual (game-time update) | 60.09% / 0.66367 | 54.12% / 0.6876 | 60.09% / 0.6638 |
+
+  - Paired bootstrap on the log-loss difference (projected minus current):
+    - 2025-26: 95% CI [-0.0016, +0.0024], P(better) 0.36.
+    - 2026-27: 95% CI [-0.0057, +0.0018], P(better) 0.85.
+  - **Neither gap is bigger than noise.** The projected model is better on validation and on 2026-27, and better on 2025-26 accuracy, but 0.0004 worse on 2025-26 log loss.
+- **Strongest approach:** the lineup model trained on projected lineups. Its validation log loss is the best of every variant, and it's what the afternoon pick can actually know.
+- **Not published** (D22 says "beats on both"). The publish decision is the user's. Live model, `metrics.md`, site and resume are unchanged.
+- **Not wired yet:** training, forecast and backtest still use `FEATURES` only. Switching needs:
+  - `lineups="projected"` in train, forecast and backtest; `backtest_predictions` hardcodes `FEATURES`.
+  - The pick moved to early afternoon, and a game-time re-pick (DAG schedule).
+- **Evidence:** `pytest` -> `459 passed, 1 skipped`; ruff clean.
+
 ### 2026-12-03 · D21/D22 · Lineup-aware win model: built and evaluated, not published
 
 User: "We need to account for nightly roster deviations for things like injuries, scratches, starting goalies and train on that, and readjust the model based on this". Decisions D21 (NHL API only; early-afternoon picks, updated only on game-time decisions) and D22 (publish only if better on both validation and 2025-26).

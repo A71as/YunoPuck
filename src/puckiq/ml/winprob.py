@@ -32,7 +32,7 @@ from sklearn.preprocessing import StandardScaler
 ROLL = 20
 FEATURES = ["diff_xg_for", "diff_xg_against", "diff_goal_diff", "diff_points_pct", "diff_last10",
             "home_rest", "away_rest", "home_b2b", "away_b2b", "min_games_played", "elo_diff"]
-# D21: starting goalie and dressed lineup (puckiq.ml.lineup); used only when load_team_games(with_lineups=True)
+# D21: starting goalie and dressed lineup (puckiq.ml.lineup); used only when load_team_games(lineups=...)
 LINEUP_FEATURES = ["diff_goalie_gsax", "diff_lineup_delta"]
 
 # Elo: K per game, home-ice advantage in rating points, share of a rating kept into a new season.
@@ -238,9 +238,12 @@ def select_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test
     return report
 
 
-def load_team_games(con: duckdb.DuckDBPyConnection, game_types=(2,), with_lineups: bool = False) -> pd.DataFrame:
-    """fct_team_games joined with per-game team xG (marts.team_game_xg); with_lineups adds the starter's GSAx and
-    the lineup delta (puckiq.ml.lineup)."""
+def load_team_games(con: duckdb.DuckDBPyConnection, game_types=(2,), lineups: Optional[str] = None) -> pd.DataFrame:
+    """fct_team_games joined with per-game team xG (marts.team_game_xg). ``lineups`` adds the starter's GSAx and the
+    lineup delta (puckiq.ml.lineup): "projected" = what the early-afternoon pick knows (last game's starter and
+    skaters; works for unplayed games), "actual" = tonight's real starter and lineup (played games only)."""
+    if lineups not in (None, "actual", "projected"):
+        raise ValueError(f"lineups must be None, 'actual' or 'projected', not {lineups!r}")
     tg = con.execute(f"""
         select t.game_id, t.season, t.game_date, t.team, t.opponent, t.is_home, t.goals_for, t.goals_against,
                x.xg_for, x.xg_against, t.won, t.went_past_regulation
@@ -249,9 +252,12 @@ def load_team_games(con: duckdb.DuckDBPyConnection, game_types=(2,), with_lineup
         where t.game_type in ({', '.join(map(str, game_types))})
         order by t.game_id, t.team
     """).df()
-    if with_lineups:
-        from puckiq.ml.lineup import load_inputs, team_lineup_features
-        tg = tg.merge(team_lineup_features(*load_inputs(con, game_types)), on=["game_id", "team"], how="left")                .fillna({"goalie_gsax": 0.0, "lineup_delta": 0.0})
+    if lineups:
+        from puckiq.ml.lineup import load_inputs, projected_lineup_features, team_lineup_features
+        shots, player_games = load_inputs(con, game_types)
+        feats = (projected_lineup_features(shots, player_games, tg) if lineups == "projected"
+                 else team_lineup_features(shots, player_games))
+        tg = tg.merge(feats[["game_id", "team", "goalie_gsax", "lineup_delta"]], on=["game_id", "team"], how="left")                .fillna({"goalie_gsax": 0.0, "lineup_delta": 0.0})
     return tg
 
 
