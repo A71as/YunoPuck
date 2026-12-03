@@ -171,8 +171,8 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 ### Phase 4: orchestration and data quality
 
 - T4.1 `open` (after T3.1, T1.1) Daily DAG: land → load DuckDB raw → `dbt build` (via Cosmos, one thread) → DQ → export served tables to Postgres. DAG import tests in pytest.
-- T4.2 `open` (after T4.1) DQ task: row counts, freshness, duplicates, schema drift on raw JSON keys, null thresholds. Write results to `DQ_RESULTS`.
-- T4.3 `open` (after T4.2) Alerts to a Discord webhook (D6) via Airflow failure callbacks and DQ threshold breaches. Prove it with a forced failure and a screenshot in the Log. (The webhook URL goes to the Human queue and lives only in `.env`.)
+- T4.2 `done` (checks run standalone via `python -m puckiq.quality`; wired into the DAG in T4.1) DQ task: row counts, freshness, duplicates, schema drift on raw JSON keys, null thresholds. Write results to `DQ_RESULTS`.
+- T4.3 `doing` (DQ alert code + tests done; Airflow failure callback and the live forced-failure screenshot need the DAG and the user's webhook) Alerts to a Discord webhook (D6) via Airflow failure callbacks and DQ threshold breaches. Prove it with a forced failure and a screenshot in the Log. (The webhook URL goes to the Human queue and lives only in `.env`.)
 - T4.4 `open` (after T4.1) Parameterized backfill DAG by season, safe to re-run.
 - T4.5 `open` (after T4.1) Point the FastAPI app at served Postgres tables only; remove pipeline code from the app; Alembic migrations for app tables.
 
@@ -225,6 +225,15 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-02 · T4.2 (+ T4.3 alert code) · data-quality checks and Discord alert (done)
+
+Test-first: `tests/test_quality.py` (12 tests) on a throwaway warehouse loaded from real payloads. RED: `ModuleNotFoundError: puckiq.quality`.
+
+- `puckiq.quality.run_checks` → `raw_freshness` (hours since last load; warn > 36 h, fail > 96 h), `duplicate_games`, `games_without_plays`, `schema_required_keys` (fail if a payload lacks id/season/gameType/gameDate/gameState/homeTeam/awayTeam/plays), `schema_new_keys` (warn on top-level keys the NHL added), `shot_missing_coordinates` (share of unblocked attempts without x/y; warn > 2 %, fail > 10 %). `write_results` appends to `marts.dq_results` with a run id. `alert` posts the failed checks to `DISCORD_WEBHOOK_URL` (nothing sent when all pass or no webhook is set). CLI `python -m puckiq.quality` exits 1 on any failure.
+- Bugs found while going green: DuckDB parses `play->'$.x' is null` as `play->('$.x' is null)` (parenthesized); logging `extra` with a `name` key collides with `LogRecord.name` and raised `KeyError`, but only when INFO logging was on. The CLI test now sets INFO itself and asserts the per-check log record. Red-green: restoring the colliding `extra` → that test fails on its own; restored → `12 passed`.
+- Evidence: bare `pytest` → `160 passed in 22.10s`, 0 warnings; `ruff check .` clean.
+- Still open for T4.3: the Airflow failure callback (with the DAG) and the live forced-failure check, which needs the user's Discord webhook URL.
 
 ### 2026-12-02 · T3.1, T3.3, T3.4 · dbt on DuckDB (done)
 
