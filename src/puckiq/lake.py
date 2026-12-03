@@ -38,6 +38,19 @@ class Lake:
     def play_by_play_key(season: str, game_id: int) -> str:
         return f"nhl/play_by_play/season={season}/game_id={game_id}.json"
 
+    # Snapshots: re-landing the same season/date/team overwrites the same object.
+    @staticmethod
+    def standings_key(season: str, day) -> str:
+        return f"nhl/standings/season={season}/date={day.isoformat()}.json"
+
+    @staticmethod
+    def roster_key(season: str, team: str) -> str:
+        return f"nhl/roster/season={season}/team={team}.json"
+
+    @staticmethod
+    def schedule_key(season: str, team: str) -> str:
+        return f"nhl/schedule/season={season}/team={team}.json"
+
     def _path(self, key: str) -> str:
         return f"{self.root}/{key}"
 

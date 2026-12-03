@@ -50,7 +50,7 @@ flowchart LR
 ```
 
 - **Ingest** (`src/puckiq/nhl.py`, `ingest.py`): typed NHL API client with pydantic validation at the edge, at least 0.5 s between requests, and retry with backoff on transient errors. Only final games are landed, the raw payload is kept unchanged, and backfills are resumable with a journal.
-- **Lake** (`lake.py`): `nhl/play_by_play/season=…/game_id=….json`. Re-runs overwrite the same key; writes are atomic. Backed by fsspec, so `s3://` is a URL change (tested against a local S3 mock).
+- **Lake** (`lake.py`): `nhl/play_by_play/season=…/game_id=….json`, plus daily snapshots of standings (`nhl/standings/season=…/date=….json`), rosters and club schedules (`nhl/roster|schedule/season=…/team=….json`). Re-runs overwrite the same key; writes are atomic. Backed by fsspec, so `s3://` is a URL change (tested against a local S3 mock).
 - **Warehouse** (`warehouse.py`): DuckDB reads raw files itself; a load manifest of file fingerprints makes reloads no-ops, and a changed file replaces its rows in one transaction. The whole warehouse rebuilds from the lake with one command, keeping the forward test.
 - **dbt** (`dbt/puckiq`): games and plays unnested from JSON; shot features (rink coordinates normalized to one net, distance, angle, strength state, empty net, rebounds); marts `fct_games`, `fct_team_games`, `fct_shot_attempts` (incremental: a corrected game is replaced whole) and `dim_teams`. Tests include a custom check that play-by-play goals add up to every final score.
 - **Data quality** (`quality.py`): freshness, duplicates, games with no plays, schema drift (missing or new JSON keys), and shots missing coordinates. Results go to `marts.dq_results`; failures post to a Discord webhook.
@@ -91,7 +91,7 @@ The web app: `python nhl_daily_predictions.py` (http://localhost:8001). It serve
 
 Built (evidence in `plan.md`):
 
-- [x] Raw landing with deterministic keys, resumable backfill, atomic writes
+- [x] Raw landing with deterministic keys, resumable backfill, atomic writes; daily standings, roster and schedule snapshots
 - [x] DuckDB warehouse: idempotent and rebuildable, loaded in parallel
 - [x] dbt staging, shot features, marts, tests (incl. goals vs final score)
 - [x] Player identity: `dim_players` keyed by NHL id (4,001 players), trades by team-season, normalized names with an ambiguity flag

@@ -3,6 +3,7 @@ Land raw NHL data in the lake.
 
     python -m puckiq.ingest backfill --season 20242025 [--max-games N] [--force]
     python -m puckiq.ingest game --season 20242025 --game-id 2024020001
+    python -m puckiq.ingest snapshots --season 20262027 [--date 2026-12-03]
 
 Keys are deterministic, so a game that is already landed is skipped without a
 request (resumable), and ``--force`` overwrites the same key. Every backfill
@@ -12,7 +13,7 @@ import argparse
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Dict
 
 from puckiq.lake import Lake
@@ -73,6 +74,53 @@ def backfill_season(client: NHLClient, lake: Lake, season: str, game_type: int =
     return stats
 
 
+class SeasonMismatch(ValueError):
+    """The standings for the requested date belong to a different season."""
+
+
+def land_snapshots(client: NHLClient, lake: Lake, season: str, day: date) -> Dict[str, int]:
+    """Land the standings for ``day``, then the roster and club schedule of every team in them.
+
+    Snapshots are overwritten on every run (same key), so re-running a day is safe. The team list
+    comes from the standings, so relocations (ARI -> UTA) need no hard-coded list. A team that
+    fails is journaled and skipped; the caller decides whether a partial run is an error."""
+    standings = client.standings(day)
+    seasons = {str(row["seasonId"]) for row in standings["standings"]}
+    if not standings["standings"]:
+        raise ValueError(f"Standings for {day} list no teams (offseason date?)")
+    if seasons != {str(season)}:
+        raise SeasonMismatch(f"Standings for {day} are season {sorted(seasons)}, not {season}")
+    teams = sorted({row["teamAbbrev"]["default"] for row in standings["standings"]})
+
+    stats = {"standings": 0, "rosters": 0, "schedules": 0, "failed": 0}
+    journal = []
+
+    def record(key, status, error=None):
+        entry = {"key": key, "status": status, "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        if error:
+            entry["error"] = error
+        journal.append(json.dumps(entry))
+
+    key = lake.standings_key(season, day)
+    lake.put_json(key, standings)
+    stats["standings"] += 1
+    record(key, "landed")
+    for team in teams:
+        for kind, key, fetch in (("rosters", lake.roster_key(season, team), client.roster),
+                                 ("schedules", lake.schedule_key(season, team), client.club_schedule)):
+            try:
+                lake.put_json(key, fetch(team, season))
+                stats[kind] += 1
+                record(key, "landed")
+            except Exception as e:  # noqa: BLE001 - journal it and keep going
+                stats["failed"] += 1
+                record(key, "failed", str(e))
+                logger.error(f"Snapshot {key} failed: {e}")
+    lake.append_lines(f"_journal/snapshots_{season}.jsonl", journal)
+    logger.info("Snapshots finished", extra={"season": season, "date": day.isoformat(), **stats})
+    return stats
+
+
 def history_seasons(first: str, last: str, skip=()) -> list:
     """Seasons from ``first`` to ``last`` inclusive ('20052006' .. '20252026'), minus ``skip``."""
     start, end = int(first[:4]), int(last[:4])
@@ -107,6 +155,9 @@ def main(argv=None):
     g.add_argument("--season", required=True)
     g.add_argument("--game-id", type=int, required=True)
     g.add_argument("--force", action="store_true")
+    s = sub.add_parser("snapshots", help="land standings for a date plus every team's roster and schedule")
+    s.add_argument("--season", required=True)
+    s.add_argument("--date", type=date.fromisoformat, default=date.today(), help="YYYY-MM-DD (default: today)")
     args = parser.parse_args(argv)
 
     from logging_config import setup_logging
@@ -116,6 +167,11 @@ def main(argv=None):
         print(backfill_season(client, lake, args.season, args.game_type, max_games=args.max_games, force=args.force))
     elif args.command == "history":
         backfill_history(client, lake, history_seasons(args.first, args.last, args.skip), args.game_type)
+    elif args.command == "snapshots":
+        stats = land_snapshots(client, lake, args.season, args.date)
+        print(stats)
+        if stats["failed"]:
+            raise SystemExit(1)
     else:
         print(land_game(client, lake, args.season, args.game_id, force=args.force))
 

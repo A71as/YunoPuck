@@ -22,6 +22,7 @@ import duckdb
 import requests
 
 from puckiq.ingest import backfill_season
+from puckiq.ingest import land_snapshots as land_snapshots_into
 from puckiq.lake import Lake
 from puckiq.nhl import NHLClient
 from puckiq import quality as dq
@@ -56,6 +57,22 @@ def land(season: Optional[str] = None, client: Optional[NHLClient] = None, lake:
     """Land every finished game of the season not yet in the lake (resumable)."""
     season = season or current_season(today)
     return backfill_season(client or NHLClient(), lake or Lake(lake_url()), season)
+
+
+class SnapshotsIncomplete(Exception):
+    """Some roster or schedule snapshots failed to land (the rest did)."""
+
+
+def land_snapshots(season: Optional[str] = None, client: Optional[NHLClient] = None, lake: Optional[Lake] = None,
+                   today: Optional[date] = None) -> Dict[str, int]:
+    """Land today's standings and every team's roster and schedule; fail the task if any snapshot failed."""
+    today = today or date.today()
+    season = season or current_season(today)
+    stats = land_snapshots_into(client or NHLClient(), lake or Lake(lake_url()), season, today)
+    if stats["failed"]:
+        total = sum(stats.values())
+        raise SnapshotsIncomplete(f"{stats['failed']} of {total} snapshots failed for {season} on {today}: {stats}")
+    return stats
 
 
 def load(warehouse: Optional[str] = None, lake: Optional[Lake] = None) -> Dict[str, int]:

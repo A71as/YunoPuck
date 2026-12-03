@@ -12,6 +12,7 @@ flowchart LR
 
     subgraph lake["Lake (local disk or S3)"]
         raw_files["nhl/play_by_play/<br/>season=…/game_id=….json<br/>immutable, atomic writes"]
+        snap_files["nhl/standings, roster, schedule<br/>daily snapshots, overwritten"]
     end
 
     subgraph wh["DuckDB warehouse"]
@@ -35,6 +36,7 @@ flowchart LR
     discord["Discord<br/>alerts"]
 
     api --> client --> raw_files
+    client --> snap_files
     raw_files -- "read_text, fingerprint manifest" --> rawt
     rawt -- "dbt build (models + 37 tests)" --> stg --> marts
     marts -- "6 data-quality checks" --> dq
@@ -57,6 +59,7 @@ Airflow 3 runs one task per pipeline step. Each step is a plain function in `src
 | 5 | `score_shots` | Rescores every shot out-of-fold with the selected xG recipe. Each season is scored by a model trained only on earlier seasons. | `marts.shot_xg`, `marts.team_game_xg` |
 | 6 | `forecast` | Predicts today's unplayed games and keeps the first prediction per game (the live forward test). | `marts.forward_predictions` |
 | 7 | `export_predictions` | Copies new predictions into the app database with the app's team names. | app `model_predictions` |
+| – | `land_snapshots` | Separate branch: today's standings, then every team's roster and club schedule (team list from the standings). Fails if any snapshot failed; never blocks the games. | lake files |
 
 `puckiq_backfill` (manual, `season` parameter) runs the same chain for one past season.
 

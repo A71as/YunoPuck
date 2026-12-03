@@ -22,8 +22,9 @@ def test_no_import_errors(dagbag):
     assert dagbag.import_errors == {}
 
 
-def chain(dag):
-    order, task = [], next(t for t in dag.tasks if not t.upstream_list)
+def chain(dag, start=None):
+    order = []
+    task = dag.get_task(start) if start else next(t for t in dag.tasks if not t.upstream_list)
     while task:
         order.append(task.task_id)
         task = task.downstream_list[0] if task.downstream_list else None
@@ -32,9 +33,17 @@ def chain(dag):
 
 def test_daily_dag_runs_the_steps_in_order(dagbag):
     dag = dagbag.dags["puckiq_daily"]
-    assert chain(dag) == ["land", "load_warehouse", "dbt_build", "data_quality", "score_shots", "forecast",
-                          "export_predictions"]
+    assert chain(dag, "land") == ["land", "load_warehouse", "dbt_build", "data_quality", "score_shots", "forecast",
+                                  "export_predictions"]
     assert dag.max_active_runs == 1 and dag.catchup is False
+
+
+def test_daily_snapshots_are_a_separate_branch(dagbag):
+    """A failed roster or schedule snapshot alerts, but never blocks the game pipeline."""
+    snap = dagbag.dags["puckiq_daily"].get_task("land_snapshots")
+    assert snap.upstream_list == [] and snap.downstream_list == []
+    roots = sorted(t.task_id for t in dagbag.dags["puckiq_daily"].tasks if not t.upstream_list)
+    assert roots == ["land", "land_snapshots"]
 
 
 def test_backfill_dag_takes_a_validated_season(dagbag):

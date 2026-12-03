@@ -11,7 +11,8 @@ State lives in this file. A fresh session should be able to continue from it alo
 - 2026-12-03, second device (`C:\Users\lizal\SkateIQ`, Python 3.14.5, fresh `.venv`, no `lake/` or `warehouse/` copied yet): preflight `254 passed, 1 skipped, 1 warning` (the warning is new: Starlette deprecates `httpx` in its TestClient on this machine's newer versions). T0.5 done here: `260 passed, 1 skipped, 1 warning`. `metrics.md` was not regenerated (it needs the warehouse).
 - T3.5 done here too: `262 passed, 1 skipped, 1 warning`.
 - T1.1 done here: Docker Desktop installed, `.env` made with `scripts/make_env.py`, the Compose stack runs, and the 2025-26 backfill DAG ran in it. Suite `293 passed, 1 skipped, 1 warning`. The stack's lake and warehouse hold only 2025-26; the daily DAG stays paused here (no `model.pkl` files on this machine, and the forward test runs on one machine only).
-- Next tasks I can do without the user: T2.2, T2.4 MoneyPuck (read its terms first), T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
+- 2026-12-03, back on the first device (`C:\Users\Atlas\Coding\SkateIQ`): pulled the second device's 5 commits, preflight `293 passed, 1 skipped`. T2.2 done: `303 passed, 1 skipped`.
+- Next tasks I can do without the user: T2.4 MoneyPuck (read its terms first), T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
 - Waiting on the user: T4.3 Discord webhook, T1.2 AWS bucket, T0.9 droplet, T5.5 Anthropic key (only if chosen).
 - Not in git, so a new device starts without them:
   - `lake/` (2.5 GB raw JSON) and `warehouse/` (DuckDB). Either copy both folders over, or re-land with `python -m puckiq.ingest backfill --season ...` (polite rate: about 3.5 hours for all 21 seasons) and rebuild.
@@ -173,7 +174,7 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 ### Phase 2: ingestion and landing
 
 - T2.1 `done` (after T0.4) Typed NHL API client: retry with backoff, request delay, cache, pydantic models; fixture-based unit tests.
-- T2.2 `open` (after T2.1, T1.1) Land schedule, standings and rosters as raw JSON in S3/RustFS with deterministic keys (re-runs overwrite the same object).
+- T2.2 `done` (2026-12-03) Land schedule, standings and rosters as raw JSON in S3/RustFS with deterministic keys (re-runs overwrite the same object).
 - T2.3 `done` (play-by-play; boxscores skipped because play-by-play already carries final scores and teams) Land boxscores and play-by-play for completed games with a resumable journal and a `--season` backfill option.
 - T2.4 `open` (after T2.2) Land MoneyPuck team and shot CSVs with schema validation. Then check MoneyPuck's player ids against `dim_players` (moved here from T3.2: nothing to match until MoneyPuck data is landed).
 - T2.5 `done` (local lake; S3 is a URL switch) Load S3 into DuckDB `raw` tables (`read_json` / `read_csv` over `s3://` paths), idempotent by file through `raw.load_manifest` (file key, ETag, rows, loaded_at); a changed ETag reloads that file. Prove it: run the load twice and log identical row counts.
@@ -244,6 +245,19 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-03 · T2.2 · standings, rosters and schedules land as daily snapshots (done)
+
+User: "Pull from git and continue" (first device, after the second device's T0.5, T3.5, T1.1).
+- Endpoints checked live first (one request each): `/standings/{date}` (32 rows, each with `seasonId`), `/roster/{team}/{season}` (forwards, defensemen, goalies), `/club-schedule-season/{team}/{season}` (every game, all game types). The captured payloads are now fixtures, trimmed to 3 teams / 3 games: `standings_2026-04-10.json`, `roster_NJD_20252026.json`, `club_schedule_NJD_20252026.json`.
+- Keys (`lake.py`): `nhl/standings/season=S/date=D.json`, `nhl/roster/season=S/team=T.json`, `nhl/schedule/season=S/team=T.json`. These are snapshots: a re-run overwrites the same object.
+- `NHLClient.standings/roster/club_schedule` validate the fields the pipeline relies on (team abbreviation and `seasonId`; player `id` and `positionCode`; game `id`, season, type, date, teams) and return the raw payload unchanged.
+- `ingest.land_snapshots(client, lake, season, day)`: standings first, then the team list from the standings (so relocations need no hard-coded list), then roster and schedule per team. Standings from another season raise `SeasonMismatch`, and empty standings raise; both happen before anything is written. A failing team is journaled to `_journal/snapshots_<season>.jsonl` and skipped. CLI: `python -m puckiq.ingest snapshots --season S [--date D]` (exit 1 if any failed).
+- `pipeline.land_snapshots()` (today, current season) raises `SnapshotsIncomplete` ("1 of 7 snapshots failed ...") so the task fails and alerts. In `puckiq_daily` it's a separate root task with no downstream: a roster hiccup alerts but never blocks land -> load -> dbt -> ... . The warehouse doesn't load snapshots yet (it lists only `nhl/play_by_play/`).
+- Tests (`tests/test_snapshots.py`, 10, all red first for the missing feature): keys, validation (a roster without `goalies` and a schedule game without `id` are rejected), raw payloads stored per team, re-run overwrites (same key list, new content), season mismatch and empty standings write nothing, one failing team journaled while the rest land, pipeline step raises, defaults, CLI. One test expectation was my arithmetic error (7 landed; 1 standings + 2 rosters + 3 schedules is 6), corrected. Red-green: removing the season check failed exactly the mismatch test; catching only `ZeroDivisionError` failed the two failure-isolation tests; restoring passed all 10. `tests/test_dags.py` (Airflow in WSL): the new branch test failed before the DAG change (`1 failed, 10 passed`) and passed after (`11 passed`).
+- **Real run** (2026-12-03, season 20262027): `{'standings': 1, 'rosters': 32, 'schedules': 32, 'failed': 0}` in 35 s (client's 0.5 s spacing). Re-run: 65 files before and after. Cross-check: all 32 teams have 84 regular-season games (the 84-game schedule starts in 2026-27), 1,344 distinct regular-season game ids, 806 rostered players, and all 446 play-by-play games landed so far this season are in the schedule.
+- Docs: runbook failure rows for `land_snapshots`; architecture diagram and task table; README lake line.
+- Evidence: bare `pytest` -> `303 passed, 1 skipped`; `ruff check .` -> `All checks passed!`.
 
 ### 2026-12-03 · T1.1 · local Docker Compose stack (written and checked; not yet run)
 

@@ -76,6 +76,8 @@ In the Airflow UI (`bash scripts/airflow_wsl.sh standalone`, http://localhost:80
 | `score_shots` | No trained xG model, or out of memory | With no model the task logs "skipped" and passes. For memory, see `load_warehouse`. |
 | `forecast` | The schedule endpoint failed, or the win model is missing | Re-run before puck drop. A prediction made after a game starts doesn't count in the forward test, and forecasting keeps only the first prediction per game. |
 | `export_predictions` | The app database can't be reached | Check `DATABASE_URL` and re-run. Export only adds games not already exported. |
+| `land_snapshots` | Some rosters or schedules failed (the error says how many, e.g. "1 of 65") | It's a separate branch, so the game pipeline still ran. `lake/_journal/snapshots_<season>.jsonl` names each failed key and its error. Re-run: snapshots overwrite the same keys. By hand: `python -m puckiq.ingest snapshots --season 20262027 --date 2026-12-04`. |
+| `land_snapshots` | "Standings … are season X, not Y" or "list no teams" | The date falls outside the season (offseason, or the season hasn't started). Nothing was written. Expected in the offseason; pass the right `--season` for a historical date. |
 
 ### Web app: users get "Too many requests"
 

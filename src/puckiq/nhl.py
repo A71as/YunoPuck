@@ -54,6 +54,43 @@ class PlayByPlay(_Loose):
     plays: List[Play]
 
 
+class LocalizedName(_Loose):
+    default: str
+
+
+class StandingRow(_Loose):
+    teamAbbrev: LocalizedName
+    seasonId: int
+
+
+class Standings(_Loose):
+    standings: List[StandingRow]
+
+
+class RosterPlayer(_Loose):
+    id: int
+    positionCode: str
+
+
+class Roster(_Loose):
+    forwards: List[RosterPlayer]
+    defensemen: List[RosterPlayer]
+    goalies: List[RosterPlayer]
+
+
+class ScheduledGame(_Loose):
+    id: int
+    season: int
+    gameType: int
+    gameDate: date
+    homeTeam: Team
+    awayTeam: Team
+
+
+class ClubSchedule(_Loose):
+    games: List[ScheduledGame]
+
+
 # ---- client -------------------------------------------------------------
 
 class NHLClient:
@@ -82,6 +119,23 @@ class NHLClient:
         PlayByPlay.model_validate(data)
         return data
 
+    def standings(self, day: date) -> dict:
+        """League standings as of a date (the season that date belongs to)."""
+        data = self._get(f"/standings/{day.isoformat()}")
+        Standings.model_validate(data)
+        return data
+
+    def roster(self, team: str, season: str) -> dict:
+        """A team's roster for a season: forwards, defensemen, goalies."""
+        data = self._get(f"/roster/{team}/{season}")
+        Roster.model_validate(data)
+        return data
+
+    def club_schedule(self, team: str, season: str) -> dict:
+        """Every game on a team's schedule for a season (preseason, regular season, playoffs)."""
+        data = self._get(f"/club-schedule-season/{team}/{season}")
+        ClubSchedule.model_validate(data)
+        return data
 
     def upcoming_games(self, day: date):
         """Games on a date that haven't started (FUT/PRE): game_id, game_date, home_team, away_team (abbrevs)."""
