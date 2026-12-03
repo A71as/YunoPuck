@@ -174,7 +174,7 @@ def get_db():
 
 def get_or_create_overall_stats(db):
     """Get or create overall accuracy stats (user_id = NULL)"""
-    stats = db.query(AccuracyStats).filter(AccuracyStats.user_id == None).first()
+    stats = db.query(AccuracyStats).filter(AccuracyStats.user_id.is_(None)).first()
     if not stats:
         stats = AccuracyStats(user_id=None)
         db.add(stats)
@@ -186,31 +186,30 @@ def get_or_create_overall_stats(db):
 def update_accuracy_stats(db, user_id=None):
     """Recalculate and update accuracy statistics"""
     from datetime import timedelta
-    from sqlalchemy import func
     
     # Get all predictions for this user (or all if user_id is None)
     query = db.query(Prediction).filter(Prediction.is_correct.isnot(None))
     if user_id:
         query = query.filter(Prediction.user_id == user_id)
     else:
-        query = query.filter(Prediction.user_id == None)
+        query = query.filter(Prediction.user_id.is_(None))
     
     # Overall stats
     total = query.count()
-    correct = query.filter(Prediction.is_correct == True).count()
+    correct = query.filter(Prediction.is_correct.is_(True)).count()
     accuracy = round((correct / total * 100) if total > 0 else 0, 1)
     
     # Last 7 days
     seven_days_ago = utcnow() - timedelta(days=7)
     last_7_query = query.filter(Prediction.created_at >= seven_days_ago)
     last_7_total = last_7_query.count()
-    last_7_correct = last_7_query.filter(Prediction.is_correct == True).count()
+    last_7_correct = last_7_query.filter(Prediction.is_correct.is_(True)).count()
     
     # Last 30 days
     thirty_days_ago = utcnow() - timedelta(days=30)
     last_30_query = query.filter(Prediction.created_at >= thirty_days_ago)
     last_30_total = last_30_query.count()
-    last_30_correct = last_30_query.filter(Prediction.is_correct == True).count()
+    last_30_correct = last_30_query.filter(Prediction.is_correct.is_(True)).count()
     
     # Confidence-based accuracy
     high_conf_total = 0

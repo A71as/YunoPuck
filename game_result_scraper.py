@@ -2,13 +2,11 @@
 Automated NHL Game Result Scraper
 Fetches completed game results and updates prediction accuracy
 """
-import asyncio
 import schedule
 import time
 from datetime import datetime, timedelta
-from typing import List, Dict, Optional
+from typing import List, Dict
 from database import get_db, Prediction, update_accuracy_stats
-from sqlalchemy.orm import Session
 import logging
 
 from api_utils import fetch_json

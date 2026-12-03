@@ -4,7 +4,7 @@ Token bucket algorithm for API request throttling
 """
 import time
 from typing import Dict, Callable
-from fastapi import Request, Response
+from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 from collections import defaultdict

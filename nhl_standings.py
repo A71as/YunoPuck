@@ -20,8 +20,8 @@ RECORD_FIELDS = ("wins", "losses", "ot_losses", "games_played", "points", "point
                  "streak", "last_10", "home_record", "road_record")
 
 
-def _wlo(w, l, o) -> str:
-    return f"{w}-{l}-{o}"
+def _wlo(wins, losses, ot) -> str:
+    return f"{wins}-{losses}-{ot}"
 
 
 def record_from_row(row: Dict) -> Dict:

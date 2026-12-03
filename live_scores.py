@@ -4,10 +4,9 @@ Fetches real-time game scores and status updates
 Handles prediction locking when games start
 """
 import asyncio
-from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple
-from database import get_db, Prediction
-from sqlalchemy.orm import Session
+from datetime import datetime
+from typing import Dict, List, Optional
+from database import Prediction
 import logging
 
 from api_utils import HTTPStatusError, fetch_json_async
@@ -194,7 +193,7 @@ class LiveScoreService:
             url = f"{self.base_url}/game/{game_id}/summary"
             try:
                 data = await fetch_json_async(url, timeout=10)
-            except HTTPStatusError as e:
+            except HTTPStatusError:
                 return None
 
 

@@ -7,7 +7,6 @@ so a module that bypasses api_utils fails the test instead of going online.
 """
 import ast
 import asyncio
-import io
 import json
 import logging
 from pathlib import Path
@@ -243,7 +242,7 @@ def test_setup_logging_json_emits_parseable_json(restore_root_logging, capsys):
 
     logging.getLogger("puckiq.test").info("ingested games", extra={"games": 12})
 
-    lines = [l for l in capsys.readouterr().out.splitlines() if "ingested games" in l]
+    lines = [line for line in capsys.readouterr().out.splitlines() if "ingested games" in line]
     assert lines, "expected the log line on stdout"
     record = json.loads(lines[-1])
     assert record["message"] == "ingested games"

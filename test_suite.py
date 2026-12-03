@@ -5,7 +5,7 @@ Tests for validators, caching, API utilities, and core logic
 import pytest
 import sys
 from pathlib import Path
-from datetime import datetime, timedelta, date
+from datetime import timedelta, date
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent))
@@ -17,9 +17,8 @@ from validators import (
     GameAnalysisRequest,
     UserRegistrationRequest
 )
-from caching import LRUCache, PredictionCache, CacheEntry
+from caching import LRUCache, PredictionCache
 from api_utils import RetryConfig, retry_with_backoff
-from exceptions import ValidationException
 import time
 
 

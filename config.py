@@ -2,7 +2,6 @@
 Application Configuration Management
 Centralized configuration with validation and environment support
 """
-import os
 from typing import Optional
 from pydantic import BaseSettings, validator, Field
 from dotenv import load_dotenv

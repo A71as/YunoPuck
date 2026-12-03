@@ -3,9 +3,8 @@ Input Validation and Sanitization Utilities
 Data validation, sanitization, and parsing helpers
 """
 from datetime import datetime, date, timedelta
-from typing import Optional, List
+from typing import Optional
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
-import re
 import logging
 
 logger = logging.getLogger(__name__)

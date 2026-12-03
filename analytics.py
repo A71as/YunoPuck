@@ -3,12 +3,10 @@ Analytics and visualization endpoints for SkateIQ
 Provides data for charts and statistical insights
 """
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import func, desc
-from database import get_db, Prediction, User
-from fastapi import Depends, HTTPException
-import calendar
+from database import Prediction
+from fastapi import HTTPException
 
 def get_accuracy_trends(db: Session, days: int = 30, user_id: Optional[int] = None) -> Dict:
     """Get accuracy trends over time"""

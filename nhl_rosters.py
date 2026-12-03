@@ -7,7 +7,7 @@ TTL. When the endpoint fails, no names are returned (never placeholders).
 """
 import logging
 from datetime import datetime, timedelta
-from typing import Dict, Optional, Tuple
+from typing import Dict, Tuple
 
 from api_utils import fetch_json
 

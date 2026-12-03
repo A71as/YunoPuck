@@ -5,7 +5,7 @@ Retry logic, timeouts, and error handling for external APIs
 import asyncio
 import aiohttp
 import requests
-from typing import Optional, Dict, Any, Callable
+from typing import Optional, Dict, Any
 from functools import wraps
 import time
 import logging
@@ -395,7 +395,7 @@ def circuit_breaker(failure_threshold: int = 5, timeout: int = 60):
                 failures = 0
                 return result
             
-            except Exception as e:
+            except Exception:
                 failures += 1
                 last_failure_time = time.time()
                 

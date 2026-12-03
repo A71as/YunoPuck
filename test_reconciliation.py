@@ -211,7 +211,7 @@ def test_lock_check_finds_the_stored_prediction(db, monkeypatch):
 
     locks = asyncio.run(LiveScoreService().check_prediction_locks())
 
-    lock = next(l for l in locks if l["home_team"] == "New Jersey Devils")
+    lock = next(entry for entry in locks if entry["home_team"] == "New Jersey Devils")
     assert lock["away_team"] == "San Jose Sharks"
     assert lock["predictions_count"] == 1
     assert lock["is_locked"] is True  # the game is final

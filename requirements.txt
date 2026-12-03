@@ -49,6 +49,7 @@ faker>=20.0.0  # Generate fake data for tests
 # Code Quality
 black>=23.11.0  # Code formatting
 flake8>=6.1.0  # Linting
+ruff>=0.6.0  # Linting (used by CI)
 mypy>=1.7.0  # Type checking
 isort>=5.12.0  # Import sorting
 

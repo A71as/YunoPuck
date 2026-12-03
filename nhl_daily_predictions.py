@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Depends, Query, WebSocket, WebSocketDisconnect, BackgroundTasks
+from fastapi import FastAPI, HTTPException, Depends, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
@@ -11,12 +11,11 @@ from datetime import datetime, timedelta
 from api_utils import fetch_json
 from logging_config import setup_logging
 from nhl_rosters import RosterService, default_rosters
+from nhl_html import get_html_template
 from teams import canonical_name, game_date_str, team_abbrev
 from openai import OpenAI
 from dotenv import load_dotenv
 import hashlib
-import json
-from pathlib import Path
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -32,7 +31,7 @@ from game_result_scraper import run_scheduler
 import threading
 
 # Database and auth imports
-from database import get_db, Prediction, AccuracyStats, User, update_accuracy_stats, SessionLocal
+from database import get_db, Prediction, User, update_accuracy_stats
 from auth import (
     get_current_user, 
     require_current_user, 
@@ -150,11 +149,11 @@ class ConnectionManager:
         self.active_connections.remove(websocket)
 
     async def broadcast(self, message: dict):
-        for connection in self.active_connections:
+        # Iterate over a copy: disconnected clients are removed from the list inside the loop
+        for connection in list(self.active_connections):
             try:
                 await connection.send_json(message)
-            except:
-                # Remove disconnected clients
+            except Exception:
                 self.active_connections.remove(connection)
 
 manager = ConnectionManager()
@@ -362,8 +361,8 @@ def heuristic_probabilities(home_stats: Dict, away_stats: Dict) -> tuple:
 
     def last10_winpct(s):
         try:
-            w, l, o = (float(x) for x in str(s.get("last_10")).split("-"))
-            return w / max(1.0, w + l + o)
+            wins, losses, ot = (float(x) for x in str(s.get("last_10")).split("-"))
+            return wins / max(1.0, wins + losses + ot)
         except (TypeError, ValueError):
             return 0.5
 
@@ -602,9 +601,7 @@ CRITICAL FORMATTING RULES:
             analysis_text = self._extract_analysis_text(analysis)
 
             # Fallback simple model if parsing failed (e.g., 50/50 with no confidence)
-            used_fallback = False
             if (h_prob, a_prob) == (50, 50) and conf is None:
-                used_fallback = True
                 h_prob, a_prob = heuristic_probabilities(home_stats, away_stats)
                 # derive a simple confidence from margin
                 margin = abs(h_prob - a_prob)
@@ -731,9 +728,7 @@ Data sources: NHL standings (records, last 10, streak, home/road), MoneyPuck.com
 # Initialize analyzer
 analyzer = MatchupAnalyzer(client) if client else None
 
-# Setup routes directly in this file to avoid circular imports
-from fastapi.responses import HTMLResponse
-from nhl_html import get_html_template
+# Routes are defined in this file (nhl_html / analytics_html only hold page templates)
 
 @app.get("/", response_class=HTMLResponse)
 async def root():
@@ -881,7 +876,7 @@ async def analyze_matchup(request: dict):
                 db = SessionLocal()
                 try:
                     existing = store_prediction(db, home_team, away_team, game_date, result)
-                    logger.info(f"📊 Stored prediction in database")
+                    logger.info("📊 Stored prediction in database")
 
                     # Add lock status and live scores to result
                     if existing:
@@ -895,7 +890,7 @@ async def analyze_matchup(request: dict):
                 finally:
                     db.close()
         
-        logger.info(f"✅ Analysis complete!")
+        logger.info("✅ Analysis complete!")
         return result
     except Exception as e:
         logger.exception(f"❌ Error during analysis: {str(e)}")
@@ -946,10 +941,10 @@ async def get_accuracy_stats(db: Session = Depends(get_db)):
         worst_teams = json.loads(stats.worst_teams) if stats.worst_teams else []
         
         # Get locked predictions count
-        locked_count = db.query(Prediction).filter(Prediction.is_locked == True).count()
+        locked_count = db.query(Prediction).filter(Prediction.is_locked.is_(True)).count()
         pending_count = db.query(Prediction).filter(
             Prediction.is_correct.is_(None),
-            Prediction.is_locked == False
+            Prediction.is_locked.is_(False)
         ).count()
         
         return {
