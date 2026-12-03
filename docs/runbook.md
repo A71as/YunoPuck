@@ -45,6 +45,8 @@ docker compose -f infra/docker-compose.yml --env-file .env up -d --build
 
 ## Run it on the droplet (D24)
 
+Step-by-step for the parts only you can do (accounts, keys, DNS, cutover): `docs/droplet-setup-guide.md`.
+
 One Digital Ocean droplet runs `infra/docker-compose.prod.yml`: Airflow, the DuckDB warehouse, the app's Postgres
 and the app behind Caddy (HTTPS). The raw lake is AWS S3. Only 80/443 are public; Postgres and the Airflow UI are on
 the droplet's 127.0.0.1 (`ssh -L 8080:127.0.0.1:8080 root@<droplet>`, then http://localhost:8080).
