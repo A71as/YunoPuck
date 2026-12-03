@@ -4,6 +4,17 @@ Goal: refactor the SkateIQ prediction app (github.com/A71as/SkateIQ) into **Puck
 
 State lives in this file. A fresh session should be able to continue from it alone.
 
+## Where we are (2026-12-03, handoff to another device)
+
+- Branch `puckiq-pipeline`, pushed to GitHub (not merged; `main` deploys). Clone, then `git checkout puckiq-pipeline`.
+- Last check on this machine: `pytest` 254 passed, 1 skipped; `ruff` clean; `dbt build` 49/49.
+- Next tasks I can do without the user: T0.5 rename, T1.1 Docker Compose, T3.5 sqlfluff + `dbt parse` in CI, T2.2, T2.4 MoneyPuck (read its terms first), T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
+- Waiting on the user: T4.3 Discord webhook, T1.2 AWS bucket, T0.9 droplet, T5.5 Anthropic key (only if chosen).
+- Not in git, so a new device starts without them:
+  - `lake/` (2.5 GB raw JSON) and `warehouse/` (DuckDB). Either copy both folders over, or re-land with `python -m puckiq.ingest backfill --season ...` (polite rate: about 3.5 hours for all 21 seasons) and rebuild.
+  - **The live forward test (`marts.forward_predictions`) exists only in this machine's `warehouse/`, and it can't be regenerated.** Copy the warehouse file before running the forecast anywhere else, and run the daily forecast on one machine only.
+  - `ml/artifacts/*.pkl` (retrain with `python -m puckiq.ml.xg --select ...`), `.env` (copy `.env.example`, fill it in yourself), and `private/` (resumes and the job posting, deliberately never committed; carry them by hand).
+
 ## Protocol (one task per iteration)
 
 1. Read this file. Pick the first task whose status is `open` and whose dependencies are `done`.
