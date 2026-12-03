@@ -1,5 +1,5 @@
 """
-Database configuration and models for SkateIQ
+Database configuration and models for PuckIQ
 PostgreSQL + SQLAlchemy ORM
 """
 from sqlalchemy import create_engine, Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text
@@ -355,6 +355,6 @@ def update_accuracy_stats(db, user_id=None):
 
 
 if __name__ == "__main__":
-    print("🗄️  Initializing SkateIQ Database...")
+    print("🗄️  Initializing PuckIQ Database...")
     init_db()
     print("✅ Done!")

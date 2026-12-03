@@ -170,7 +170,7 @@ class APIClient:
         self.max_retries = max_retries
         self.session = requests.Session()
         self.session.headers.update({
-            "User-Agent": "SkateIQ/3.0.0",
+            "User-Agent": "PuckIQ/0.1",
             "Accept": "application/json"
         })
     

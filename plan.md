@@ -8,7 +8,8 @@ State lives in this file. A fresh session should be able to continue from it alo
 
 - Branch `puckiq-pipeline`, pushed to GitHub (not merged; `main` deploys). Clone, then `git checkout puckiq-pipeline`.
 - Last check on this machine: `pytest` 254 passed, 1 skipped; `ruff` clean; `dbt build` 49/49.
-- Next tasks I can do without the user: T0.5 rename, T1.1 Docker Compose, T3.5 sqlfluff + `dbt parse` in CI, T2.2, T2.4 MoneyPuck (read its terms first), T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
+- 2026-12-03, second device (`C:\Users\lizal\SkateIQ`, Python 3.14.5, fresh `.venv`, no `lake/` or `warehouse/` copied yet): preflight `254 passed, 1 skipped, 1 warning` (the warning is new: Starlette deprecates `httpx` in its TestClient on this machine's newer versions). T0.5 done here: `260 passed, 1 skipped, 1 warning`. `metrics.md` was not regenerated (it needs the warehouse).
+- Next tasks I can do without the user: T1.1 Docker Compose, T3.5 sqlfluff + `dbt parse` in CI, T2.2, T2.4 MoneyPuck (read its terms first), T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
 - Waiting on the user: T4.3 Discord webhook, T1.2 AWS bucket, T0.9 droplet, T5.5 Anthropic key (only if chosen).
 - Not in git, so a new device starts without them:
   - `lake/` (2.5 GB raw JSON) and `warehouse/` (DuckDB). Either copy both folders over, or re-land with `python -m puckiq.ingest backfill --season ...` (polite rate: about 3.5 hours for all 21 seasons) and rebuild.
@@ -154,7 +155,7 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 - T0.2b `done` (after T0.2a) Pydantic v2 and warnings: move `@validator` → `@field_validator` and `class Config` → `model_config` in `validators.py` and `config.py`, `declarative_base` import → `sqlalchemy.orm`, set `asyncio_default_fixture_loop_scope`, replace `datetime.utcnow()` in `database.py` (column defaults and `update_accuracy_stats`, surfaced in T0.2g) and `auth.py` (token expiry, surfaced in T0.2d), replace FastAPI `@app.on_event("startup"/"shutdown")` with a lifespan handler (surfaced once tests imported the app in T0.2e). Goal: bare `pytest` reports 0 warnings (T0.1 baseline: 9; after T0.2e: 17; after T0.2g: 47; after T0.2d: 183, almost all `utcnow()` from auth and user creation).
 - T0.3 `done` (after T0.2; README endpoint fixes moved into T0.7, which rewrites the README) Hygiene: set the local git author name, untrack and ignore `skateiq.db`, consolidate `CODE_AUDIT_REPORT.md`, `FEATURES.md`, `IMPLEMENTATION_GUIDE.md`, `DOCKER_QUICKSTART.md`, `DEPLOYMENT.md` into `docs/`, remove dead files, add the missing LICENSE file the README refers to, fix README endpoint inconsistencies.
 - T0.4 `done` (narrowed by D16: pipeline package + pyproject now; moving the existing app files waits for T4.5) Restructure into the `src/puckiq/` layout with `pyproject.toml`; move code without changing behavior; tests stay green.
-- T0.5 `open` (after T0.4) Rename SkateIQ to PuckIQ in code, config (`APP_NAME`), docs and Docker names. Remote repo rename goes to the Human queue.
+- T0.5 `done` (2026-12-03; code, config, local Compose and current docs; deploy files and identifiers tied to outside systems or existing data keep the old name, see Log) (after T0.4) Rename SkateIQ to PuckIQ in code, config (`APP_NAME`), docs and Docker names. Remote repo rename goes to the Human queue.
 - T0.6 `done` (workflow written and checked locally; first real run happens when the user pushes) CI: GitHub Actions running `ruff` and `pytest` on every push to the branch. Add a new workflow file; never edit `deploy.yml`, which deploys to Digital Ocean on any push to `main` (so merging this branch into `main` is a deploy and goes to the Human queue).
 - T0.7 `done` (after T0.3; **jumps the queue per D5: do T0.2 → T0.3 → T0.7 before anything else**) Pre-apply README: describe what PuckIQ does today (ingest, validate, reconcile, test), with a simple diagram, plus a Roadmap section (S3, DuckDB, dbt, Airflow, Discord DQ alerts, xG, trained win-probability model replacing the GPT-4o percentages). Say plainly that today's percentages are GPT-generated and are being replaced (D7). Claims only what T0.2 confirmed.
 - T0.9 `human` (after T0.3, per D9) Create a new Digital Ocean droplet (the user does the signup and billing), add the deploy secrets to GitHub, and deploy `docker-compose.prod.yml`. Delete `render.yaml` in the same change. Needs the user's OK before any push to `main`.
@@ -220,7 +221,7 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 
 ## Human queue
 
-- GitHub repo rename (SkateIQ to PuckIQ) and any Digital Ocean or Render changes.
+- GitHub repo rename (SkateIQ to PuckIQ) and any Digital Ocean or Render changes. After the repo rename, the T0.5 leftovers can follow: the GitHub URL in `api_utils.USER_AGENT` (and the allowlist in `tests/test_rename.py`), the Docker Hub image `aoa29/skateiq`, the server path `/opt/skateiq` and webhook `deploy-skateiq` (best done on the new droplet, T0.9), and the deploy files.
 - Any merge into `main` (it triggers the Digital Ocean deploy).
 - AWS bucket and IAM credentials (T1.2). Type them yourself.
 - Snowflake trial signup and credentials, only for the optional T6.4. Type them yourself.
@@ -239,6 +240,16 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-03 · T0.5 · rename SkateIQ to PuckIQ
+
+User: "read plan.md and pick up from the handoff" (second device).
+- Test-first (`tests/test_rename.py`, 6 tests, all red first for the expected reason): no "SkateIQ" in tracked files outside an allowlist; `APP_NAME` default is PuckIQ in `config.py` and `.env.example`; `exceptions.PuckIQException` is the base class (no `SkateIQException` left); both HTML page titles start with PuckIQ; no link to `A71as/PuckIQ`, a repo that doesn't exist yet.
+- Renamed: `APP_NAME`, module docstrings, page titles and headings (`nhl_html`, `analytics_html`, `test_live_scores.html`), the old User-Agent `SkateIQ/3.0.0` to `PuckIQ/0.1` (matching `USER_AGENT`), the logger `skateiq.requests` to `puckiq.requests`, the exception base class, the example log file, and the local `docker-compose.yml` container names.
+- Kept on purpose (allowlisted in the test, with reasons): the GitHub URL (repo rename is in the Human queue), `skateiq.db` (existing local SQLite file), the Postgres db/user `skateiq`/`skateiq_user` (renaming orphans existing volumes), and the deploy files `deploy.yml`, `deploy.sh`, `deploy-webhook.sh`, `docker-compose.prod.yml`, `render.yaml` (no deploy changes without the user's OK; they also hold the server path `/opt/skateiq`, the webhook `deploy-skateiq` and the Docker Hub image `aoa29/skateiq`). Docs already labeled "SkateIQ era" stay as history.
+- Red-green: a blanket replace also rewrote the User-Agent's GitHub URL to `A71as/PuckIQ`, a dead link. Caught on diff review, so I reverted it and added the link test; putting the bad URL back failed that test (`1 failed, 5 passed`), and restoring it passed (`6 passed`).
+- Finding (not fixed, pre-existing): `config.py` can't be imported on pydantic v2 (`PydanticImportError: BaseSettings has been moved to the pydantic-settings package`). Nothing imports it, so the app is unaffected; the test reads its source instead. Fix or delete it when the settings get consolidated.
+- Evidence: bare `pytest` → `260 passed, 1 skipped, 1 warning`; `ruff check .` → `All checks passed!`.
 
 ### 2026-12-03 · T6.3 · resume updated from metrics.md (source only; PDF pending)
 

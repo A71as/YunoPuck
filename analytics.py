@@ -1,5 +1,5 @@
 """
-Analytics and visualization endpoints for SkateIQ
+Analytics and visualization endpoints for PuckIQ
 Provides data for charts and statistical insights
 """
 from datetime import datetime, timedelta

@@ -1,13 +1,13 @@
 """
 Custom Exception Classes
-Structured error handling for SkateIQ application
+Structured error handling for PuckIQ application
 """
 from typing import Optional, Dict, Any
 from fastapi import HTTPException, status
 
 
-class SkateIQException(Exception):
-    """Base exception for SkateIQ application"""
+class PuckIQException(Exception):
+    """Base exception for PuckIQ application"""
     
     def __init__(self, message: str, details: Optional[Dict[str, Any]] = None):
         self.message = message
@@ -15,12 +15,12 @@ class SkateIQException(Exception):
         super().__init__(self.message)
 
 
-class DatabaseException(SkateIQException):
+class DatabaseException(PuckIQException):
     """Database-related errors"""
     pass
 
 
-class APIException(SkateIQException):
+class APIException(PuckIQException):
     """External API-related errors"""
     pass
 
@@ -40,22 +40,22 @@ class OpenAIException(APIException):
     pass
 
 
-class AuthenticationException(SkateIQException):
+class AuthenticationException(PuckIQException):
     """Authentication-related errors"""
     pass
 
 
-class ValidationException(SkateIQException):
+class ValidationException(PuckIQException):
     """Data validation errors"""
     pass
 
 
-class CacheException(SkateIQException):
+class CacheException(PuckIQException):
     """Caching-related errors"""
     pass
 
 
-class RateLimitException(SkateIQException):
+class RateLimitException(PuckIQException):
     """Rate limiting errors"""
     pass
 

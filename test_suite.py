@@ -1,5 +1,5 @@
 """
-Comprehensive Unit Tests for SkateIQ
+Comprehensive Unit Tests for PuckIQ
 Tests for validators, caching, API utilities, and core logic
 """
 import pytest

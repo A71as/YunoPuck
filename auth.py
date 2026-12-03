@@ -1,5 +1,5 @@
 """
-Authentication and security utilities for SkateIQ
+Authentication and security utilities for PuckIQ
 JWT tokens + password hashing with bcrypt
 """
 from datetime import datetime, timedelta, timezone

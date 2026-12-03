@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     """Application settings with validation"""
     
     # Application
-    APP_NAME: str = "SkateIQ"
+    APP_NAME: str = "PuckIQ"
     APP_VERSION: str = "3.0.0"
     ENVIRONMENT: str = Field(default="development", env="ENVIRONMENT")
     DEBUG: bool = Field(default=False, env="DEBUG")

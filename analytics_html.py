@@ -9,7 +9,7 @@ def get_analytics_html_template():
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SkateIQ Analytics — Prediction Performance Dashboard</title>
+    <title>PuckIQ Analytics — Prediction Performance Dashboard</title>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         :root {
@@ -256,7 +256,7 @@ def get_analytics_html_template():
     <div class="container">
         <header>
             <div class="logo">📊</div>
-            <h1>SkateIQ Analytics</h1>
+            <h1>PuckIQ Analytics</h1>
             <p class="subtitle">Prediction Performance Dashboard</p>
         </header>
 

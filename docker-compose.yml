@@ -4,7 +4,7 @@ services:
   # PostgreSQL Database
   postgres:
     image: postgres:15-alpine
-    container_name: skateiq-postgres
+    container_name: puckiq-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-skateiq}
@@ -20,10 +20,10 @@ services:
       timeout: 5s
       retries: 5
 
-  # SkateIQ Application
+  # PuckIQ Application
   app:
     build: .
-    container_name: skateiq-app
+    container_name: puckiq-app
     restart: unless-stopped
     depends_on:
       postgres:

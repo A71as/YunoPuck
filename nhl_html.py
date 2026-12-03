@@ -5,7 +5,7 @@ def get_html_template():
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SkateIQ — Daily NHL Predictions</title>
+    <title>PuckIQ — Daily NHL Predictions</title>
     <style>
         :root {
             --bg-primary: #f5f5f7;
@@ -686,7 +686,7 @@ def get_html_template():
     <div class="container">
         <header>
             <div class="logo">🏒</div>
-            <h1>SkateIQ</h1>
+            <h1>PuckIQ</h1>
             <p class="subtitle">AI-Powered NHL Matchup Predictions</p>
         </header>
 
