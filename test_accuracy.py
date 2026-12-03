@@ -1,56 +1,54 @@
-#!/usr/bin/env python3
 """
-Quick test script to debug the accuracy endpoint
+T0.2a: accuracy statistics, asserted on a throwaway database.
+
+Replaces the old script-style test, which caught every exception and returned
+True/False, so it could never fail (and read a non-existent attribute).
 """
-import sys
-import traceback
-from database import init_db, get_db, get_or_create_overall_stats, update_accuracy_stats
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
-def test_accuracy_endpoint():
-    try:
-        print("Testing accuracy endpoint logic...")
-        
-        # Initialize database
-        init_db()
-        print("✓ Database initialized")
-        
-        # Get database session
-        db = next(get_db())
-        print("✓ Database session created")
-        
-        # Get stats
-        stats = get_or_create_overall_stats(db)
-        print(f"✓ Stats retrieved: {stats.total_predictions} total, {stats.accuracy_percentage}% accuracy")
-        
-        # Update stats
-        update_accuracy_stats(db)
-        print("✓ Stats updated")
-        
-        # Refresh and check
-        db.refresh(stats)
-        print(f"✓ Final stats: {stats.total_predictions} total, {stats.accuracy_percentage}% accuracy")
-        
-        # Test response format
-        response = {
-            "success": True,
-            "total_predictions": stats.total_predictions,
-            "correct_predictions": stats.correct_predictions,
-            "accuracy_percentage": round(stats.accuracy_percentage, 1),
-            "last_7_days_accuracy": round(stats.last_7_days_accuracy or 0, 1),
-            "last_30_days_accuracy": round(stats.last_30_days_accuracy or 0, 1),
-        }
-        print(f"✓ Response format: {response}")
-        
-        db.close()
-        print("✓ Test completed successfully!")
-        
-    except Exception as e:
-        print(f"✗ Error: {e}")
-        traceback.print_exc()
-        return False
-    
-    return True
+import database
 
-if __name__ == "__main__":
-    success = test_accuracy_endpoint()
-    sys.exit(0 if success else 1)
+
+@pytest.fixture
+def db(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'acc.db'}")
+    database.Base.metadata.create_all(bind=engine)
+    session = sessionmaker(bind=engine)()
+    yield session
+    session.close()
+    engine.dispose()
+
+
+def add(db, home, away, confidence, predicted, actual=None):
+    db.add(database.Prediction(
+        home_team=home, away_team=away, game_date="2026-12-01", home_prob=60, away_prob=40,
+        confidence=confidence, predicted_winner=predicted, actual_winner=actual,
+        is_correct=None if actual is None else predicted == actual,
+    ))
+    db.commit()
+
+
+def test_accuracy_counts_only_resolved_predictions(db):
+    add(db, "New Jersey Devils", "San Jose Sharks", 8, "home", "home")    # correct, high confidence
+    add(db, "Los Angeles Kings", "Vegas Golden Knights", 3, "away", "home")  # wrong, low confidence
+    add(db, "Detroit Red Wings", "Calgary Flames", 6, "home")             # unresolved
+
+    database.update_accuracy_stats(db)
+    stats = database.get_or_create_overall_stats(db)
+
+    assert (stats.total_predictions, stats.correct_predictions) == (2, 1)
+    assert stats.accuracy_percentage == 50.0
+    assert (stats.high_confidence_total, stats.high_confidence_correct) == (1, 1)
+    assert (stats.low_confidence_total, stats.low_confidence_correct) == (1, 0)
+    assert stats.medium_confidence_total == 0
+
+
+def test_accuracy_is_zero_with_no_resolved_predictions(db):
+    add(db, "New Jersey Devils", "San Jose Sharks", 7, "home")
+
+    database.update_accuracy_stats(db)
+    stats = database.get_or_create_overall_stats(db)
+
+    assert (stats.total_predictions, stats.accuracy_percentage) == (0, 0)

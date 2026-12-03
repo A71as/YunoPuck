@@ -3,9 +3,8 @@ Database configuration and models for SkateIQ
 PostgreSQL + SQLAlchemy ORM
 """
 from sqlalchemy import create_engine, Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker, relationship
-from datetime import datetime
+from sqlalchemy.orm import declarative_base, sessionmaker, relationship
+from datetime import datetime, timezone
 import logging
 import os
 from dotenv import load_dotenv
@@ -13,6 +12,11 @@ from dotenv import load_dotenv
 load_dotenv()
 
 logger = logging.getLogger(__name__)
+
+
+def utcnow() -> datetime:
+    """Current UTC time as a naive datetime (how the DateTime columns store it)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 # Database URL - supports both PostgreSQL and SQLite for development
 DATABASE_URL = os.getenv(
@@ -53,8 +57,8 @@ class User(Base):
     is_active = Column(Boolean, default=True)
     is_premium = Column(Boolean, default=False)
     is_admin = Column(Boolean, default=False, nullable=False)  # may write results/locks, run admin jobs
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
     
     # Relationships
     predictions = relationship("Prediction", back_populates="user")
@@ -98,8 +102,8 @@ class Prediction(Base):
     is_correct = Column(Boolean, nullable=True)
     
     # Metadata
-    created_at = Column(DateTime, default=datetime.utcnow, index=True)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow, index=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
     
     # Relationships
     user = relationship("User", back_populates="predictions")
@@ -139,7 +143,7 @@ class AccuracyStats(Base):
     worst_teams = Column(Text, nullable=True)  # Teams with lowest prediction accuracy
     
     # Metadata
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
     
     def __repr__(self):
         return f"<AccuracyStats(user_id={self.user_id}, accuracy={self.accuracy_percentage}%)>"
@@ -197,13 +201,13 @@ def update_accuracy_stats(db, user_id=None):
     accuracy = round((correct / total * 100) if total > 0 else 0, 1)
     
     # Last 7 days
-    seven_days_ago = datetime.utcnow() - timedelta(days=7)
+    seven_days_ago = utcnow() - timedelta(days=7)
     last_7_query = query.filter(Prediction.created_at >= seven_days_ago)
     last_7_total = last_7_query.count()
     last_7_correct = last_7_query.filter(Prediction.is_correct == True).count()
     
     # Last 30 days
-    thirty_days_ago = datetime.utcnow() - timedelta(days=30)
+    thirty_days_ago = utcnow() - timedelta(days=30)
     last_30_query = query.filter(Prediction.created_at >= thirty_days_ago)
     last_30_total = last_30_query.count()
     last_30_correct = last_30_query.filter(Prediction.is_correct == True).count()
@@ -284,7 +288,7 @@ def update_accuracy_stats(db, user_id=None):
     stats.low_confidence_correct = low_conf_correct
     stats.best_teams = best_teams
     stats.worst_teams = worst_teams
-    stats.updated_at = datetime.utcnow()
+    stats.updated_at = utcnow()
     
     db.commit()
     db.refresh(stats)

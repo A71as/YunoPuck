@@ -29,8 +29,9 @@ class LiveScoreService:
             "FINAL": "Final"      # Game final
         }
     
-    async def get_live_scores(self, date: str) -> List[Dict]:
-        """Fetch live scores for games on a specific date"""
+    async def get_live_scores(self, date: Optional[str] = None) -> List[Dict]:
+        """Fetch live scores for games on a date (YYYY-MM-DD; default today)"""
+        date = date or datetime.now().strftime('%Y-%m-%d')
         try:
             url = f"{self.base_url}/score/{date}"
             try:

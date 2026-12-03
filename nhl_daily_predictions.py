@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 # Live scores import
 from live_scores import LiveScoreService, LiveScoreUpdater
@@ -158,11 +159,32 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Start the live score updater and the daily result scraper; stop the updater on shutdown."""
+    global live_score_updater
+
+    logger.info("🚀 Starting live score updater...")
+    live_score_updater = LiveScoreUpdater(live_score_service, manager)
+    asyncio.create_task(live_score_updater.start_monitoring())
+
+    logger.info("📅 Starting daily result scraper scheduler...")
+    threading.Thread(target=run_scheduler, daemon=True).start()
+    logger.info("✅ Daily scraper will run automatically at 2:00 AM every day")
+
+    yield
+
+    if live_score_updater:
+        logger.info("🛑 Stopping live score updater...")
+        await live_score_updater.stop_monitoring()
+
+
 # Create FastAPI app
 app = FastAPI(
     title="NHL Daily Predictions powered by MoneyPuck",
     description="AI-powered NHL game predictions with advanced analytics from MoneyPuck.com",
-    version="3.0.0"
+    version="3.0.0",
+    lifespan=lifespan,
 )
 
 # CORS middleware
@@ -173,31 +195,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# Application startup and shutdown events
-@app.on_event("startup")
-async def startup_event():
-    """Initialize live score updater and daily scraper on startup"""
-    global live_score_updater
-    
-    # Start live score monitoring
-    logger.info("🚀 Starting live score updater...")
-    live_score_updater = LiveScoreUpdater(live_score_service, manager)
-    asyncio.create_task(live_score_updater.start_monitoring())
-    
-    # Start daily result scraper in background thread
-    logger.info("📅 Starting daily result scraper scheduler...")
-    scraper_thread = threading.Thread(target=run_scheduler, daemon=True)
-    scraper_thread.start()
-    logger.info("✅ Daily scraper will run automatically at 2:00 AM every day")
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """Clean shutdown of live score updater"""
-    global live_score_updater
-    if live_score_updater:
-        logger.info("🛑 Stopping live score updater...")
-        await live_score_updater.stop_monitoring()
 
 class MatchupRequest(BaseModel):
     home_team: str

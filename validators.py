@@ -4,7 +4,7 @@ Data validation, sanitization, and parsing helpers
 """
 from datetime import datetime, date, timedelta
 from typing import Optional, List
-from pydantic import BaseModel, validator, Field
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 import re
 import logging
 
@@ -159,7 +159,8 @@ class GameAnalysisRequest(BaseModel):
     away_team: str = Field(..., min_length=1, max_length=100)
     game_date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     
-    @validator("home_team", "away_team")
+    @field_validator("home_team", "away_team")
+    @classmethod
     def validate_team_names(cls, v):
         """Validate and normalize team names"""
         normalized = TeamValidator.normalize_team_name(v)
@@ -167,7 +168,8 @@ class GameAnalysisRequest(BaseModel):
             raise ValueError(f"Invalid team name: {v}")
         return normalized
     
-    @validator("game_date")
+    @field_validator("game_date")
+    @classmethod
     def validate_date(cls, v):
         """Validate game date"""
         if v and not DateValidator.validate_date_string(v):
@@ -181,14 +183,16 @@ class UserRegistrationRequest(BaseModel):
     email: str = Field(..., pattern=r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
     password: str = Field(..., min_length=8, max_length=128)
     
-    @validator("username")
+    @field_validator("username")
+    @classmethod
     def validate_username(cls, v):
         """Validate username"""
         if v.lower() in ["admin", "root", "system", "anonymous"]:
             raise ValueError("Username not allowed")
         return v
     
-    @validator("password")
+    @field_validator("password")
+    @classmethod
     def validate_password(cls, v):
         """Validate password strength"""
         if len(v) < 8:
@@ -210,7 +214,8 @@ class PredictionUpdateRequest(BaseModel):
     actual_home_score: int = Field(..., ge=0, le=20)
     actual_away_score: int = Field(..., ge=0, le=20)
     
-    @validator("actual_home_score", "actual_away_score")
+    @field_validator("actual_home_score", "actual_away_score")
+    @classmethod
     def validate_scores(cls, v):
         """Validate score values"""
         if v < 0:
@@ -225,16 +230,19 @@ class DateRangeRequest(BaseModel):
     start_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
     end_date: str = Field(..., pattern=r"^\d{4}-\d{2}-\d{2}$")
     
-    @validator("start_date", "end_date")
+    @field_validator("start_date", "end_date")
+    @classmethod
     def validate_dates(cls, v):
         """Validate date format"""
         if not DateValidator.validate_date_string(v):
             raise ValueError("Invalid date format. Use YYYY-MM-DD")
         return v
     
-    @validator("end_date")
-    def validate_date_range(cls, v, values):
+    @field_validator("end_date")
+    @classmethod
+    def validate_date_range(cls, v, info: ValidationInfo):
         """Validate date range is logical"""
+        values = info.data
         if "start_date" in values:
             start = datetime.strptime(values["start_date"], "%Y-%m-%d")
             end = datetime.strptime(v, "%Y-%m-%d")
