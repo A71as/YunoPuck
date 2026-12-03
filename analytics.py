@@ -247,17 +247,18 @@ def get_home_away_analysis(db: Session, user_id: Optional[int] = None) -> Dict:
                 if pred.is_correct:
                     away_stats["correct"] += 1
         
-        home_accuracy = (home_stats["correct"] / home_stats["total"] * 100) if home_stats["total"] > 0 else 0
-        away_accuracy = (away_stats["correct"] / away_stats["total"] * 100) if away_stats["total"] > 0 else 0
-        
+        # None (JSON null) when nothing is graded yet: 0 would read as "always wrong".
+        def accuracy(stats):
+            return round(stats["correct"] / stats["total"] * 100, 1) if stats["total"] > 0 else None
+
         return {
             "home_predictions": {
-                "accuracy": round(home_accuracy, 1),
+                "accuracy": accuracy(home_stats),
                 "total": home_stats["total"],
                 "correct": home_stats["correct"]
             },
             "away_predictions": {
-                "accuracy": round(away_accuracy, 1),
+                "accuracy": accuracy(away_stats),
                 "total": away_stats["total"],
                 "correct": away_stats["correct"]
             }

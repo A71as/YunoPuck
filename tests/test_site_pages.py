@@ -167,6 +167,28 @@ def test_accuracy_api_keeps_the_shape_the_predictions_page_reads(client, tmp_pat
     assert "data.overall" in js and "data.time_based.last_7_days" in js
 
 
+def test_home_away_accuracy_is_null_until_a_prediction_is_graded(client, app_db):
+    """0 % reads as "always wrong"; with no graded predictions the API says null and the page shows a dash."""
+    import database
+
+    empty = client.get("/api/analytics/home-away").json()
+    assert empty["home_predictions"] == {"accuracy": None, "total": 0, "correct": 0}
+    assert empty["away_predictions"]["accuracy"] is None
+
+    s = app_db()
+    s.add(database.Prediction(home_team="New Jersey Devils", away_team="Ottawa Senators", game_date="2026-12-02",
+                              home_prob=60, away_prob=40, confidence=4, predicted_winner="home",
+                              actual_winner="home", is_correct=True))
+    s.commit()
+    s.close()
+    graded = client.get("/api/analytics/home-away").json()
+    assert graded["home_predictions"] == {"accuracy": 100.0, "total": 1, "correct": 1}
+    assert graded["away_predictions"]["accuracy"] is None
+
+    js = (REPO / "static" / "js" / "analytics.js").read_text(encoding="utf-8")
+    assert "accuracy}%" not in js, "analytics.js prints the raw accuracy with a % sign; null would show 'null%'"
+
+
 def test_model_page_reads_the_served_table_first(client, app_db):
     """T4.5: in production the summary comes from the app database (the image has no warehouse/ folder)."""
     import database

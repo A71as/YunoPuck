@@ -85,6 +85,7 @@
             const statsGrid = document.getElementById('statsGrid');
             
             const currentStreak = streaks.current_streak;
+            const pct = (v) => (v === null || v === undefined ? '–' : `${v}%`);  // no graded predictions yet
             const streakText = currentStreak.type === 'correct' ? 'Correct picks in a row' : currentStreak.type === 'incorrect' ? 'Missed picks in a row' : 'No streak yet';
             
             statsGrid.innerHTML = `
@@ -99,12 +100,12 @@
                     <div class="stat-description">Longest run of correct picks</div>
                 </div>
                 <div class="stat-card">
-                    <div class="stat-value">${homeAway.home_predictions.accuracy}%</div>
+                    <div class="stat-value">${pct(homeAway.home_predictions.accuracy)}</div>
                     <div class="stat-label">Home Accuracy</div>
                     <div class="stat-description">${homeAway.home_predictions.total} predictions</div>
                 </div>
                 <div class="stat-card">
-                    <div class="stat-value">${homeAway.away_predictions.accuracy}%</div>
+                    <div class="stat-value">${pct(homeAway.away_predictions.accuracy)}</div>
                     <div class="stat-label">Away Accuracy</div>
                     <div class="stat-description">${homeAway.away_predictions.total} predictions</div>
                 </div>
