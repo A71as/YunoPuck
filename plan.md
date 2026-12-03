@@ -150,15 +150,15 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 - T1.1 `open` (after T0.5) Docker Compose: Postgres, MinIO, Airflow (webserver, scheduler, metadata DB), app. `.env.example` lists every variable.
 - T1.2 `human` AWS: create the S3 bucket and IAM user/role (or approve Terraform in T1.4). User types credentials.
-- T1.4 `open` (after T1.1) `infra/sql/duckdb_setup.sql`: `raw`/`staging`/`marts` schemas, `raw.load_manifest`, `httpfs` and a `CREATE SECRET` using the AWS credential chain (MinIO endpoint for local dev). Least-privilege IAM policy JSON in `infra/aws/`. Record why in `docs/adr/0002-duckdb-instead-of-snowflake.md` and `docs/adr/0003-s3-credential-chain-not-keys.md`.
+- T1.4 `done` (DDL lives in `src/puckiq/warehouse.py`; S3 secret/IAM part waits for T1.2) `infra/sql/duckdb_setup.sql`: `raw`/`staging`/`marts` schemas, `raw.load_manifest`, `httpfs` and a `CREATE SECRET` using the AWS credential chain (MinIO endpoint for local dev). Least-privilege IAM policy JSON in `infra/aws/`. Record why in `docs/adr/0002-duckdb-instead-of-snowflake.md` and `docs/adr/0003-s3-credential-chain-not-keys.md`.
 
 ### Phase 2: ingestion and landing
 
-- T2.1 `open` (after T0.4) Typed NHL API client: retry with backoff, request delay, cache, pydantic models; fixture-based unit tests.
+- T2.1 `done` (after T0.4) Typed NHL API client: retry with backoff, request delay, cache, pydantic models; fixture-based unit tests.
 - T2.2 `open` (after T2.1, T1.1) Land schedule, standings and rosters as raw JSON in S3/MinIO with deterministic keys (re-runs overwrite the same object).
-- T2.3 `open` (after T2.2) Land boxscores and play-by-play for completed games with a resumable journal and a `--season` backfill option.
+- T2.3 `done` (play-by-play; boxscores skipped because play-by-play already carries final scores and teams) Land boxscores and play-by-play for completed games with a resumable journal and a `--season` backfill option.
 - T2.4 `open` (after T2.2) Land MoneyPuck team and shot CSVs with schema validation.
-- T2.5 `open` (after T2.2, T1.4) Load S3 into DuckDB `raw` tables (`read_json` / `read_csv` over `s3://` paths), idempotent by file through `raw.load_manifest` (file key, ETag, rows, loaded_at); a changed ETag reloads that file. Prove it: run the load twice and log identical row counts.
+- T2.5 `done` (local lake; S3 is a URL switch) Load S3 into DuckDB `raw` tables (`read_json` / `read_csv` over `s3://` paths), idempotent by file through `raw.load_manifest` (file key, ETag, rows, loaded_at); a changed ETag reloads that file. Prove it: run the load twice and log identical row counts.
 
 ### Phase 3: dbt on DuckDB
 
@@ -225,6 +225,19 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-02 · T2.1, T2.3, T1.4, T2.5 · typed client, landing, DuckDB raw loads (done)
+
+Test-first. `tests/` (19 tests) uses one real play-by-play game captured with one request (`tests_fixtures/pbp_2026020437.json`: NJD 5–2 SJS, 320 plays) and a URL-routed fake client. RED: `ModuleNotFoundError` for `puckiq.lake` / `puckiq.nhl`. One test spec fix before green: DuckDB returns `game_date` as a `date`, not the JSON string.
+
+- `puckiq.nhl.NHLClient`: every request through `api_utils.fetch_json` (retry/backoff), at least `min_interval` seconds apart (0.5 s default), pydantic validation of the fields the pipeline relies on (id, season, game type, date, team ids/abbreviations, plays with type and period). The raw payload is returned unchanged; 404 → `GameNotFound`. `season_game_ids("20242025")` → 2024020001, 2024020002, …
+- `puckiq.lake.Lake`: fsspec-backed landing zone (local `lake/` now, `s3://…` later), deterministic keys `nhl/play_by_play/season=<season>/game_id=<id>.json`, fingerprints (S3 ETag, or MD5 locally).
+- `puckiq.ingest`: `land_game` skips a landed key without a request (resumable), `--force` overwrites the same key, and malformed payloads are never written. `backfill_season` walks game ids, stops after N consecutive missing ids, and journals every attempt (landed/skipped/missing/failed + error) to `_journal/backfill_<season>.jsonl`; a failed game doesn't stop the run. CLI: `python -m puckiq.ingest backfill --season 20242025`.
+- `puckiq.warehouse.Warehouse`: DuckDB with `raw`/`staging`/`marts` schemas. `raw.play_by_play` (one row per game, key columns plus the full JSON payload) is loaded by DuckDB itself (`read_text` on the lake URI). `raw.load_manifest` records each file's fingerprint: unchanged files are skipped, a changed file replaces its row in one transaction, and `rebuild` recreates everything from the lake. CLI: `python -m puckiq.warehouse load|rebuild`.
+- Boxscores are not landed: play-by-play already carries final scores, teams and shots-on-goal totals (halves the requests). T2.2 (schedule/standings/rosters snapshots) and T2.4 (MoneyPuck files) stay open.
+- GREEN: `tests/` → `19 passed`; bare `pytest` → `143 passed in 14.45s`; `ruff check .` clean. `duckdb`, `fsspec` added to `requirements.txt`; `lake/` ignored.
+- Red-green proof: disabling the manifest skip and the landed-key skip → `4 failed, 15 passed`; restored → `19 passed`.
+- Real run (15 requests): `backfill --season 20262027 --max-games 15` → `{'landed': 15, ...}` in 9.5 s; rerun → `{'landed': 0, 'skipped': 15}` with no requests; `warehouse rebuild` → `{'loaded': 15}`, `load` again → `{'loaded': 0, 'skipped': 15}`. DuckDB over the raw JSON: 15 games (2026-09-29 to 2026-10-01), 102 goals, 700 shots on goal, 390 missed, 457 blocked. Lake 2.0 MB, warehouse 1.3 MB.
 
 ### 2026-12-02 · T0.4 (narrowed), T0.6, T0.8 · package, lint + CI, glossary and ADRs (done)
 

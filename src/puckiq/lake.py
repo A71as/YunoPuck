@@ -1,0 +1,81 @@
+"""
+The landing zone ("lake"): immutable raw files under deterministic keys.
+
+Backed by fsspec, so the same code writes to a local folder (``lake/``) or to
+S3 / MinIO (``s3://bucket/raw``) by changing the URL. Keys follow the S3
+layout ``source/entity/partition=value/...`` so re-runs overwrite the same
+object instead of creating duplicates.
+"""
+import hashlib
+import json
+import os
+from typing import Any, List
+
+import fsspec
+
+
+class Lake:
+    def __init__(self, url: str, **storage_options):
+        self.url = url.rstrip("/")
+        self.fs, self.root = fsspec.core.url_to_fs(self.url, **storage_options)
+        self.root = self.root.rstrip("/")
+        self.is_local = "file" in (self.fs.protocol if isinstance(self.fs.protocol, tuple) else (self.fs.protocol,))
+
+    # ---- keys -------------------------------------------------------------
+
+    @staticmethod
+    def play_by_play_key(season: str, game_id: int) -> str:
+        return f"nhl/play_by_play/season={season}/game_id={game_id}.json"
+
+    def _path(self, key: str) -> str:
+        return f"{self.root}/{key}"
+
+    def uri(self, key: str) -> str:
+        """Location a reader such as DuckDB can open directly."""
+        if self.is_local:
+            return os.path.abspath(self._path(key)).replace("\\", "/")
+        return self.fs.unstrip_protocol(self._path(key))
+
+    # ---- read / write -----------------------------------------------------
+
+    def exists(self, key: str) -> bool:
+        return self.fs.exists(self._path(key))
+
+    def put_bytes(self, key: str, data: bytes) -> None:
+        path = self._path(key)
+        if self.is_local:
+            self.fs.makedirs(path.rsplit("/", 1)[0], exist_ok=True)
+        self.fs.pipe_file(path, data)
+
+    def put_json(self, key: str, obj: Any) -> None:
+        self.put_bytes(key, json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+    def get_text(self, key: str) -> str:
+        return self.fs.cat_file(self._path(key)).decode("utf-8")
+
+    def get_json(self, key: str) -> Any:
+        return json.loads(self.get_text(key))
+
+    def append_lines(self, key: str, lines: List[str]) -> None:
+        """Append text lines (object stores have no append, so read + rewrite)."""
+        if not lines:
+            return
+        existing = self.get_text(key) if self.exists(key) else ""
+        self.put_bytes(key, (existing + "".join(line + "\n" for line in lines)).encode("utf-8"))
+
+    def list(self, prefix: str) -> List[str]:
+        """Keys under a prefix, sorted. Journal files (``_journal/``) are only listed when asked for."""
+        base = self._path(prefix)
+        if not self.fs.exists(base):
+            return []
+        found = self.fs.find(base) if self.fs.isdir(base) else [base]
+        root = self.root + "/"
+        return sorted(p.replace("\\", "/").split(root, 1)[-1] for p in found)
+
+    def fingerprint(self, key: str) -> str:
+        """Content identity used for idempotent loads: the S3 ETag, or an MD5 for local files."""
+        info = self.fs.info(self._path(key))
+        etag = info.get("ETag") or info.get("etag")
+        if etag:
+            return str(etag).strip('"')
+        return hashlib.md5(self.fs.cat_file(self._path(key))).hexdigest()

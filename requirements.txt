@@ -10,6 +10,8 @@ requests>=2.31.0
 aiohttp>=3.9.0  # Async HTTP client for live scores
 websockets>=12.0  # WebSocket support for FastAPI
 pandas>=2.1.0  # Data analysis for MoneyPuck CSV data
+duckdb>=1.1.0  # Warehouse
+fsspec>=2024.6.0  # Lake storage (local folder or S3)
 httpx>=0.25.0  # Modern HTTP client
 
 # Environment & Configuration

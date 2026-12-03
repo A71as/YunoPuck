@@ -1,0 +1,88 @@
+"""
+Land raw NHL data in the lake.
+
+    python -m puckiq.ingest backfill --season 20242025 [--max-games N] [--force]
+    python -m puckiq.ingest game --season 20242025 --game-id 2024020001
+
+Keys are deterministic, so a game that is already landed is skipped without a
+request (resumable), and ``--force`` overwrites the same key. Every backfill
+attempt is appended to ``_journal/backfill_<season>.jsonl``.
+"""
+import argparse
+import json
+import logging
+import os
+from datetime import datetime, timezone
+from typing import Dict
+
+from puckiq.lake import Lake
+from puckiq.nhl import GameNotFound, NHLClient, season_game_ids
+
+logger = logging.getLogger(__name__)
+
+
+def land_game(client: NHLClient, lake: Lake, season: str, game_id: int, force: bool = False) -> str:
+    """Fetch, validate and store one game's play-by-play. Returns 'landed' or 'skipped'."""
+    key = lake.play_by_play_key(season, game_id)
+    if not force and lake.exists(key):
+        return "skipped"
+    payload = client.play_by_play(game_id)  # raises GameNotFound / ValidationError / HTTPError
+    lake.put_json(key, payload)
+    return "landed"
+
+
+def backfill_season(client: NHLClient, lake: Lake, season: str, game_type: int = 2,
+                    stop_after_missing: int = 5, max_games: int = None, force: bool = False) -> Dict[str, int]:
+    """Land every game of a season in id order; stop after ``stop_after_missing`` consecutive missing ids."""
+    stats = {"landed": 0, "skipped": 0, "failed": 0, "missing": 0}
+    journal, missing_run = [], 0
+    for n, game_id in enumerate(season_game_ids(season, game_type)):
+        if max_games is not None and n >= max_games:
+            break
+        entry = {"game_id": game_id}
+        try:
+            entry["status"] = land_game(client, lake, season, game_id, force=force)
+            missing_run = 0
+        except GameNotFound:
+            entry["status"] = "missing"
+            missing_run += 1
+        except Exception as e:  # noqa: BLE001 - journal it and keep going
+            entry.update(status="failed", error=str(e))
+            missing_run = 0
+            logger.error(f"Game {game_id} failed: {e}")
+        stats[entry["status"]] += 1
+        entry["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        journal.append(json.dumps(entry))
+        if missing_run >= stop_after_missing:
+            break
+    lake.append_lines(f"_journal/backfill_{season}.jsonl", journal)
+    logger.info("Backfill finished", extra={"season": season, **stats})
+    return stats
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Land raw NHL data in the lake")
+    parser.add_argument("--lake", default=os.getenv("PUCKIQ_LAKE_URL", "lake"))
+    sub = parser.add_subparsers(dest="command", required=True)
+    b = sub.add_parser("backfill", help="land a whole season of play-by-play")
+    b.add_argument("--season", required=True, help="e.g. 20242025")
+    b.add_argument("--game-type", type=int, default=2, help="2 = regular season, 3 = playoffs")
+    b.add_argument("--max-games", type=int)
+    b.add_argument("--force", action="store_true")
+    g = sub.add_parser("game", help="land one game")
+    g.add_argument("--season", required=True)
+    g.add_argument("--game-id", type=int, required=True)
+    g.add_argument("--force", action="store_true")
+    args = parser.parse_args(argv)
+
+    from logging_config import setup_logging
+    setup_logging()
+    lake, client = Lake(args.lake), NHLClient()
+    if args.command == "backfill":
+        print(backfill_season(client, lake, args.season, args.game_type, max_games=args.max_games, force=args.force))
+    else:
+        print(land_game(client, lake, args.season, args.game_id, force=args.force))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,84 @@
+"""T2.2/T2.3: land raw play-by-play with deterministic keys; resumable season backfill with a journal."""
+import json
+
+import pytest
+
+from conftest import FakeNHL, http_error, pbp_for
+
+SEASON = "20242025"
+IDS = [2024020001, 2024020002, 2024020003]
+
+
+def client_for(games, fail=None):
+    from puckiq.nhl import NHLClient
+    fake = FakeNHL(games, fail)
+    return NHLClient(fetch=fake, min_interval=0), fake
+
+
+def test_key_layout_is_deterministic(lake):
+    assert lake.play_by_play_key("20242025", 2024020001) == \
+        "nhl/play_by_play/season=20242025/game_id=2024020001.json"
+
+
+def test_land_game_writes_raw_json_once(lake):
+    from puckiq.ingest import land_game
+    client, fake = client_for({IDS[0]: pbp_for(IDS[0], season=20242025)})
+
+    assert land_game(client, lake, SEASON, IDS[0]) == "landed"
+    assert land_game(client, lake, SEASON, IDS[0]) == "skipped"   # already landed: no request
+    assert len(fake.calls) == 1
+
+    stored = lake.get_json(lake.play_by_play_key(SEASON, IDS[0]))
+    assert stored["id"] == IDS[0] and len(stored["plays"]) > 0
+
+
+def test_force_overwrites_the_same_key(lake):
+    from puckiq.ingest import land_game
+    client, _ = client_for({IDS[0]: pbp_for(IDS[0], season=20242025, gameState="FINAL")})
+    land_game(client, lake, SEASON, IDS[0])
+
+    assert land_game(client, lake, SEASON, IDS[0], force=True) == "landed"
+    assert lake.list("nhl/play_by_play/") == [lake.play_by_play_key(SEASON, IDS[0])]
+
+
+def test_malformed_payload_is_not_landed(lake):
+    from puckiq.ingest import land_game
+    client, _ = client_for({IDS[0]: pbp_for(IDS[0], plays=None)})
+
+    with pytest.raises(Exception):
+        land_game(client, lake, SEASON, IDS[0])
+    assert lake.list("nhl/") == []
+
+
+def test_backfill_lands_a_season_and_stops_after_missing_games(lake):
+    from puckiq.ingest import backfill_season
+    client, _ = client_for({i: pbp_for(i, season=20242025) for i in IDS})
+
+    stats = backfill_season(client, lake, SEASON, stop_after_missing=2)
+
+    assert stats == {"landed": 3, "skipped": 0, "failed": 0, "missing": 2}
+    assert len(lake.list("nhl/play_by_play/season=20242025/")) == 3
+
+
+def test_backfill_resumes_without_refetching(lake):
+    from puckiq.ingest import backfill_season
+    client, fake = client_for({i: pbp_for(i, season=20242025) for i in IDS})
+    backfill_season(client, lake, SEASON, stop_after_missing=2)
+    calls_first_run = len(fake.calls)
+
+    stats = backfill_season(client, lake, SEASON, stop_after_missing=2)
+
+    assert stats["skipped"] == 3 and stats["landed"] == 0
+    assert len(fake.calls) - calls_first_run == 2  # only the two missing ids are probed again
+
+
+def test_backfill_journals_failures_and_keeps_going(lake):
+    from puckiq.ingest import backfill_season
+    client, _ = client_for({i: pbp_for(i, season=20242025) for i in IDS}, fail={IDS[1]: http_error(500)})
+
+    stats = backfill_season(client, lake, SEASON, stop_after_missing=2)
+
+    assert stats["landed"] == 2 and stats["failed"] == 1
+    journal = [json.loads(line) for line in lake.get_text(f"_journal/backfill_{SEASON}.jsonl").splitlines()]
+    assert {"game_id": IDS[1], "status": "failed"}.items() <= journal[1].items()
+    assert journal[1]["error"].startswith("HTTP 500")

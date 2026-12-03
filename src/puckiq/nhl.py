@@ -1,0 +1,90 @@
+"""
+Typed, polite client for the NHL API (api-web.nhle.com).
+
+- Every request goes through ``api_utils.fetch_json`` (retry with backoff on
+  transient errors, no retry on 4xx).
+- Requests are spaced at least ``min_interval`` seconds apart.
+- Payloads are validated at the edge with pydantic, then returned unchanged,
+  so the raw file in the lake is exactly what the API sent.
+"""
+import time
+from datetime import date
+from itertools import count
+from typing import Callable, Iterator, List
+
+import requests
+from pydantic import BaseModel, ConfigDict
+
+from api_utils import fetch_json
+
+NHL_API = "https://api-web.nhle.com/v1"
+
+
+class GameNotFound(Exception):
+    """The NHL API has no game with this id (HTTP 404)."""
+
+
+# ---- edge validation (only the fields the pipeline depends on) ----------
+
+class _Loose(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+
+class Team(_Loose):
+    id: int
+    abbrev: str
+
+
+class PeriodDescriptor(_Loose):
+    number: int
+
+
+class Play(_Loose):
+    typeDescKey: str
+    periodDescriptor: PeriodDescriptor
+
+
+class PlayByPlay(_Loose):
+    id: int
+    season: int
+    gameType: int
+    gameDate: date
+    homeTeam: Team
+    awayTeam: Team
+    plays: List[Play]
+
+
+# ---- client -------------------------------------------------------------
+
+class NHLClient:
+    def __init__(self, fetch: Callable = fetch_json, min_interval: float = 0.5,
+                 clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep):
+        self.fetch, self.min_interval, self.clock, self.sleep = fetch, min_interval, clock, sleep
+        self._last_request = None
+
+    def _get(self, path: str) -> dict:
+        if self._last_request is not None:
+            wait = self.min_interval - (self.clock() - self._last_request)
+            if wait > 0:
+                self.sleep(wait)
+        try:
+            return self.fetch(f"{NHL_API}{path}", timeout=15)
+        except requests.HTTPError as e:
+            if getattr(e.response, "status_code", None) == 404:
+                raise GameNotFound(path) from e
+            raise
+        finally:
+            self._last_request = self.clock()
+
+    def play_by_play(self, game_id: int) -> dict:
+        """Full play-by-play for one game, validated, returned as the raw payload."""
+        data = self._get(f"/gamecenter/{game_id}/play-by-play")
+        PlayByPlay.model_validate(data)
+        return data
+
+
+def season_game_ids(season: str, game_type: int = 2) -> Iterator[int]:
+    """Game ids for a season in order: '20242025', regular season (2) -> 2024020001, 2024020002, ..."""
+    start_year = int(str(season)[:4])
+    for n in count(1):
+        yield int(f"{start_year}{game_type:02d}{n:04d}")
