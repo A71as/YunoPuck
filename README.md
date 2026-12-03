@@ -97,6 +97,7 @@ Built (evidence in `plan.md`):
 - [x] Player identity: `dim_players` keyed by NHL id (4,001 players), trades by team-season, normalized names with an ambiguity flag
 - [x] Data-quality checks with a results table and Discord alerting
 - [x] Airflow daily and season-backfill DAGs (Airflow 3.4)
+- [x] Local Docker Compose stack ([`infra/docker-compose.yml`](infra/docker-compose.yml)): Postgres, RustFS as the S3 lake, Airflow and the app in one command; a full season backfill (1,312 games) runs green inside it
 - [x] xG model and win-probability model, selected by season-forward validation, evaluated on a held-out season
 - [x] Live forward test for 2026-27
 - [x] The web app serves the trained model's predictions with an explanation (GPT-4o removed), with per-client rate limits on its public routes
@@ -107,7 +108,6 @@ Next:
 - [ ] Turn on the Discord alert (needs a webhook URL) and record a forced-failure test
 - [ ] S3 for the lake: code done and tested end to end against a local S3 mock; needs a real AWS bucket
 - [ ] Match MoneyPuck player ids to `dim_players` (after MoneyPuck files are landed)
-- [ ] Local Docker Compose stack (Postgres, RustFS as S3, Airflow, app): [`infra/docker-compose.yml`](infra/docker-compose.yml) is written and checked against the Compose schema and tests; its first live `docker compose up` is still to come
 - [ ] Rebuild the public server (Docker Compose, app + PostgreSQL)
 
 ## Project layout

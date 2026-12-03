@@ -134,6 +134,16 @@ def test_airflow_image_matches_and_pins_one_duckdb(services):
     assert len(set(pins.values())) == 1, pins
 
 
+@pytest.mark.parametrize("path", [".venv/", "private/", "lake/", "warehouse/", "ml/artifacts/", ".env"])
+def test_app_image_build_context_excludes_local_data_and_private_files(path):
+    # The app's Dockerfile does `COPY . .`, so anything not ignored ends up inside the image.
+    ignored = {
+        line.strip() for line in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    assert path in ignored
+
+
 def test_root_compose_file_is_left_to_the_deploy_scripts():
     # deploy.yml / deploy-webhook.sh run plain `docker-compose` on the server, which reads this file.
     root = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))

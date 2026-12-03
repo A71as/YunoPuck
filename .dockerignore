@@ -27,8 +27,17 @@ wheels/
 
 # Virtual environments
 venv/
+.venv/
 ENV/
 env/
+
+# Local pipeline data, model artifacts and private files: never part of an image
+private/
+lake/
+warehouse/
+ml/artifacts/
+dbt/puckiq/target/
+dbt/puckiq/logs/
 
 # IDE
 .vscode/

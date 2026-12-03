@@ -10,7 +10,7 @@ State lives in this file. A fresh session should be able to continue from it alo
 - Last check on this machine: `pytest` 254 passed, 1 skipped; `ruff` clean; `dbt build` 49/49.
 - 2026-12-03, second device (`C:\Users\lizal\SkateIQ`, Python 3.14.5, fresh `.venv`, no `lake/` or `warehouse/` copied yet): preflight `254 passed, 1 skipped, 1 warning` (the warning is new: Starlette deprecates `httpx` in its TestClient on this machine's newer versions). T0.5 done here: `260 passed, 1 skipped, 1 warning`. `metrics.md` was not regenerated (it needs the warehouse).
 - T3.5 done here too: `262 passed, 1 skipped, 1 warning`.
-- T1.1 written and statically checked here (`273 passed, 1 skipped, 1 warning`); its live `docker compose up` waits on Docker being installed (Human queue).
+- T1.1 done here: Docker Desktop installed, `.env` made with `scripts/make_env.py`, the Compose stack runs, and the 2025-26 backfill DAG ran in it. Suite `293 passed, 1 skipped, 1 warning`. The stack's lake and warehouse hold only 2025-26; the daily DAG stays paused here (no `model.pkl` files on this machine, and the forward test runs on one machine only).
 - Next tasks I can do without the user: T2.2, T2.4 MoneyPuck (read its terms first), T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
 - Waiting on the user: T4.3 Discord webhook, T1.2 AWS bucket, T0.9 droplet, T5.5 Anthropic key (only if chosen).
 - Not in git, so a new device starts without them:
@@ -126,7 +126,7 @@ None open. Add new questions here as they come up.
 
 ## Acceptance criteria (project is done when)
 
-- [ ] One command brings up Postgres, RustFS (S3), Airflow and the app locally (`docker compose -f infra/docker-compose.yml --env-file .env up`).
+- [x] One command brings up Postgres, RustFS (S3), Airflow and the app locally (`docker compose -f infra/docker-compose.yml --env-file .env up`).
 - [ ] A daily DAG lands raw data in S3, loads DuckDB `raw` from S3 (idempotent by file), runs `dbt build`, runs DQ checks, exports served tables to Postgres; a backfill DAG takes a season parameter.
 - [ ] dbt has staging, intermediate and mart layers on DuckDB with passing tests, source freshness, and a generated docs site.
 - [ ] DQ results land in `DQ_RESULTS`, and a forced failure triggers an alert (screenshot or log in the Log).
@@ -166,7 +166,7 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 
 ### Phase 1: infrastructure
 
-- T1.1 `doing` (2026-12-03: `infra/docker-compose.yml` + Airflow image written, schema-valid, 11 static tests; the first live `docker compose up` needs Docker, which this machine lacks: Human queue) (after T0.5) Docker Compose: Postgres, RustFS (was MinIO, D20), Airflow (webserver, scheduler, metadata DB), app. `.env.example` lists every variable.
+- T1.1 `done` (2026-12-03: stack up and healthy under Docker Desktop; 2025-26 backfill DAG ran green inside it, see Log) (after T0.5) Docker Compose: Postgres, RustFS (was MinIO, D20), Airflow (webserver, scheduler, metadata DB), app. `.env.example` lists every variable.
 - T1.2 `human` AWS: create the S3 bucket and IAM user/role (or approve Terraform in T1.4). User types credentials.
 - T1.4 `done` (DDL lives in `src/puckiq/warehouse.py`; the DuckDB S3 secret is `warehouse.configure_s3`, tested against a moto S3 mock 2026-12-03; IAM policy waits for T1.2) `infra/sql/duckdb_setup.sql`: `raw`/`staging`/`marts` schemas, `raw.load_manifest`, `httpfs` and a `CREATE SECRET` using the AWS credential chain (MinIO endpoint for local dev). Least-privilege IAM policy JSON in `infra/aws/`. Record why in `docs/adr/0002-duckdb-instead-of-snowflake.md` and `docs/adr/0003-s3-credential-chain-not-keys.md`.
 
@@ -232,7 +232,6 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - New Digital Ocean droplet and GitHub deploy secrets (T0.9).
 - Anthropic API key with billing, only if T5.5 happens.
 - Final OK before any push.
-- Install Docker (Docker Desktop on Windows, or Docker Engine in WSL) so T1.1's stack can run live: `docker compose -f infra/docker-compose.yml --env-file .env up -d --build`, after filling the Compose section of `.env` yourself.
 - Before any merge to `main`: the old deploy scripts (`deploy.yml`'s SSH fallback, `deploy-webhook.sh`, `deploy.sh`) run plain `docker-compose`, which reads the root `docker-compose.yml`. Point them at `docker-compose.prod.yml` as part of T0.9.
 
 ## Log
@@ -258,6 +257,18 @@ User: "T1.1 Docker Compose", then "RustFS" for the S3 server (D20).
 - Docs: runbook gains a "Local stack (Docker Compose)" section; README roadmap lists the stack as written but not yet run.
 - Not verified: building the images, starting the stack, the first DAG run in containers. Possible snags to watch for in that first run: dbt writing anything into the read-only project folder, and RustFS volume permissions (it runs as uid 10001; a named volume should be fine).
 - Evidence: bare `pytest` → `273 passed, 1 skipped, 1 warning`; `ruff check .` → `All checks passed!`.
+
+### 2026-12-03 · T1.1 · the stack runs: first live `docker compose up` and a backfill in containers (done)
+
+User installed Docker Desktop (4.101.0; Docker 29.10.1, Compose v5.8.1) and ran `scripts/make_env.py` to create `.env`.
+- `scripts/make_env.py` (new, test-first, `tests/test_make_env.py`, 12 tests, red first: script missing): copies `.env.example` to `.env`, fills the 7 Compose secrets with random URL-safe values (Fernet key validated), never prints them, never overwrites an existing `.env`, and comments out the example's placeholder `DATABASE_URL`. Red-green: disabling the overwrite guard failed its test.
+- `docker compose ... config --quiet` → exit 0. Build: both images built. **Bug 1, `.dockerignore`:** it listed `venv/` but not `.venv/`, and not `private/`, `lake/`, `warehouse/` or `ml/artifacts/`, so `COPY . .` put the 1.2 GB Windows venv in the app image (283 MB+ context, a 174 s `chown`). On the other machine it would also have copied `private/` (resumes, job posting) into the image the deploy builds. Fixed with a parametrized test (5 red first); after the fix the app's `/app` is 980 KB and a rebuild took 9 s. `src/` stays excluded (the app doesn't import `puckiq`).
+- `up -d`: databases and RustFS healthy, `lake-bucket` → `lake bucket ready: puckiq-lake` (exit 0), `airflow-init` → `Database migration done!` (exit 0). **Bug 2, app crash loop (7 restarts):** `ModuleNotFoundError: No module named 'psycopg'` from `database.py:32`. Control in the image: SQLAlchemy 2.1.9 maps `postgresql://` to `psycopg` (3), and only `psycopg2` was installed; `postgresql+psycopg2://` created an engine. The Airflow image wasn't affected (Airflow holds SQLAlchemy at 2.0.55 and has both drivers). A fresh prod install would crash the same way. Fix: `psycopg[binary]>=3.1` in `requirements.txt`, test-first (`test_db_driver.py`, red on the same error locally).
+- Health after the fix: all 7 long-running services healthy, app restarts 0. `GET :8080/api/v2/monitor/health` → 200 (metadatabase and scheduler healthy), `GET :8001/health` → 200 (`model_predictions: 0`), `GET :9000/health` → 200 (RustFS 1.0.7). `airflow dags list-import-errors` → none; both DAGs listed.
+- **Backfill in containers:** unpaused `puckiq_backfill` only, triggered with season 20252026 → run `success` in 19 min 51 s: land_season 15 min 13 s (1,312 games into RustFS over S3), load_warehouse 1 min 28 s (DuckDB `httpfs` from RustFS), dbt_build 2 min 35 s (dbt's output went only to the data volume, so the read-only repo mount works), data_quality 20 s. Warehouse in the volume: 1,312 games, 2,624 team-games, 112,091 shot attempts, 1,063 players, 35 teams; 1,312 manifest entries; DQ all 6 checks `pass`.
+- **Bug 3, tests read the developer's `.env`:** with `.env` present and the stack's Postgres on 5432, `test_live_scores_api.py::test_app_lifecycle_starts_and_stops_background_jobs` and `test_rate_limit.py::test_the_app_limits_analyze` failed (`password authentication failed for user "skateiq_user"`) and the suite took 8 min of connection timeouts. Control: with `.env` set aside both passed. Fix: root `conftest.py` pins `DATABASE_URL` to the app's own SQLite default before the app is imported (load_dotenv never overrides a set variable); the placeholder line in the user's `.env` was commented out (it held no secret; nothing printed).
+- Found, not fixed: the app's UI still says "Get AI Prediction" and shows a not-yet-predicted game as a red "Prediction Error". The data behind it is right (no predictions in the stack's app DB).
+- Evidence: bare `pytest` → `293 passed, 1 skipped, 1 warning` (85 s, with `.env` present and Postgres on 5432); `ruff check .` → `All checks passed!`.
 
 ### 2026-12-03 · T3.5 · sqlfluff and `dbt parse` in CI
 

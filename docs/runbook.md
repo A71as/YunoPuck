@@ -25,7 +25,7 @@ Airflow runs in WSL against its own copy of the data, at `~/puckiq-data`. Run `b
 `infra/docker-compose.yml` runs the whole thing in containers: the app's Postgres, RustFS as the S3 lake (MinIO's community images are no longer published), Airflow 3.4 with LocalExecutor and its own Postgres, and the web app. It is separate from the root `docker-compose.yml`, which the old deploy scripts use.
 
 ```powershell
-Copy-Item .env.example .env   # fill in the "Docker Compose stack" section yourself
+python scripts/make_env.py   # creates .env with random local secrets; never prints them or overwrites .env
 docker compose -f infra/docker-compose.yml --env-file .env up -d --build
 ```
 

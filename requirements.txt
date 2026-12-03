@@ -28,6 +28,7 @@ python-dotenv>=1.0.0
 # Database (PostgreSQL)
 sqlalchemy>=2.0.0
 psycopg2-binary>=2.9.9
+psycopg[binary]>=3.1  # SQLAlchemy 2.1 maps a bare postgresql:// URL to psycopg 3 (test_db_driver.py)
 alembic>=1.12.0
 
 # Authentication & Security
