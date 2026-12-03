@@ -54,11 +54,18 @@ from (select cast(content as json) as j from read_text(?))
 """
 
 
+def tune(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
+    """Bound memory for season-scale JSON work (unnesting every play can need tens of GB otherwise)."""
+    con.execute(f"set memory_limit = '{os.getenv('PUCKIQ_DUCKDB_MEMORY', '8GB')}'")
+    con.execute("set preserve_insertion_order = false")
+    return con
+
+
 class Warehouse:
     def __init__(self, path: str, lake: Lake):
         self.path, self.lake = path, lake
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        self.con = duckdb.connect(path)
+        self.con = tune(duckdb.connect(path))
 
     def setup(self) -> None:
         self.con.execute(DDL)

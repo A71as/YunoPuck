@@ -19,10 +19,10 @@ attempts as (
     select
         *,
         event_team_id = home_team_id                                   as is_home,
-        cast(substr(situation_code, 1, 1) as integer)                  as away_goalie,
-        cast(substr(situation_code, 2, 1) as integer)                  as away_skaters,
-        cast(substr(situation_code, 3, 1) as integer)                  as home_skaters,
-        cast(substr(situation_code, 4, 1) as integer)                  as home_goalie,
+        try_cast(nullif(substr(situation_code, 1, 1), '') as integer)                  as away_goalie,
+        try_cast(nullif(substr(situation_code, 2, 1), '') as integer)                  as away_skaters,
+        try_cast(nullif(substr(situation_code, 3, 1), '') as integer)                  as home_skaters,
+        try_cast(nullif(substr(situation_code, 4, 1), '') as integer)                  as home_goalie,
         -- which net the shooter attacks: home attacks the side it is not defending
         case
             when home_defending_side is null then sign(x)                       -- older games: assume offensive half
@@ -54,9 +54,12 @@ select
     degrees(atan2(abs(y), 89 - x * attack_sign))                       as angle,
     case when is_home then home_skaters else away_skaters end          as own_skaters,
     case when is_home then away_skaters else home_skaters end          as opp_skaters,
-    case when is_home then home_skaters else away_skaters end || 'v' ||
-    case when is_home then away_skaters else home_skaters end          as strength_state,
-    (case when is_home then away_goalie else home_goalie end) = 0      as is_empty_net,
+    -- situationCode is empty in pre-2009-10 data: strength unknown, empty net assumed false
+    coalesce(case when is_home then home_skaters else away_skaters end || 'v' ||
+             case when is_home then away_skaters else home_skaters end, 'unknown')
+                                                                       as strength_state,
+    coalesce((case when is_home then away_goalie else home_goalie end) = 0, false)
+                                                                       as is_empty_net,
     coalesce(prev_event_type in ('shot-on-goal', 'missed-shot', 'blocked-shot', 'goal')
              and prev_event_team_id = event_team_id
              and prev_period = period

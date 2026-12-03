@@ -18,6 +18,8 @@ from typing import Callable, List, NamedTuple, Optional
 import duckdb
 import requests
 
+from puckiq.warehouse import tune  # noqa: E402
+
 logger = logging.getLogger(__name__)
 
 # Fields the pipeline cannot work without.
@@ -31,6 +33,8 @@ KNOWN_KEYS = REQUIRED_KEYS + [
 
 FRESHNESS_WARN_HOURS, FRESHNESS_FAIL_HOURS = 36, 96
 MISSING_COORDS_WARN, MISSING_COORDS_FAIL = 0.02, 0.10
+# Shot coordinates exist from 2009-10 on (D18); earlier seasons are not held to this check.
+XG_FIRST_SEASON = 20092010
 
 
 class CheckResult(NamedTuple):
@@ -71,16 +75,17 @@ def run_checks(con: duckdb.DuckDBPyConnection, now: Optional[datetime] = None) -
     new = sorted({key for _, k in keys for key in k} - set(KNOWN_KEYS))
     results.append(CheckResult("schema_new_keys", "warn" if new else "pass", len(new), "0", ", ".join(new)))
 
-    total, no_coords = q("""
+    total, no_coords = q(f"""
         select count(*), count(*) filter (where (play->'$.details.xCoord') is null or (play->'$.details.yCoord') is null)
         from raw.play_by_play, unnest(cast(payload->'$.plays' as json[])) as p(play)
         where play->>'$.typeDescKey' in ('goal', 'shot-on-goal', 'missed-shot')
           and coalesce(play->>'$.periodDescriptor.periodType', '') <> 'SO'
+          and season >= {XG_FIRST_SEASON}
     """)[0]
     share = no_coords / total if total else 0.0
     results.append(CheckResult("shot_missing_coordinates", _grade(share, MISSING_COORDS_WARN, MISSING_COORDS_FAIL),
                                round(share, 4), f"warn>{MISSING_COORDS_WARN:.0%} fail>{MISSING_COORDS_FAIL:.0%}",
-                               f"{no_coords} of {total} unblocked attempts"))
+                               f"{no_coords} of {total} unblocked attempts, seasons from {XG_FIRST_SEASON}"))
     return results
 
 
@@ -111,7 +116,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Run data-quality checks on the warehouse")
     parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
     args = parser.parse_args(argv)
-    con = duckdb.connect(args.warehouse)
+    con = tune(duckdb.connect(args.warehouse))
     try:
         results = run_checks(con)
         run_id = uuid.uuid4().hex[:12]

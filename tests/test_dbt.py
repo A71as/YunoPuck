@@ -56,7 +56,25 @@ def test_dbt_build_succeeds_and_marts_match_the_raw_data(tmp_path, monkeypatch, 
     assert q("select count(*) from marts.fct_shot_attempts") == 3 * expected_attempts()
     assert q("select count(*) from marts.fct_shot_attempts where is_goal") == 3 * (PBP["homeTeam"]["score"] + PBP["awayTeam"]["score"])
     assert q("select min(x_norm) >= -100 and max(x_norm) <= 100 and min(distance) >= 0 from marts.fct_shot_attempts")
-    assert q("select count(*) from marts.dim_teams") == 33
+    assert q("select count(*) from marts.dim_teams") == 35   # 32 current + ARI, PHX, ATL
+
+
+@pytest.mark.slow
+def test_older_payloads_build_cleanly(tmp_path, monkeypatch, lake):
+    """Pre-2009-10 style data: empty situationCode, no defending side, historical team codes."""
+    import duckdb
+    old = pbp_for(IDS[1])
+    old["homeTeam"]["abbrev"], old["awayTeam"]["abbrev"] = "ATL", "PHX"
+    for p in old["plays"]:
+        p["situationCode"] = ""
+        p.pop("homeTeamDefendingSide", None)
+    result, db = build(tmp_path, monkeypatch, lake, {IDS[0]: pbp_for(IDS[0]), IDS[1]: old})
+
+    assert result.success, result.exception
+    con = duckdb.connect(str(db))
+    states = dict(con.execute("select game_id, count(distinct strength_state) filter (where strength_state = 'unknown') "
+                              "from marts.fct_shot_attempts group by game_id").fetchall())
+    assert states[IDS[1]] == 1 and states[IDS[0]] == 0
 
 
 @pytest.mark.slow

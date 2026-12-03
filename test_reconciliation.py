@@ -89,6 +89,8 @@ RESULT = {"home_prob": 62, "away_prob": 38, "confidence": 7, "analysis": "test"}
     ("Devils", "NJD"), ("New Jersey Devils", "NJD"), ("NJD", "NJD"), ("new jersey devils", "NJD"),
     ("Utah Mammoth", "UTA"), ("Mammoth", "UTA"), ("Utah Hockey Club", "UTA"), ("UTA", "UTA"),
     ("Montréal Canadiens", "MTL"), ("Golden Knights", "VGK"), ("Arizona Coyotes", "ARI"),
+    ("PHX", "PHX"), ("Phoenix Coyotes", "PHX"), ("ATL", "ATL"), ("Atlanta Thrashers", "ATL"), ("Thrashers", "ATL"),
+    ("Coyotes", "ARI"), ("Jets", "WPG"),
 ])
 def test_team_abbrev_resolves_aliases(name, abbrev):
     import teams

@@ -43,8 +43,12 @@ TEAMS = {
     "WSH": "Washington Capitals",
     "WPG": "Winnipeg Jets",
     "UTA": "Utah Mammoth",     # 2025-26 name; was Utah Hockey Club in 2024-25
-    "ARI": "Arizona Coyotes",  # historical (relocated to Utah in 2024)
+    "ARI": "Arizona Coyotes",  # historical: 2014-15 to 2023-24 (relocated to Utah in 2024)
+    "PHX": "Phoenix Coyotes",  # historical: same franchise as ARI, used until 2013-14
+    "ATL": "Atlanta Thrashers",  # historical: relocated to Winnipeg (WPG) in 2011
 }
+
+HISTORICAL = {"ARI", "PHX", "ATL"}
 
 # Older seasons in MoneyPuck are filed under the franchise's previous code.
 HISTORICAL_CODES = {"UTA": ["UTA", "ARI"]}
@@ -61,8 +65,8 @@ _EXTRA_ALIASES = {
     "utah hockey club": "UTA",
     "hockey club": "UTA",
     "utah": "UTA",
-    "coyotes": "ARI",
-    "phx": "ARI",
+    "coyotes": "ARI",   # "Coyotes" alone means the most recent Coyotes team
+    "jets": "WPG",
 }
 
 

@@ -86,6 +86,18 @@ def test_shots_without_coordinates_fail_above_threshold(wh):
     assert check.status == "fail" and check.observed == pytest.approx(1 / 3, abs=0.01)
 
 
+def test_seasons_before_xg_coverage_do_not_fail_the_coordinate_check(wh):
+    """Shot coordinates only exist from 2009-10 (D18); older seasons are reported, not failed."""
+    from puckiq.quality import run_checks
+    plays = [dict(p, details={k: v for k, v in p.get("details", {}).items() if k not in ("xCoord", "yCoord")})
+             for p in PBP["plays"]]
+    wh.con.execute("insert into raw.play_by_play values (?, 20052006, 2, date '2005-10-05', 'ATL', 'PHX', 'OFF', ?, ?, now())",
+                   [2005020001, "manual/2005020001.json", json.dumps(pbp_for(2005020001, season=20052006, plays=plays))])
+
+    check = by_name(run_checks(wh.con, now=now_after_load(wh, 1)))["shot_missing_coordinates"]
+    assert check.status == "pass" and "from 20092010" in check.detail
+
+
 def test_results_are_written_with_a_run_id(wh):
     from puckiq.quality import run_checks, write_results
     results = run_checks(wh.con, now=now_after_load(wh, 1))

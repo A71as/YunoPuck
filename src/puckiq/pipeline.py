@@ -25,7 +25,7 @@ from puckiq.ingest import backfill_season
 from puckiq.lake import Lake
 from puckiq.nhl import NHLClient
 from puckiq import quality as dq
-from puckiq.warehouse import Warehouse
+from puckiq.warehouse import Warehouse, tune
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +78,7 @@ def dbt_build(run: Callable = subprocess.run, dbt: Optional[str] = None, project
 
 def quality(warehouse: Optional[str] = None, webhook: Optional[str] = None, post: Callable = requests.post) -> list:
     """Run data-quality checks, record them, alert on failure, and fail the task if any check failed."""
-    con = duckdb.connect(warehouse or warehouse_path())
+    con = tune(duckdb.connect(warehouse or warehouse_path()))
     try:
         results = dq.run_checks(con)
         dq.write_results(con, os.getenv("AIRFLOW_CTX_DAG_RUN_ID", "manual"), results)
@@ -104,7 +104,7 @@ def score(warehouse: Optional[str] = None, artifacts: Optional[str] = None) -> s
     if model_path is None:
         logger.warning("No trained xG model yet; skipping shot scoring")
         return "skipped: no xG model"
-    con = duckdb.connect(warehouse or warehouse_path())
+    con = tune(duckdb.connect(warehouse or warehouse_path()))
     try:
         n = score_shots(con, joblib.load(model_path), model_version=model_path.parent.name)
     finally:
@@ -125,7 +125,7 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     upcoming = (client or NHLClient()).upcoming_games(today or date.today())
     if upcoming.empty:
         return "no upcoming games today"
-    con = duckdb.connect(warehouse or warehouse_path())
+    con = tune(duckdb.connect(warehouse or warehouse_path()))
     try:
         preds = predict_upcoming(load_team_games(con), upcoming, joblib.load(model_path))
         new = record_predictions(con, preds, model_version=model_path.parent.name)
