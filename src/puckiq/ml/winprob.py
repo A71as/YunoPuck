@@ -78,7 +78,7 @@ def game_table(tg: pd.DataFrame) -> pd.DataFrame:
     f = team_pregame_features(tg)
     home = f[f["is_home"]].set_index("game_id")
     away = f[~f["is_home"]].set_index("game_id")
-    g = home.join(away, lsuffix="_h", rsuffix="_a", how="inner")
+    g = home.join(away, suffixes=("_h", "_a"), how="inner")
     won = tg[tg["is_home"]].set_index("game_id")["won"]
     out = pd.DataFrame(index=g.index)
     out["season"] = g["season_h"]

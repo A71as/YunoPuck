@@ -81,7 +81,8 @@ class Lake:
             return []
         found = self.fs.find(base) if self.fs.isdir(base) else [base]
         root = self.root + "/"
-        return sorted(p.replace("\\", "/").split(root, 1)[-1] for p in found)
+        # skip other writers' in-flight temp files (see put_bytes)
+        return sorted(p.replace("\\", "/").split(root, 1)[-1] for p in found if ".tmp-" not in p.rsplit("/", 1)[-1])
 
     def fingerprint(self, key: str) -> str:
         """Content identity used for idempotent loads: the S3 ETag, or an MD5 for local files."""

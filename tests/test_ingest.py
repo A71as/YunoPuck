@@ -40,6 +40,14 @@ def test_local_writes_are_atomic(lake, monkeypatch):
     assert not lake.exists(key)
 
 
+def test_listing_ignores_in_flight_temp_files(lake):
+    key = lake.play_by_play_key("20242025", 2024020001)
+    lake.put_json(key, {"id": 1})
+    lake.put_bytes(key + ".tmp-abc123", b'{"half')    # another writer mid-write
+
+    assert lake.list("nhl/play_by_play/") == [key]
+
+
 def test_key_layout_is_deterministic(lake):
     assert lake.play_by_play_key("20242025", 2024020001) == \
         "nhl/play_by_play/season=20242025/game_id=2024020001.json"
