@@ -249,16 +249,8 @@ class MoneyPuckService:
             'rating': 0.0
         }
     
-    def get_team_roster(self, team_name: str) -> Dict:
-        """Get team roster information (simplified for now)"""
-        team_abbrev = self.team_mapping.get(team_name, team_name[:3].upper())
-        
-        return {
-            'top_forwards': [f"{team_name} Forward 1", f"{team_name} Forward 2", f"{team_name} Forward 3"],
-            'top_defense': [f"{team_name} Defenseman 1", f"{team_name} Defenseman 2"],
-            'goalies': [f"{team_name} Goalie 1", f"{team_name} Goalie 2"]
-        }
-    
+    # Rosters: see nhl_rosters.RosterService (NHL club stats). MoneyPuck's team CSV has no player names.
+
     def get_todays_games(self) -> List[Dict]:
         """
         Get today's NHL games schedule

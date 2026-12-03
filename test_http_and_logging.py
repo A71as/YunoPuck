@@ -36,10 +36,12 @@ SCORE_PAYLOAD = {
     ]
 }
 
-ROSTER_PAYLOAD = {
-    "forwards": [{"firstName": {"default": "Jack"}, "lastName": {"default": "Hughes"}, "positionCode": "C"}],
-    "defensemen": [{"firstName": {"default": "Dougie"}, "lastName": {"default": "Hamilton"}, "positionCode": "D"}],
-    "goalies": [{"firstName": {"default": "Jacob"}, "lastName": {"default": "Markstrom"}, "positionCode": "G"}],
+CLUB_STATS_PAYLOAD = {
+    "skaters": [
+        {"firstName": {"default": "Jack"}, "lastName": {"default": "Hughes"}, "positionCode": "C", "points": 30},
+        {"firstName": {"default": "Dougie"}, "lastName": {"default": "Hamilton"}, "positionCode": "D", "points": 12},
+    ],
+    "goalies": [{"firstName": {"default": "Jacob"}, "lastName": {"default": "Markstrom"}, "gamesStarted": 20}],
 }
 
 TEAMS_CSV = "team,name,situation,games_played,goalsFor,goalsAgainst\nNJD,New Jersey Devils,all,40,130,110\n"
@@ -152,12 +154,13 @@ def test_nhl_fetcher_todays_games_retries(offline):
     assert len(getter.calls) == 2
 
 
-def test_nhl_fetcher_roster_fallback_retries(offline):
+def test_nhl_fetcher_roster_retries(offline):
+    """Rosters come from NHL club stats since T0.2f; the fetch still retries."""
     import nhl_daily_predictions as app
-    getter = flaky(FakeResponse(payload=ROSTER_PAYLOAD))
+    from nhl_rosters import RosterService
+    getter = flaky(FakeResponse(payload=CLUB_STATS_PAYLOAD))
     offline.setattr(api_utils, "_http_get", getter)
-    fetcher = app.NHLDataFetcher()
-    offline.setattr(fetcher.moneypuck, "get_team_roster", lambda name: {})
+    fetcher = app.NHLDataFetcher(rosters=RosterService())
 
     roster = fetcher.get_team_roster_summary("NJD")
 

@@ -10,6 +10,7 @@ import os
 from datetime import datetime, timedelta
 from api_utils import fetch_json
 from logging_config import setup_logging
+from nhl_rosters import RosterService, default_rosters
 from openai import OpenAI
 from dotenv import load_dotenv
 import hashlib
@@ -247,9 +248,10 @@ class TokenData(BaseModel):
 class NHLDataFetcher:
     """Fetch NHL data from NHL API (schedules) and MoneyPuck (stats/analytics)"""
     
-    def __init__(self):
+    def __init__(self, rosters: Optional[RosterService] = None):
         self.base_url = NHL_API_BASE
         self.moneypuck = MoneyPuckService()
+        self.rosters = rosters or default_rosters
         # HTTP goes through api_utils.fetch_json (retry/backoff, shared User-Agent)
         self.team_abbrevs = {
             "Anaheim Ducks": "ANA", "Boston Bruins": "BOS", "Buffalo Sabres": "BUF",
@@ -371,52 +373,9 @@ class NHLDataFetcher:
             return {"team_name": team_name, "error": str(e)}
     
     def get_team_roster_summary(self, team_abbrev: str) -> Dict[str, Any]:
-        """Get key players from team roster - using MoneyPuck as default, NHL API as fallback"""
-        try:
-            # Use MoneyPuck for roster data (primary source)
-            team_name = self.moneypuck.abbrev_to_name.get(team_abbrev, team_abbrev)
-            roster = self.moneypuck.get_team_roster(team_name)
-            
-            # If MoneyPuck returns valid data, use it
-            if roster and (roster.get('top_forwards') or roster.get('goalies')):
-                logger.info(f"✅ Using MoneyPuck roster for {team_name}")
-                return roster
-            
-            # Fallback to NHL API if MoneyPuck has no data
-            logger.warning(f"⚠️ MoneyPuck roster empty, trying NHL API for {team_abbrev}")
-            url = f"{NHL_API_BASE}/roster/{team_abbrev}/current"
-            data = fetch_json(url, timeout=10)
-            
-            forwards = []
-            defense = []
-            goalies = []
-            
-            # Parse roster by position
-            for position_type, players in data.items():
-                if isinstance(players, list):
-                    for player in players:
-                        player_name = player.get('firstName', {}).get('default', '') + ' ' + player.get('lastName', {}).get('default', '')
-                        position = player.get('positionCode', '')
-                        
-                        if position == 'G':
-                            goalies.append(player_name)
-                        elif position == 'D':
-                            defense.append(player_name)
-                        else:  # F, L, R, C
-                            forwards.append(player_name)
-            
-            logger.info(f"✅ Using NHL API roster for {team_abbrev}")
-            return {
-                "top_forwards": forwards[:3] if forwards else [],
-                "top_defense": defense[:2] if defense else [],
-                "goalies": goalies[:2] if goalies else []
-            }
-            
-        except Exception as e:
-            logger.error(f"❌ Error fetching roster for {team_abbrev}: {e}")
-            # Final fallback to MoneyPuck placeholder
-            team_name = self.moneypuck.abbrev_to_name.get(team_abbrev, team_abbrev)
-            return self.moneypuck.get_team_roster(team_name)
+        """Key players from NHL club stats: forwards/defense by points, goalies by starts.
+        Returns empty lists with source 'unavailable' if the NHL API fails (no placeholders)."""
+        return self.rosters.get_summary(team_abbrev)
 
 
 def _or_unavailable(value) -> str:
@@ -732,11 +691,13 @@ CRITICAL FORMATTING RULES:
         """Build prompt for AI analysis"""
         
         # Format player lists
-        home_forwards_str = ", ".join(home_roster.get("top_forwards", [])[:3]) if home_roster.get("top_forwards") else "top-line forwards"
-        away_forwards_str = ", ".join(away_roster.get("top_forwards", [])[:3]) if away_roster.get("top_forwards") else "top-line forwards"
-        
-        home_goalies_str = ", ".join(home_roster.get("goalies", [])[:2]) if home_roster.get("goalies") else "TBD"
-        away_goalies_str = ", ".join(away_roster.get("goalies", [])[:2]) if away_roster.get("goalies") else "TBD"
+        no_players = "unavailable (roster data could not be loaded; do not name any players)"
+        no_goalies = "unavailable (do not name a goalie)"
+        home_forwards_str = ", ".join(home_roster.get("top_forwards", [])[:3]) or no_players
+        away_forwards_str = ", ".join(away_roster.get("top_forwards", [])[:3]) or no_players
+
+        home_goalies_str = ", ".join(home_roster.get("goalies", [])[:2]) or no_goalies
+        away_goalies_str = ", ".join(away_roster.get("goalies", [])[:2]) or no_goalies
         
         return f"""You are an expert NHL analyst using MoneyPuck's advanced analytics. Analyze the matchup below and provide:
 
@@ -754,12 +715,12 @@ Away Team: YY%
 
 Also within ANALYSIS include these subsections with bold headings:
 
-**Projected Impact Players**: You MUST reference the ACTUAL player names provided below. DO NOT use generic placeholders like "Forward 1" or "Goalie 1". Use the real names from the roster:
-- Home roster: {home_forwards_str}
-- Away roster: {away_forwards_str}
-Pick 1-2 specific players from each team's roster and explain why they'll impact the game (e.g., scoring threats, defensive roles, hot streaks).
+**Projected Impact Players**: Use only the player names listed below (each team's top forwards by points this season, from NHL club stats). If a list says unavailable, do not name players for that team:
+- Home top forwards: {home_forwards_str}
+- Away top forwards: {away_forwards_str}
+Pick 1-2 players from each list and explain why they'll impact the game (e.g., scoring threats, defensive roles, hot streaks).
 
-**Projected Starting Goalies**: You MUST use the ACTUAL goalie names from the lists below. DO NOT use "Goalie 1" - select a real name:
+**Projected Starting Goalies**: Use only the goalie names listed below (ordered by games started). If a list says unavailable, do not name a goalie for that team:
 - Home goalies available: {home_goalies_str}
 - Away goalies available: {away_goalies_str}
 Select ONE goalie from each list as the projected starter and state "(projected starter based on roster)".
