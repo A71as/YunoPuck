@@ -9,7 +9,8 @@ State lives in this file. A fresh session should be able to continue from it alo
 - Branch `puckiq-pipeline`, pushed to GitHub (not merged; `main` deploys). Clone, then `git checkout puckiq-pipeline`.
 - Last check on this machine: `pytest` 254 passed, 1 skipped; `ruff` clean; `dbt build` 49/49.
 - 2026-12-03, second device (`C:\Users\lizal\SkateIQ`, Python 3.14.5, fresh `.venv`, no `lake/` or `warehouse/` copied yet): preflight `254 passed, 1 skipped, 1 warning` (the warning is new: Starlette deprecates `httpx` in its TestClient on this machine's newer versions). T0.5 done here: `260 passed, 1 skipped, 1 warning`. `metrics.md` was not regenerated (it needs the warehouse).
-- Next tasks I can do without the user: T1.1 Docker Compose, T3.5 sqlfluff + `dbt parse` in CI, T2.2, T2.4 MoneyPuck (read its terms first), T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
+- T3.5 done here too: `262 passed, 1 skipped, 1 warning`.
+- Next tasks I can do without the user: T1.1 Docker Compose, T2.2, T2.4 MoneyPuck (read its terms first), T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
 - Waiting on the user: T4.3 Discord webhook, T1.2 AWS bucket, T0.9 droplet, T5.5 Anthropic key (only if chosen).
 - Not in git, so a new device starts without them:
   - `lake/` (2.5 GB raw JSON) and `warehouse/` (DuckDB). Either copy both folders over, or re-land with `python -m puckiq.ingest backfill --season ...` (polite rate: about 3.5 hours for all 21 seasons) and rebuild.
@@ -181,7 +182,7 @@ Status: `open`, `doing`, `done`, `human` (blocked on the user). Estimates assume
 - T3.2 `done` (2026-12-03; NHL-side identity: `dim_players`, `fct_player_team_seasons`, `normalize_name`; the MoneyPuck id check moved to T2.4) Intermediate models: player identity resolution (name normalization, IDs across NHL API and MoneyPuck), team renames/relocations.
 - T3.3 `done` (`fct_games`, `fct_team_games`, `fct_shot_attempts`, `dim_teams`; `dim_players` and `fct_player_team_seasons` added with T3.2) Marts: `fct_games`, `fct_shot_events`, `dim_teams`, `dim_players`, `team_form`; incremental models keyed on a unique key (`delete+insert`).
 - T3.4 `done` (dbt docs generation not yet run) dbt tests: unique, not_null, relationships, accepted_values, plus custom tests (events per game, goals in play-by-play match the boxscore). Generate dbt docs.
-- T3.5 `open` (after T3.1, T0.6) CI: `sqlfluff` and `dbt parse` in GitHub Actions without warehouse credentials.
+- T3.5 `done` (2026-12-03; checked locally, first GitHub run happens when the user pushes) (after T3.1, T0.6) CI: `sqlfluff` and `dbt parse` in GitHub Actions without warehouse credentials.
 
 ### Phase 4: orchestration and data quality
 
@@ -240,6 +241,17 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Fix: `validators.py` swaps `Field(regex=...)` for `Field(pattern=...)` in 5 places, with the same patterns. No test changed. `@validator` (v1 style) still runs on v2 with deprecation warnings; migrating it to `@field_validator` is left for later.
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
+
+### 2026-12-03 · T3.5 · sqlfluff and `dbt parse` in CI
+
+User: "T3.5 sqlfluff in CI".
+- `dbt/puckiq/.sqlfluff`: DuckDB dialect, jinja templater with sqlfluff's dbt built-ins and the project's macros (the dbt templater compiles through the adapter, so it's avoided to keep CI credential-free), 120-character lines, lower-case keywords. Four rules are off, each with its reason in the file, because following them changes what a model returns: ST06 (reorders mart columns), ST07 (`using` → `on`; DuckDB's `using` merges the key column, so `select *` output changes), AM04 (deliberate `select s.*`), RF04 (renaming the `zone` column breaks the data contract).
+- Starting point: 215 violations in 12 files (136 spacing, 31 indentation, 14 implicit table aliases, …). `sqlfluff fix` fixed 209; three were fixed by hand: aliases on the second branch of `fct_team_games`'s `union all` (DuckDB already names union columns from the first branch) and a qualified `prev.source_loaded_at` in `fct_shot_attempts`'s incremental filter.
+- **No behavior change, shown with data:** a scratch script built the dbt project on the test fixtures before and after the fix and fingerprinted every relation (columns and types in order, row count, SHA-256 of the sorted rows): identical, 12 relations, 1,866 rows, 49 dbt nodes passing. The first comparison differed in `stg_games` and `fct_shot_attempts`. Control: two builds of the *same* code differed in exactly those two, and both carry the per-build load timestamp (`loaded_at` / `source_loaded_at`), so those two columns are excluded from the hash. The incremental path is covered by the existing slow test `test_incremental_rebuild_replaces_a_corrected_game_completely`, which passes.
+- Tests (`tests/test_sql_lint.py`, 2): sqlfluff is clean on models, tests and macros (at least 13 files found); `dbt parse` succeeds with `PUCKIQ_WAREHOUSE` pointing at a missing folder, writes a manifest, and creates no warehouse. Red-green: the original `fct_team_games.sql` failed the lint test (LT09, LT02, …), and the fixed file passed. A broken `ref('fct_gamez')` failed the parse test ("depends on a node named 'fct_gamez' which was not found"), and the fixed ref passed.
+- CI (`.github/workflows/ci.yml`): new steps `sqlfluff lint models tests macros` and `dbt parse --profiles-dir .` in `dbt/puckiq`, with `PUCKIQ_WAREHOUSE` pointing nowhere; no secrets. `deploy.yml` untouched. `sqlfluff>=4.5,<5` added to `requirements.txt` (4.5.0 locally).
+- Not verified: a run on GitHub Actions itself (needs a push, which waits for the user's OK). Run locally, the same commands exit 0, and `ci.yml` parses as YAML.
+- Evidence: bare `pytest` → `262 passed, 1 skipped, 1 warning`; `ruff check .` → `All checks passed!`.
 
 ### 2026-12-03 · T0.5 · rename SkateIQ to PuckIQ
 

@@ -9,9 +9,9 @@ select
     g.game_type,
     g.game_date,
     g.loaded_at as source_loaded_at   -- when the raw file was (re)loaded; the incremental high-water mark
-from {{ ref('int_shot_attempts') }} s
-join {{ ref('stg_games') }} g using (game_id)
+from {{ ref('int_shot_attempts') }} as s
+inner join {{ ref('stg_games') }} as g using (game_id)
 {% if is_incremental() %}
 -- games loaded or reloaded since the last run
-where g.loaded_at > (select coalesce(max(source_loaded_at), timestamp '1900-01-01') from {{ this }})
+    where g.loaded_at > (select coalesce(max(prev.source_loaded_at), timestamp '1900-01-01') from {{ this }} as prev)
 {% endif %}

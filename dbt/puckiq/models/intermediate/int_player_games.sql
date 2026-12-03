@@ -11,5 +11,5 @@ select
     g.season,
     g.game_type,
     g.game_date
-from {{ ref('stg_roster_spots') }} r
-join {{ ref('stg_games') }} g using (game_id)
+from {{ ref('stg_roster_spots') }} as r
+inner join {{ ref('stg_games') }} as g using (game_id)

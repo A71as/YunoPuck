@@ -1,0 +1,28 @@
+[sqlfluff]
+dialect = duckdb
+# Jinja templater with sqlfluff's dbt built-ins (ref, source, config, is_incremental) instead of the
+# dbt templater: it needs no adapter connection or warehouse file, so CI lints with no credentials.
+templater = jinja
+max_line_length = 120
+# Rules left off because following them would change what a model returns, not just how it reads:
+#   ST06 reorders select columns, which reorders mart columns (a schema change for every consumer).
+#   ST07 rewrites `using` as `on`; in DuckDB `using` merges the key column, so `select *` output would change.
+#   AM04 flags `select s.*` from our own upstream models, which is deliberate (columns are documented there).
+#   RF04 flags columns named after keywords (`zone`); the column names are the published data contract.
+exclude_rules = ST06, ST07, AM04, RF04
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
+load_macros_from_path = macros
+
+[sqlfluff:indentation]
+tab_space_size = 4
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.functions]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = lower
