@@ -56,7 +56,7 @@ def test_backfill_lands_a_season_and_stops_after_missing_games(lake):
 
     stats = backfill_season(client, lake, SEASON, stop_after_missing=2)
 
-    assert stats == {"landed": 3, "skipped": 0, "failed": 0, "missing": 2}
+    assert stats == {"landed": 3, "skipped": 0, "failed": 0, "missing": 2, "not_final": 0}
     assert len(lake.list("nhl/play_by_play/season=20242025/")) == 3
 
 
@@ -70,6 +70,27 @@ def test_backfill_resumes_without_refetching(lake):
 
     assert stats["skipped"] == 3 and stats["landed"] == 0
     assert len(fake.calls) - calls_first_run == 2  # only the two missing ids are probed again
+
+
+def test_unfinished_games_are_not_landed(lake):
+    from puckiq.ingest import land_game
+    client, _ = client_for({IDS[0]: pbp_for(IDS[0], season=20242025, gameState="FUT", plays=[])})
+
+    assert land_game(client, lake, SEASON, IDS[0]) == "not_final"
+    assert lake.list("nhl/") == []
+
+
+def test_backfill_stops_after_a_run_of_unplayed_games(lake):
+    from puckiq.ingest import backfill_season
+    games = {i: pbp_for(i, season=20242025) for i in IDS}                       # played
+    games.update({2024020000 + n: pbp_for(2024020000 + n, season=20242025, gameState="FUT", plays=[])
+                  for n in range(4, 30)})                                      # scheduled, not played
+    client, fake = client_for(games)
+
+    stats = backfill_season(client, lake, SEASON, stop_after_missing=2, stop_after_not_final=3)
+
+    assert stats["landed"] == 3 and stats["not_final"] == 3
+    assert len(fake.calls) == 6
 
 
 def test_backfill_journals_failures_and_keeps_going(lake):

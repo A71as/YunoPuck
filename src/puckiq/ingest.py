@@ -21,21 +21,33 @@ from puckiq.nhl import GameNotFound, NHLClient, season_game_ids
 logger = logging.getLogger(__name__)
 
 
+FINAL_STATES = {"OFF", "FINAL"}
+
+
 def land_game(client: NHLClient, lake: Lake, season: str, game_id: int, force: bool = False) -> str:
-    """Fetch, validate and store one game's play-by-play. Returns 'landed' or 'skipped'."""
+    """Fetch, validate and store one finished game's play-by-play.
+
+    Returns 'landed', 'skipped' (already in the lake) or 'not_final' (scheduled
+    or in progress: nothing is written, so a later run lands the final version)."""
     key = lake.play_by_play_key(season, game_id)
     if not force and lake.exists(key):
         return "skipped"
     payload = client.play_by_play(game_id)  # raises GameNotFound / ValidationError / HTTPError
+    if payload.get("gameState") not in FINAL_STATES:
+        return "not_final"
     lake.put_json(key, payload)
     return "landed"
 
 
 def backfill_season(client: NHLClient, lake: Lake, season: str, game_type: int = 2,
-                    stop_after_missing: int = 5, max_games: int = None, force: bool = False) -> Dict[str, int]:
-    """Land every game of a season in id order; stop after ``stop_after_missing`` consecutive missing ids."""
-    stats = {"landed": 0, "skipped": 0, "failed": 0, "missing": 0}
-    journal, missing_run = [], 0
+                    stop_after_missing: int = 5, stop_after_not_final: int = 25,
+                    max_games: int = None, force: bool = False) -> Dict[str, int]:
+    """Land every finished game of a season in id order.
+
+    Stops after ``stop_after_missing`` consecutive missing ids (end of season) or
+    ``stop_after_not_final`` consecutive unplayed games (caught up to today)."""
+    stats = {"landed": 0, "skipped": 0, "failed": 0, "missing": 0, "not_final": 0}
+    journal, missing_run, not_final_run = [], 0, 0
     for n, game_id in enumerate(season_game_ids(season, game_type)):
         if max_games is not None and n >= max_games:
             break
@@ -43,6 +55,7 @@ def backfill_season(client: NHLClient, lake: Lake, season: str, game_type: int =
         try:
             entry["status"] = land_game(client, lake, season, game_id, force=force)
             missing_run = 0
+            not_final_run = not_final_run + 1 if entry["status"] == "not_final" else 0
         except GameNotFound:
             entry["status"] = "missing"
             missing_run += 1
@@ -53,7 +66,7 @@ def backfill_season(client: NHLClient, lake: Lake, season: str, game_type: int =
         stats[entry["status"]] += 1
         entry["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         journal.append(json.dumps(entry))
-        if missing_run >= stop_after_missing:
+        if missing_run >= stop_after_missing or not_final_run >= stop_after_not_final:
             break
     lake.append_lines(f"_journal/backfill_{season}.jsonl", journal)
     logger.info("Backfill finished", extra={"season": season, **stats})
