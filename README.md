@@ -13,7 +13,7 @@ Every task, decision and piece of evidence is logged in [`plan.md`](plan.md), an
 | Full warehouse rebuild from raw files | **~34 s** (parallel batch load) |
 | dbt build on the full history | **33 / 33** models and tests passing in ~1m50s |
 | Data-quality checks (latest run) | **6 / 6** passing |
-| Automated tests | **241** passing, 0 warnings |
+| Automated tests | **248** passing, 0 warnings |
 
 **Expected goals (xG)**, tested on the held-out 2025-26 season (111,099 shots):
 
@@ -85,7 +85,7 @@ The web app: `python nhl_daily_predictions.py` (http://localhost:8001). It serve
 
 ## Tests
 
-`pytest`: 241 tests, all offline. Network calls are faked, real API payloads are captured once into `tests_fixtures/`, and dbt runs real builds against throwaway warehouses. Most new behavior was written test-first, and the bug fixes were each confirmed red-green. CI (`.github/workflows/ci.yml`) runs `ruff` and `pytest`.
+`pytest`: 248 tests, all offline. Network calls are faked, real API payloads are captured once into `tests_fixtures/`, and dbt runs real builds against throwaway warehouses. Most new behavior was written test-first, and the bug fixes were each confirmed red-green. CI (`.github/workflows/ci.yml`) runs `ruff` and `pytest`.
 
 ## Roadmap
 
@@ -98,7 +98,7 @@ Built (evidence in `plan.md`):
 - [x] Airflow daily and season-backfill DAGs (Airflow 3.4)
 - [x] xG model and win-probability model, selected by season-forward validation, evaluated on a held-out season
 - [x] Live forward test for 2026-27
-- [x] The web app serves the trained model's predictions with an explanation (GPT-4o removed)
+- [x] The web app serves the trained model's predictions with an explanation (GPT-4o removed), with per-client rate limits on its public routes
 - [x] [Architecture](docs/architecture.md), [runbook](docs/runbook.md) and a generated [data dictionary](docs/data_dictionary.md) (no undocumented columns, enforced by a test)
 
 Next:

@@ -1,5 +1,6 @@
 from fastapi import FastAPI, HTTPException, Depends, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from middleware import RateLimitMiddleware, rules_from_env
 from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, EmailStr, Field
@@ -182,6 +183,11 @@ app = FastAPI(
     version="3.0.0",
     lifespan=lifespan,
 )
+
+# Per-client rate limits on /api/analyze and login/register (T0.2i). Added before CORS so CORS wraps it
+# and 429 responses still carry CORS headers. The client address behind nginx comes from uvicorn's proxy headers
+# (FORWARDED_ALLOW_IPS; see the uvicorn.run call below).
+app.add_middleware(RateLimitMiddleware, rules=rules_from_env())
 
 # CORS middleware
 app.add_middleware(
@@ -1150,4 +1156,7 @@ if __name__ == "__main__":
     print(f"🌐 Starting server on {host}:{port}")
     print("=" * 50)
     
-    uvicorn.run(app, host=host, port=port)
+    # Trust X-Forwarded-For only from the reverse proxy (nginx on the same host by default), so the rate
+    # limiter sees each real client and a client can't fake its address.
+    uvicorn.run(app, host=host, port=port, proxy_headers=True,
+                forwarded_allow_ips=os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1,::1"))

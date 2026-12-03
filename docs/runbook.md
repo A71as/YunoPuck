@@ -13,6 +13,9 @@ What to do when the pipeline fails, how to backfill, and how to rebuild the ware
 | XGBoost device for scoring | `cpu` | `PUCKIQ_XGB_DEVICE=cuda` |
 | Failure alerts | off | `DISCORD_WEBHOOK_URL` |
 | App database | `sqlite:///./skateiq.db` | `DATABASE_URL` |
+| `/api/analyze` rate limit per client | 30/min, burst 20 | `ANALYZE_RATE_PER_MINUTE`, `ANALYZE_RATE_BURST` |
+| Login/register rate limit per client | 10/min, burst 5 | `AUTH_RATE_PER_MINUTE`, `AUTH_RATE_BURST` |
+| Proxies trusted for `X-Forwarded-For` | `127.0.0.1,::1` | `FORWARDED_ALLOW_IPS` (in Docker behind the host's nginx: the bridge gateway, e.g. `172.17.0.1`) |
 | Trained models | `ml/artifacts/{xg,winprob}_test_<season>/` | the newest matching folder is used |
 
 Airflow runs in WSL against its own copy of the data, at `~/puckiq-data`. Run `bash scripts/airflow_wsl.sh sync` to refresh that copy from the Windows checkout. It's kept on WSL's disk because reading across `/mnt/c` is about 20× slower.
@@ -52,6 +55,10 @@ In the Airflow UI (`bash scripts/airflow_wsl.sh standalone`, http://localhost:80
 | `score_shots` | No trained xG model, or out of memory | With no model the task logs "skipped" and passes. For memory, see `load_warehouse`. |
 | `forecast` | The schedule endpoint failed, or the win model is missing | Re-run before puck drop. A prediction made after a game starts doesn't count in the forward test, and forecasting keeps only the first prediction per game. |
 | `export_predictions` | The app database can't be reached | Check `DATABASE_URL` and re-run. Export only adds games not already exported. |
+
+### Web app: users get "Too many requests"
+
+The app limits each client on `/api/analyze` and on login/register and answers 429 with `Retry-After`. If **every** user is limited at once, the app can't see real client addresses: the proxy's address isn't in `FORWARDED_ALLOW_IPS`, so all traffic looks like one client. Set it to the address nginx connects from and restart. If one client is abusive, the limit is doing its job; lower the limits if needed.
 
 ### Data-quality checks
 

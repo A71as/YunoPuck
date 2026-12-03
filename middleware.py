@@ -1,215 +1,107 @@
 """
-Rate Limiting Middleware
-Token bucket algorithm for API request throttling
+Per-client rate limiting (token bucket) for the public routes that cost something.
+
+Each Rule names a group of paths and its own budget, so analyzing games never
+uses up the login budget. Only the routes listed in a rule are limited.
+
+Client identity is ``request.client.host``. Behind a reverse proxy, uvicorn's
+proxy-headers support resolves it from ``X-Forwarded-For`` (the rightmost address
+not in ``FORWARDED_ALLOW_IPS``, default 127.0.0.1 and ::1), which a client cannot forge
+because nginx appends the real peer on the right. A direct client's header is
+ignored, so rotating fake addresses can't bypass the limit. If the proxy reaches
+the app from another address (e.g. a Docker bridge such as 172.17.0.1), set
+FORWARDED_ALLOW_IPS to it, or every user shares one budget.
+
+The bucket table is an LRU capped at ``max_clients``, so many distinct clients
+can't exhaust memory.
 """
-import time
-from typing import Dict, Callable
-from fastapi import Request
-from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import JSONResponse
-from collections import defaultdict
-from threading import Lock
 import logging
+import math
+import os
+import time
+from collections import OrderedDict
+from dataclasses import dataclass
+from threading import Lock
+from typing import Callable, List, Optional, Sequence, Tuple
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class Rule:
+    name: str
+    paths: Tuple[str, ...]
+    per_minute: float
+    burst: int
+
+
 class TokenBucket:
-    """Token bucket for rate limiting"""
-    
-    def __init__(self, capacity: int, refill_rate: float):
-        """
-        Args:
-            capacity: Maximum number of tokens
-            refill_rate: Tokens added per second
-        """
-        self.capacity = capacity
-        self.refill_rate = refill_rate
-        self.tokens = capacity
-        self.last_refill = time.time()
-        self.lock = Lock()
-    
-    def consume(self, tokens: int = 1) -> bool:
-        """
-        Attempt to consume tokens
-        
-        Args:
-            tokens: Number of tokens to consume
-        
-        Returns:
-            True if tokens were consumed, False if insufficient
-        """
-        with self.lock:
-            self._refill()
-            
-            if self.tokens >= tokens:
-                self.tokens -= tokens
-                return True
-            return False
-    
-    def _refill(self):
-        """Refill tokens based on time elapsed"""
-        now = time.time()
-        elapsed = now - self.last_refill
-        
-        # Add tokens based on elapsed time
-        tokens_to_add = elapsed * self.refill_rate
-        self.tokens = min(self.capacity, self.tokens + tokens_to_add)
-        self.last_refill = now
-    
-    def get_tokens(self) -> float:
-        """Get current token count"""
-        with self.lock:
-            self._refill()
-            return self.tokens
+    def __init__(self, capacity: int, refill_per_second: float, now: float):
+        self.capacity, self.rate = capacity, refill_per_second
+        self.tokens, self.updated = float(capacity), now
+
+    def take(self, now: float) -> float:
+        """Consume one token. Returns 0 if allowed, else seconds until a token is available."""
+        self.tokens = min(self.capacity, self.tokens + (now - self.updated) * self.rate)
+        self.updated = now
+        if self.tokens >= 1:
+            self.tokens -= 1
+            return 0.0
+        return (1 - self.tokens) / self.rate
+
+
+def rules_from_env() -> List[Rule]:
+    """Limits for the app, overridable per deployment."""
+    env = os.getenv
+    return [
+        Rule("analyze", ("/api/analyze",),
+             float(env("ANALYZE_RATE_PER_MINUTE", "30")), int(env("ANALYZE_RATE_BURST", "20"))),
+        Rule("auth", ("/api/auth/login", "/api/auth/register"),
+             float(env("AUTH_RATE_PER_MINUTE", "10")), int(env("AUTH_RATE_BURST", "5"))),
+    ]
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    """Rate limiting middleware using token bucket algorithm"""
-    
-    def __init__(
-        self,
-        app,
-        requests_per_minute: int = 60,
-        burst_size: int = 10,
-        identifier_func: Callable = None
-    ):
-        """
-        Args:
-            app: FastAPI application
-            requests_per_minute: Sustained request rate
-            burst_size: Maximum burst capacity
-            identifier_func: Function to extract identifier from request (default: IP)
-        """
+    def __init__(self, app, rules: Sequence[Rule], max_clients: int = 10_000,
+                 clock: Callable[[], float] = time.monotonic):
         super().__init__(app)
-        self.buckets: Dict[str, TokenBucket] = defaultdict(
-            lambda: TokenBucket(
-                capacity=burst_size,
-                refill_rate=requests_per_minute / 60.0
-            )
-        )
-        self.identifier_func = identifier_func or self._default_identifier
-        self.cleanup_interval = 300  # 5 minutes
-        self.last_cleanup = time.time()
-        logger.info(f"Rate limiting enabled: {requests_per_minute} req/min, burst: {burst_size}")
-    
-    def _default_identifier(self, request: Request) -> str:
-        """Extract client IP as identifier"""
-        # Check for forwarded IP (proxy/load balancer)
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        
-        # Check for real IP
-        real_ip = request.headers.get("X-Real-IP")
-        if real_ip:
-            return real_ip
-        
-        # Fall back to client host
+        self.rules = {path: rule for rule in rules for path in rule.paths}
+        self.max_clients, self.clock = max_clients, clock
+        self.buckets: "OrderedDict[Tuple[str, str], TokenBucket]" = OrderedDict()
+        self.lock = Lock()
+
+    @staticmethod
+    def client_id(request: Request) -> str:
         return request.client.host if request.client else "unknown"
-    
+
+    def _wait(self, rule: Rule, client: str) -> float:
+        now = self.clock()
+        key = (rule.name, client)
+        with self.lock:
+            bucket: Optional[TokenBucket] = self.buckets.pop(key, None)
+            if bucket is None:
+                bucket = TokenBucket(rule.burst, rule.per_minute / 60.0, now)
+                while len(self.buckets) >= self.max_clients:
+                    self.buckets.popitem(last=False)   # evict the least recently seen client
+            self.buckets[key] = bucket
+            return bucket.take(now)
+
     async def dispatch(self, request: Request, call_next):
-        """Process request with rate limiting"""
-        # Skip rate limiting for health checks
-        if request.url.path in ["/health", "/api/health"]:
+        rule = self.rules.get(request.url.path)
+        if rule is None:
             return await call_next(request)
-        
-        # Get identifier
-        identifier = self.identifier_func(request)
-        
-        # Get or create bucket for this identifier
-        bucket = self.buckets[identifier]
-        
-        # Try to consume token
-        if not bucket.consume():
-            logger.warning(f"Rate limit exceeded for {identifier}")
+        client = self.client_id(request)
+        wait = self._wait(rule, client)
+        if wait > 0:
+            retry = max(1, math.ceil(wait))
+            logger.warning("Rate limit exceeded", extra={"rule": rule.name, "client": client})
             return JSONResponse(
                 status_code=429,
-                content={
-                    "error": "Too Many Requests",
-                    "message": "Rate limit exceeded. Please try again later.",
-                    "retry_after": 60
-                },
-                headers={"Retry-After": "60"}
+                content={"detail": f"Too many requests. Please wait {retry} s and try again."},
+                headers={"Retry-After": str(retry)},
             )
-        
-        # Periodic cleanup of old buckets
-        if time.time() - self.last_cleanup > self.cleanup_interval:
-            self._cleanup_old_buckets()
-        
-        # Process request
-        response = await call_next(request)
-        
-        # Add rate limit headers
-        response.headers["X-RateLimit-Limit"] = str(bucket.capacity)
-        response.headers["X-RateLimit-Remaining"] = str(int(bucket.get_tokens()))
-        
-        return response
-    
-    def _cleanup_old_buckets(self):
-        """Remove buckets with full tokens (inactive clients)"""
-        to_remove = []
-        for identifier, bucket in self.buckets.items():
-            if bucket.get_tokens() >= bucket.capacity * 0.95:
-                to_remove.append(identifier)
-        
-        for identifier in to_remove:
-            del self.buckets[identifier]
-        
-        if to_remove:
-            logger.debug(f"Cleaned up {len(to_remove)} inactive rate limit buckets")
-        
-        self.last_cleanup = time.time()
-
-
-class IPRateLimiter:
-    """Simple per-IP rate limiter (alternative implementation)"""
-    
-    def __init__(self, max_requests: int = 100, window_seconds: int = 60):
-        """
-        Args:
-            max_requests: Maximum requests allowed in window
-            window_seconds: Time window in seconds
-        """
-        self.max_requests = max_requests
-        self.window_seconds = window_seconds
-        self.requests: Dict[str, list] = defaultdict(list)
-        self.lock = Lock()
-    
-    def is_allowed(self, identifier: str) -> bool:
-        """
-        Check if request is allowed
-        
-        Args:
-            identifier: Client identifier (usually IP)
-        
-        Returns:
-            True if request is allowed, False if rate limited
-        """
-        with self.lock:
-            now = time.time()
-            window_start = now - self.window_seconds
-            
-            # Get requests for this identifier
-            requests = self.requests[identifier]
-            
-            # Remove old requests outside window
-            requests[:] = [req_time for req_time in requests if req_time > window_start]
-            
-            # Check if under limit
-            if len(requests) < self.max_requests:
-                requests.append(now)
-                return True
-            
-            return False
-    
-    def get_remaining(self, identifier: str) -> int:
-        """Get remaining requests for identifier"""
-        with self.lock:
-            now = time.time()
-            window_start = now - self.window_seconds
-            
-            requests = self.requests[identifier]
-            requests[:] = [req_time for req_time in requests if req_time > window_start]
-            
-            return max(0, self.max_requests - len(requests))
+        return await call_next(request)
