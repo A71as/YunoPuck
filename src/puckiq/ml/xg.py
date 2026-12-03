@@ -39,7 +39,7 @@ def load_shots(con: duckdb.DuckDBPyConnection, game_types: Iterable[int] = (2,),
     sql = f"select {', '.join(COLUMNS)} from marts.fct_shot_attempts where game_type in ({', '.join(map(str, game_types))})"
     if seasons:
         sql += f" and season in ({', '.join(map(str, seasons))})"
-    return con.execute(sql).df()
+    return con.execute(sql + " order by all").df()   # stable order (subsampling depends on it); tied rows are identical
 
 
 def _prepare(df: pd.DataFrame) -> pd.DataFrame:
@@ -88,7 +88,7 @@ def xgb_factory(max_depth: int = 5, learning_rate: float = 0.05, n_estimators: i
             ("cat", OneHotEncoder(handle_unknown="ignore", min_frequency=20), FEATURES_CAT),
         ])
         clf = XGBClassifier(max_depth=max_depth, learning_rate=learning_rate, n_estimators=n_estimators,
-                            subsample=0.8, colsample_bytree=0.8, tree_method="hist", device=device,
+                            subsample=0.8, colsample_bytree=0.8, tree_method="hist", device=device, random_state=0,
                             objective="binary:logistic", eval_metric="logloss", n_jobs=16)
         return Pipeline([("features", features), ("clf", clf)])
     return Factory(f"xgb_d{max_depth}_lr{learning_rate}_n{n_estimators}", make)

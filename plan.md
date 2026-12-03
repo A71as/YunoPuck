@@ -264,6 +264,30 @@ User: "the entire site palette should change". Test-first (tests/test_team_theme
 - Neutral theme (no team picked) is exactly tokens.css, pinned by a test. New tokens `--link` (links + focus ring) and `--head-top` (header gradient). The modal backdrop and the mobile `theme-color` follow the page color.
 - Evidence: full suite 440 passed, 1 skipped; ruff clean. Rebuilt the app container and checked NJD, DAL, BOS (Predictions) and SEA (Our Model) in the browser; meta theme-color = `#0A1C1C` = `--boards` on SEA; no console errors.
 
+### 2026-12-03 · Reproducible xG scoring: why the 2025-26 backtest disagreed with the held-out test
+
+User: "Git pull the python -m puckiq.ml.backtest", then "Figure out then push".
+- **Symptom:** after pulling the second device's backtest (3 commits), the backtest of 2025-26 said 53.9% while the held-out test (`metrics.json`, README, Our Model page) said 53.5%. Same 1,312 games and same model, but probabilities differed by up to 0.003, which flipped 7 picks.
+- **Cause found by elimination:**
+  - The feature code is shared (`game_table`), so the inputs had to have changed. The win model's inputs include team xG, and the daily `score` step rescores every shot, history included.
+  - Rescoring on the GPU (as at evaluation time) didn't reproduce it either.
+  - Two back-to-back runs differed from each other by up to 0.18 xG per team-game on GPU and 0.21 on CPU.
+  - Root cause: `score._load` and `xg.load_shots` read shots with no `ORDER BY`. DuckDB's parallel scan returns rows in any order, and XGBoost's `subsample=0.8` then picks different rows, so every daily run quietly rewrote the xG history the win model reads.
+- **Fix (test-first, `tests/test_reproducible_scoring.py`):**
+  - `order by game_id, event_id` in `score._load`, and `order by all` in `xg.load_shots` (tied rows are identical).
+  - `random_state=0` on both XGBoost factories.
+  - Red before the fix: the order test and the seed test failed. The same-data test already passed, which confirms row order was the cause.
+  - Real warehouse: two CPU scoring runs now differ by exactly 0.0 across 39,918 team-games.
+- **Republished numbers:**
+  - Backups first: `ml/artifacts_backup/winprob_test_20252026_pre_repro` (excluded locally), `warehouse/puckiq.pre-repro.duckdb`, `skateiq.pre-repro.db`.
+  - Re-ran the runbook command `python -m puckiq.ml.winprob --select --train <15 seasons> --test 20252026` on the now-stable features. Logistic was still selected, with CV log loss unchanged to 4 dp. Held-out accuracy is **53.7%** (704/1,312; was 53.5%), log loss 0.6874 (unchanged to 4 dp), Brier 0.247, AUC 0.564. Baselines are unchanged: heuristic 52.9%, always-home 52.2%.
+  - Rebuilt only the backtested picks: 1,758 rows in `marts.backtest_predictions` and the 1,758 app rows carrying the backtest note, all created an hour earlier from the unstable features. The 16 live forward picks and the 25 other app rows were not touched.
+  - Result: the backtest and the held-out test now give **identical** probabilities for every 2025-26 game (max difference 0.0) and both say 53.7%. 2026-27 so far: 58.7% over 446 games.
+  - `metrics.md` regenerated (accuracy 0.535 -> 0.537, tests 403 -> 452). The model summary was re-exported and the README's held-out row updated.
+  - Not recomputed: the README's 8-season validation row (59.7%) comes from a separate analysis, run on the old (slightly different) xG features.
+- **Superseded draft:** my uncommitted `grade_predictions` draft is in `git stash` (`stash@{0}`). The second device's `sync_app_picks` already grades live picks daily, so the draft isn't needed.
+- **Evidence:** bare `pytest` -> `452 passed, 1 skipped`.
+
 ### 2026-12-03 · T4.5 (part) · Alembic for the app database; the model summary becomes a served table
 
 User: "continue with development". The next open task is T4.5. With about 16% of the week's usage left before Friday, I did two self-contained slices and wrote down the rest.

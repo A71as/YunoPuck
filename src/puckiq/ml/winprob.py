@@ -157,7 +157,7 @@ def xgb_factory(max_depth: int = 3, learning_rate: float = 0.05, n_estimators: i
     def make():
         from xgboost import XGBClassifier
         return XGBClassifier(max_depth=max_depth, learning_rate=learning_rate, n_estimators=n_estimators,
-                             subsample=0.8, colsample_bytree=0.8, min_child_weight=20, tree_method="hist",
+                             subsample=0.8, colsample_bytree=0.8, min_child_weight=20, tree_method="hist", random_state=0,
                              device=device, objective="binary:logistic", eval_metric="logloss", n_jobs=16)
     return Factory(f"xgb_d{max_depth}_lr{learning_rate}_n{n_estimators}", make)
 

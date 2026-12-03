@@ -49,6 +49,7 @@ def _load(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     return con.execute(f"""
         select game_id, event_id, season, game_type, is_home, is_goal, is_empty_net, {', '.join(FEATURES)}
         from marts.fct_shot_attempts
+        order by game_id, event_id   -- stable row order: XGBoost's subsample depends on it (reproducible runs)
     """).df()
 
 
