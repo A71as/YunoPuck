@@ -149,3 +149,17 @@ python -m puckiq.docs --strict                                   # docs/data_dic
 ```
 
 Column descriptions live only in the dbt YAML (`dbt/puckiq/models/**/*.yml`, `seeds/seeds.yml`). The slow test `test_every_built_column_is_documented` fails when a model gains a column without a description.
+
+## App database migrations (Alembic)
+
+The app database (`users`, `predictions`, `model_predictions`, `accuracy_stats`, `model_summary`) is versioned with Alembic (`alembic/`, `alembic.ini`). The URL comes from `DATABASE_URL`, the same as the app.
+
+| Situation | Command |
+|---|---|
+| New, empty database | `alembic upgrade head` |
+| Existing database whose tables the app already created (`init_db()` at startup), at the 0001 schema | `alembic stamp 0001`, then `alembic upgrade head` |
+| After pulling a commit with a new migration | `alembic upgrade head` |
+| Check which revision a database is at | `alembic current` |
+| After changing a model in `database.py` | `alembic revision --autogenerate -m "..."`, review the file, commit it. `tests/test_migrations.py` fails until the migration exists. |
+
+The app still runs `init_db()` at startup, which creates any missing tables. Running `alembic upgrade head` in the container at deploy time is a deploy change, so it waits for the T0.9 droplet.
