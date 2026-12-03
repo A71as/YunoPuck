@@ -73,6 +73,22 @@ def backfill_season(client: NHLClient, lake: Lake, season: str, game_type: int =
     return stats
 
 
+def history_seasons(first: str, last: str, skip=()) -> list:
+    """Seasons from ``first`` to ``last`` inclusive ('20052006' .. '20252026'), minus ``skip``."""
+    start, end = int(first[:4]), int(last[:4])
+    return [f"{y}{y + 1}" for y in range(start, end + 1) if f"{y}{y + 1}" not in set(skip)]
+
+
+def backfill_history(client: NHLClient, lake: Lake, seasons: list, game_type: int = 2) -> Dict[str, Dict[str, int]]:
+    """Backfill several seasons in order. Resumable: re-running skips everything already landed."""
+    summary = {}
+    for season in seasons:
+        summary[season] = backfill_season(client, lake, season, game_type)
+        logger.info(f"Season {season} done: {summary[season]}")
+        print(season, summary[season], flush=True)
+    return summary
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Land raw NHL data in the lake")
     parser.add_argument("--lake", default=os.getenv("PUCKIQ_LAKE_URL", "lake"))
@@ -82,6 +98,11 @@ def main(argv=None):
     b.add_argument("--game-type", type=int, default=2, help="2 = regular season, 3 = playoffs")
     b.add_argument("--max-games", type=int)
     b.add_argument("--force", action="store_true")
+    h = sub.add_parser("history", help="land many seasons (default: 2005-06 to 2025-26, skipping 2020-21)")
+    h.add_argument("--first", default="20052006")
+    h.add_argument("--last", default="20252026")
+    h.add_argument("--skip", nargs="*", default=["20202021"])
+    h.add_argument("--game-type", type=int, default=2)
     g = sub.add_parser("game", help="land one game")
     g.add_argument("--season", required=True)
     g.add_argument("--game-id", type=int, required=True)
@@ -93,6 +114,8 @@ def main(argv=None):
     lake, client = Lake(args.lake), NHLClient()
     if args.command == "backfill":
         print(backfill_season(client, lake, args.season, args.game_type, max_games=args.max_games, force=args.force))
+    elif args.command == "history":
+        backfill_history(client, lake, history_seasons(args.first, args.last, args.skip), args.game_type)
     else:
         print(land_game(client, lake, args.season, args.game_id, force=args.force))
 

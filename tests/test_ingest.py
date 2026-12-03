@@ -15,6 +15,31 @@ def client_for(games, fail=None):
     return NHLClient(fetch=fake, min_interval=0), fake
 
 
+def test_history_seasons_from_2005_skipping_2020_21():
+    from puckiq.ingest import history_seasons
+    seasons = history_seasons("20052006", "20252026", skip=["20202021"])
+
+    assert seasons[0] == "20052006" and seasons[-1] == "20252026"
+    assert "20202021" not in seasons and "20122013" in seasons and "20192020" in seasons
+    assert len(seasons) == 20
+
+
+def test_local_writes_are_atomic(lake, monkeypatch):
+    """A crash mid-write must not leave a truncated file under the real key."""
+    key = "nhl/play_by_play/season=20242025/game_id=1.json"
+    real_pipe = lake.fs.pipe_file
+
+    def crash_after_partial_write(path, data, **kw):
+        real_pipe(path, data[:10])
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(lake.fs, "pipe_file", crash_after_partial_write)
+    with pytest.raises(KeyboardInterrupt):
+        lake.put_json(key, {"plays": list(range(100))})
+
+    assert not lake.exists(key)
+
+
 def test_key_layout_is_deterministic(lake):
     assert lake.play_by_play_key("20242025", 2024020001) == \
         "nhl/play_by_play/season=20242025/game_id=2024020001.json"

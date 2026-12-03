@@ -226,6 +226,13 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-02 · history backfill command, atomic lake writes, xG trainer (in progress)
+
+- User decision (2026-12-02): 2026-27 is not part of the history pull, since it's the season to test against; the daily DAG lands it as games finish. Exact train/test split still to confirm (Claude's proposal: train 2005-06…2024-25 minus 2020-21, held-out test 2025-26, 2026-27 as a live forward test).
+- `python -m puckiq.ingest history` (defaults `--first 20052006 --last 20252026 --skip 20202021`; keeps the shortened 2012-13 and 2019-20 per D13), resumable. Test-first: `history_seasons` (20 seasons). Started in the background at 20:38, logging to `logs/backfill_history.log`; progress with `powershell -File scripts\backfill_progress.ps1`.
+- Lake writes are now atomic locally (temp file + `os.replace`). Test-first: a simulated crash mid-write left a truncated file under the real key (`assert not True`); now it doesn't. The old four-season job was stopped before switching; a scan of every landed file found 0 partial or non-final files (2023-24: 1,312, 2024-25: 175, 2026-27: 15 kept).
+- `puckiq.ml.xg` (T5.1 code): logistic regression on spline-encoded distance and angle, shot type, strength state, rebounds and time since the previous event; empty-net shots excluded; train on earlier seasons, evaluate on a held-out season (refuses overlap); log loss vs a league-average baseline, Brier, AUC, xG vs goals, calibration deciles, by strength state; saves metrics.json, calibration.csv, by_strength.csv, model.pkl and `marts.ml_metrics`. Test-first on synthetic shots with a known truth: `7 passed`. The real training run waits for the backfill.
+
 ### 2026-12-02 · T4.1, T4.4 · Airflow DAGs (done; full run pending)
 
 - WSL Ubuntu (Python 3.12.3) per D16: `~/puckiq-venv` with Apache Airflow 3.4.0, installed against the official constraints file for 3.12; `~/dbt-venv` with dbt-duckdb (kept separate so dbt's dependencies can't break Airflow's).

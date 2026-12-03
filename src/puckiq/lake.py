@@ -9,6 +9,7 @@ object instead of creating duplicates.
 import hashlib
 import json
 import os
+import uuid
 from typing import Any, List
 
 import fsspec
@@ -42,10 +43,20 @@ class Lake:
         return self.fs.exists(self._path(key))
 
     def put_bytes(self, key: str, data: bytes) -> None:
+        """Write an object. Locally: temp file + atomic rename, so a crash never leaves a
+        truncated file under the real key. S3 PUTs are already all-or-nothing."""
         path = self._path(key)
-        if self.is_local:
-            self.fs.makedirs(path.rsplit("/", 1)[0], exist_ok=True)
-        self.fs.pipe_file(path, data)
+        if not self.is_local:
+            self.fs.pipe_file(path, data)
+            return
+        self.fs.makedirs(path.rsplit("/", 1)[0], exist_ok=True)
+        tmp = f"{path}.tmp-{uuid.uuid4().hex}"
+        try:
+            self.fs.pipe_file(tmp, data)
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
 
     def put_json(self, key: str, obj: Any) -> None:
         self.put_bytes(key, json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
