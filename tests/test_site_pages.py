@@ -111,3 +111,35 @@ def test_dev_test_page_is_off_the_public_site(client, monkeypatch):
     assert client.get("/live-scores-test").status_code == 404
     monkeypatch.setenv("PUCKIQ_DEV_PAGES", "1")
     assert client.get("/live-scores-test").status_code == 200
+
+
+def test_accuracy_api_keeps_the_shape_the_predictions_page_reads(client, tmp_path):
+    """static/js/index.js reads overall.* and time_based.last_7_days.total; the suite can't run the JS,
+    so pin the contract here (a mismatch once left every tile blank with a TypeError in the console)."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    import database
+    import nhl_daily_predictions as app
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'app.db'}", connect_args={"check_same_thread": False})
+    database.Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+
+    def db():
+        s = Session()
+        try:
+            yield s
+        finally:
+            s.close()
+
+    app.app.dependency_overrides[database.get_db] = db
+    try:
+        data = client.get("/api/accuracy").json()
+    finally:
+        app.app.dependency_overrides.pop(database.get_db, None)
+    assert data["success"] is True
+    assert {"total_predictions", "correct_predictions", "accuracy_percentage"} <= set(data["overall"])
+    assert "total" in data["time_based"]["last_7_days"]
+    js = (REPO / "static" / "js" / "index.js").read_text(encoding="utf-8")
+    assert "data.overall" in js and "data.time_based.last_7_days" in js

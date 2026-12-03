@@ -170,7 +170,8 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
 
 
 def model_summary_path() -> str:
-    return os.getenv("PUCKIQ_MODEL_SUMMARY", str(REPO / "warehouse" / "model_summary.json"))
+    """PUCKIQ_MODEL_SUMMARY, else next to the warehouse file (in Compose the repo is read-only)."""
+    return os.getenv("PUCKIQ_MODEL_SUMMARY") or str(Path(warehouse_path()).parent / "model_summary.json")
 
 
 def export_model_summary(warehouse: Optional[str] = None, artifacts: Optional[str] = None) -> str:

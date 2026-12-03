@@ -11,7 +11,7 @@ State lives in this file. A fresh session should be able to continue from it alo
 - 2026-12-03, second device (`C:\Users\lizal\SkateIQ`, Python 3.14.5, fresh `.venv`, no `lake/` or `warehouse/` copied yet): preflight `254 passed, 1 skipped, 1 warning` (the warning is new: Starlette deprecates `httpx` in its TestClient on this machine's newer versions). T0.5 done here: `260 passed, 1 skipped, 1 warning`. `metrics.md` was not regenerated (it needs the warehouse).
 - T3.5 done here too: `262 passed, 1 skipped, 1 warning`.
 - T1.1 done here: Docker Desktop installed, `.env` made with `scripts/make_env.py`, the Compose stack runs, and the 2025-26 backfill DAG ran in it. Suite `293 passed, 1 skipped, 1 warning`. The stack's lake and warehouse hold only 2025-26; the daily DAG stays paused here (no `model.pkl` files on this machine, and the forward test runs on one machine only).
-- 2026-12-03, back on the first device (`C:\Users\Atlas\Coding\SkateIQ`): pulled the second device's 5 commits, preflight `293 passed, 1 skipped`. T2.2 done: `303 passed, 1 skipped`. T2.4 done: `318 passed, 1 skipped`. Site revamp (Friday slice) done: `377 passed, 1 skipped`.
+- 2026-12-03, back on the first device (`C:\Users\Atlas\Coding\SkateIQ`): pulled the second device's 5 commits, preflight `293 passed, 1 skipped`. T2.2 done: `303 passed, 1 skipped`. T2.4 done: `318 passed, 1 skipped`. Site revamp (Friday slice) done: `379 passed, 1 skipped`.
 - Next tasks I can do without the user: T4.5 Postgres served tables + Alembic, an ADR for the S3 credential chain, T6.4 (optional).
 - Waiting on the user: T4.3 Discord webhook, T1.2 AWS bucket, T0.9 droplet, T5.5 Anthropic key (only if chosen).
 - Not in git, so a new device starts without them:
@@ -281,6 +281,11 @@ User: a senior front-end checklist for a three-part revamp (hockey UI, "Our Mode
   - Fonts come from Google Fonts; self-hosting them needs an OK to download.
   - Nothing is public until T0.9.
 - **Evidence:** bare `pytest` -> `377 passed, 1 skipped`; `ruff check .` -> `All checks passed!` (after removing an unused import); `sqlfluff lint models tests macros` -> `All Finished!`.
+- **Follow-up commit (same day), after a review pass:**
+  - **Summary path:** the summary used to default to `<repo>/warehouse/`. The Compose stack mounts the repo read-only and keeps the warehouse in the `puckiq_data` volume (`PUCKIQ_WAREHOUSE`), so `export_model_summary` would have failed there. It now defaults to the warehouse file's folder in both the pipeline and the site. An empty `PUCKIQ_MODEL_SUMMARY` counts as unset, and `.env.example` leaves it commented out. Test written first, red before the change.
+  - **Accuracy contract:** a new test pins the `/api/accuracy` shape that `static/js/index.js` reads. Red-green: renaming `overall` in the endpoint failed it, and restoring passed.
+  - Checked that the footer's name and LinkedIn link match the résumé.
+  - The Compose `app` service still doesn't mount the data volume, so serving the summary in a container is part of the T4.5 / T0.9 wiring.
 
 ### 2026-12-03 · T2.4 · MoneyPuck shot and team files landed and validated; every player id resolves (done)
 

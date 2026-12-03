@@ -123,3 +123,21 @@ def test_always_home_baseline_is_measured_on_the_test_season(warehouse, artifact
     """metrics.json's baseline_home_rate is the *training* home win rate; the page needs the test-season one."""
     s = build(warehouse, artifacts)
     assert s["winprob"]["always_home_accuracy"] == pytest.approx(0.5)
+
+
+def test_summary_defaults_next_to_the_warehouse(tmp_path, monkeypatch):
+    """The Compose stack mounts the repo read-only and keeps the warehouse in a volume (PUCKIQ_WAREHOUSE),
+    so the summary must default to the warehouse's folder, not <repo>/warehouse."""
+    import site_pages
+    from puckiq import pipeline
+
+    monkeypatch.delenv("PUCKIQ_MODEL_SUMMARY", raising=False)
+    monkeypatch.setenv("PUCKIQ_WAREHOUSE", str(tmp_path / "data" / "puckiq.duckdb"))
+    expected = str(tmp_path / "data" / "model_summary.json")
+    assert pipeline.model_summary_path() == expected
+    assert str(site_pages.summary_path()) == expected
+    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", "")          # an empty line copied from .env.example
+    assert pipeline.model_summary_path() == expected
+    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(tmp_path / "elsewhere.json"))
+    assert pipeline.model_summary_path() == str(tmp_path / "elsewhere.json")
+    assert str(site_pages.summary_path()) == str(tmp_path / "elsewhere.json")

@@ -20,7 +20,6 @@ from teams import TEAMS
 
 logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent
-DEFAULT_SUMMARY = ROOT / "warehouse" / "model_summary.json"
 
 templates = Jinja2Templates(directory=str(ROOT / "templates"))
 router = APIRouter()
@@ -58,8 +57,16 @@ def _render(request: Request, name: str, active: str, **context) -> HTMLResponse
         "active": active, "theme_css": _THEME_CSS, "teams": _TEAM_OPTIONS, "client_config": _CLIENT_CONFIG, **context})
 
 
+def summary_path() -> Path:
+    """Same rule as the pipeline: PUCKIQ_MODEL_SUMMARY, else next to the warehouse file."""
+    if os.getenv("PUCKIQ_MODEL_SUMMARY"):
+        return Path(os.environ["PUCKIQ_MODEL_SUMMARY"])
+    warehouse = Path(os.getenv("PUCKIQ_WAREHOUSE", str(ROOT / "warehouse" / "puckiq.duckdb")))
+    return warehouse.parent / "model_summary.json"
+
+
 def load_summary():
-    path = Path(os.getenv("PUCKIQ_MODEL_SUMMARY", str(DEFAULT_SUMMARY)))
+    path = summary_path()
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
