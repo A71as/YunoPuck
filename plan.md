@@ -126,6 +126,7 @@ None open. Add new questions here as they come up.
 - D21 (2026-12-03, user): The win model accounts for nightly lineup deviations (injuries, scratches, starting goalies) and is trained on them. Source: NHL API only (each game's posted lineup and daily roster snapshots; no lineup sites, no paid feed). Picks are made in the early afternoon; a pick is updated only if a game-time decision changes the lineup (e.g., a different starting goalie).
 - D22 (2026-12-03, user): Build the lineup-aware model now, but publish it (model, site, metrics.md, resume numbers) only if it beats the current model on both validation and the 2025-26 held-out test.
 - D23 (2026-12-03, user): "Make the projected lineup model the live model". The user accepted it despite D22: it's better on validation and 2026-27, but 0.0004 worse on 2025-26 log loss, and all gaps are within noise. Live picks are made at noon ET from projected lineups. A game-time re-pick at 6 pm ET is shown on the site but never graded.
+- D24 (2026-12-03, user): "Let's assume the 1 droplet plan, continue with development". Everything moves off the local machine. One Digital Ocean droplet runs the whole compose stack (Airflow, DuckDB warehouse, Postgres app DB, app behind HTTPS), and the raw lake is in AWS S3. Supersedes D9 ("Airflow runs locally, not on the droplet"). The user creates the accounts and resources and types the secrets on the server. Only one machine writes live picks at a time: cut over only after a day of matching runs.
 - D9 (2026-12-02, round 2 Q7): Nobody knows what happened to the old droplet. Build a new Digital Ocean droplet from scratch with `docker-compose.prod.yml` (app + Postgres) after T0.3. Retire Render (`render.yaml`). Airflow runs locally, not on the droplet.
 
 ## Acceptance criteria (project is done when)
@@ -266,6 +267,52 @@ User: "the entire site palette should change". Test-first (tests/test_team_theme
 - When a team's primary vanishes on its own-hue page and the other color is gray or white, the primary is lightened instead (Stars green, not gray; Leafs blue, not white).
 - Neutral theme (no team picked) is exactly tokens.css, pinned by a test. New tokens `--link` (links + focus ring) and `--head-top` (header gradient). The modal backdrop and the mobile `theme-color` follow the page color.
 - Evidence: full suite 440 passed, 1 skipped; ruff clean. Rebuilt the app container and checked NJD, DAL, BOS (Predictions) and SEA (Our Model) in the browser; meta theme-color = `#0A1C1C` = `--boards` on SEA; no console errors.
+
+### 2026-12-03 · D24 · Ready to move off this machine: backups, droplet stack, scripts (no accounts yet)
+
+User: "Let's assume the 1 droplet plan, continue with development". Docker isn't installed in this environment, so the stack is checked statically. It hasn't been started.
+- **`src/puckiq/ops.py`** (`python -m puckiq.ops backup | restore [--stamp] | sync-lake --to s3://...`).
+  - **Backup** writes `backups/<stamp>/` plus `backups/LATEST.json` to the lake:
+    - Warehouse Parquet (via DuckDB, no pyarrow): forward picks, game-time updates, backtested picks, the metrics history.
+    - Every model artifact (`model.pkl` is git-ignored).
+    - App tables `predictions`, `model_predictions`, `model_summary`. User accounts are left out (password hashes stay on the server); restored picks lose the user link.
+  - **Restore** only adds:
+    - Rows by primary key, and the history by full row.
+    - Missing files only; differing files are reported as `conflicts`.
+    - On Postgres, it moves the id sequences past the restored ids. That path isn't verified yet: it needs a real Postgres.
+  - **`sync-lake`** copies files the destination lacks or holds at a different size. Resumable.
+  - Tests: `tests/test_ops.py` (6, red first). Mutation checks: removing the file guard or the pick guard fails a test.
+  - **Rehearsal on real data** (scratch lake, then deleted):
+    - Backup took 0.2 s: 16 live picks, 1,758 backtested, 59 metrics, 10 model files, 1,783 + 16 + 1 app rows.
+    - Restore into empty files gave identical live picks, an identical `model.pkl` (sha256) and identical app picks.
+    - A second restore added 0 rows and 0 files.
+- **`PUCKIQ_ARTIFACTS`:** models can live outside the read-only repo (`pipeline.artifacts_dir()`; the training CLIs default to it).
+- **DAGs:** `puckiq_daily`, `puckiq_picks` and `puckiq_game_time` each end with `backup`.
+- **`infra/docker-compose.prod.yml`** (standalone, so no RustFS secrets or Compose merge tags are needed on the server):
+  - Caddy on 80/443 is the only public port. The app has no published port, so `FORWARDED_ALLOW_IPS=*` is safe and gives real per-client rate limits.
+  - The Airflow UI and Postgres are on the droplet's 127.0.0.1.
+  - Lake: AWS S3 (empty endpoint), with a `lake-check` preflight that never creates buckets.
+  - State in the `puckiq_data` volume (warehouse, artifacts, summary).
+  - DAGs start paused until the cutover.
+  - The app runs `alembic upgrade head` before it serves.
+  - Every secret is `${VAR:?}`.
+  - Tests: `tests/test_compose_prod.py` (13). Mutations checked: a defaulted secret, a public 8080, unpaused DAGs.
+- **`infra/caddy/Caddyfile`:** automatic HTTPS for `PUCKIQ_DOMAIN`, HSTS, nosniff.
+- **`infra/aws/pipeline-policy.json`:** List/Get/Put on the bucket prefix only, no delete. `lake-check` lists the prefix, not the bucket root, which the policy would refuse (found while writing the policy; test).
+- **Scripts:**
+  - `infra/bootstrap-droplet.sh`: Ubuntu packages only, no `curl | sh`. Sets up ufw (SSH/80/443), 4 GB swap under 7 GB of RAM, and `.env` via `make_env.py`.
+  - `make_env.py` is now standard-library only (a Fernet key is `urlsafe_b64encode(os.urandom(32))`).
+  - `infra/first-boot.sh`: rebuild -> dbt -> restore -> score -> dbt -> exports. Idempotent; never unpauses.
+  - `infra/deploy.sh`: `git pull --ff-only` plus `up -d --build`.
+- **Docs:** runbook section "Run it on the droplet". It covers what the user creates, the one-time sync and backup from this machine, bootstrap and first boot, the cutover with one pick writer at a time, updates and rollback. Also a README line, and a droplet section in `.env.example`.
+- **Not done:**
+  - Waiting on the user: the S3 bucket and IAM user, the droplet, DNS.
+  - `.github/workflows/deploy.yml` still calls the old webhook and `docker-compose` flow. Pointing it at `infra/deploy.sh` is a deploy change that needs the user's OK.
+  - Unverified until the droplet exists: the stack actually starting, Caddy's certificate, the Postgres restore, and DuckDB/dbt memory on 4 GB.
+- **Evidence:**
+  - `pytest` -> `490 passed, 1 skipped`; the real `skateiq.db` and warehouse sha256 are unchanged by the run.
+  - WSL `test_dags.py` + `test_ops.py` -> `25 passed`.
+  - `ruff check .` clean.
 
 ### 2026-12-03 · D23 · Projected-lineup model is live (local), picks at noon ET, game-time re-pick
 

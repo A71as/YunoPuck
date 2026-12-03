@@ -48,7 +48,11 @@ def puckiq_game_time():
     def export_predictions() -> int:
         return pipeline.export_predictions()
 
-    repick() >> export_predictions()
+    @task
+    def backup() -> str:
+        return pipeline.backup()   # the new picks leave the machine right away (D24)
+
+    repick() >> export_predictions() >> backup()
 
 
 puckiq_game_time()

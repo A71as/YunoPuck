@@ -212,7 +212,7 @@ def main(argv=None):
     parser.add_argument("--train", nargs="+", type=int, required=True, help="training seasons, e.g. 20222023 20232024")
     parser.add_argument("--test", type=int, required=True, help="held-out season, e.g. 20242025")
     parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
-    parser.add_argument("--out", default="ml/artifacts")
+    parser.add_argument("--out", default=os.getenv("PUCKIQ_ARTIFACTS", "ml/artifacts"))
     parser.add_argument("--select", action="store_true",
                         help="choose logistic vs XGBoost configs by season-forward validation before testing")
     parser.add_argument("--device", default="cuda", help="XGBoost device: cuda (GPU) or cpu")

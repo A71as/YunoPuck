@@ -92,7 +92,7 @@ def render(d: dict) -> str:
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Write metrics.md from measured numbers")
     parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
-    parser.add_argument("--artifacts", default="ml/artifacts")
+    parser.add_argument("--artifacts", default=os.getenv("PUCKIQ_ARTIFACTS", "ml/artifacts"))
     parser.add_argument("--tests-passed", type=int)
     parser.add_argument("--out", default="metrics.md")
     args = parser.parse_args(argv)

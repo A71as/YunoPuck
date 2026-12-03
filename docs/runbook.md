@@ -38,10 +38,52 @@ docker compose -f infra/docker-compose.yml --env-file .env up -d --build
 | RustFS console | http://localhost:9001 | bucket `puckiq-lake`, created by the `lake-bucket` step |
 | App Postgres | localhost:5432 | database and user `puckiq` |
 
-- The repo is mounted read-only at `/opt/puckiq`, so DAG and pipeline edits apply without a rebuild. The warehouse and dbt's output live in the `puckiq_data` volume; the trained models are read from the repo's `ml/artifacts/`.
+- The repo is mounted read-only at `/opt/puckiq`, so DAG and pipeline edits apply without a rebuild. The warehouse and dbt's output live in the `puckiq_data` volume; the trained models are read from the repo's `ml/artifacts/` locally, and from `PUCKIQ_ARTIFACTS` (the data volume) on the droplet.
 - The stack starts with an empty lake and warehouse. Run the backfill DAG for a season to fill them. To reuse an existing local warehouse, copy it in with `docker compose cp warehouse/puckiq.duckdb airflow-scheduler:/opt/puckiq-data/warehouse/` (stop the scheduler first: DuckDB has one writer).
 - Rebuild the Airflow image after changing `infra/airflow/requirements-*.txt`. Keep the two `duckdb==` pins equal: the pipeline and dbt open the same file.
 - Reset everything: `docker compose -f infra/docker-compose.yml down -v` deletes the volumes, including the warehouse.
+
+## Run it on the droplet (D24)
+
+One Digital Ocean droplet runs `infra/docker-compose.prod.yml`: Airflow, the DuckDB warehouse, the app's Postgres
+and the app behind Caddy (HTTPS). The raw lake is AWS S3. Only 80/443 are public; Postgres and the Airflow UI are on
+the droplet's 127.0.0.1 (`ssh -L 8080:127.0.0.1:8080 root@<droplet>`, then http://localhost:8080).
+
+**What you create (accounts, billing and credentials are yours):**
+1. An S3 bucket, and an IAM user for the pipeline with `infra/aws/pipeline-policy.json` (replace `BUCKET` and
+   `PREFIX`). It can't create or delete buckets, and it has no delete permission at all: the lake is append-only. Add
+   a lifecycle rule that expires `PREFIX/backups/` after 30 days.
+2. A droplet: Ubuntu 24.04, 2 vCPU / 4 GB at least (8 GB is roomier), with your SSH key.
+3. A DNS A record for your domain pointing at the droplet.
+
+**From this machine, once (with the pipeline user's keys in the environment, typed by you):**
+```bash
+python -m puckiq.ops sync-lake --to s3://BUCKET/PREFIX        # copies the 2.8 GB lake; re-run to resume
+PUCKIQ_LAKE_URL=s3://BUCKET/PREFIX python -m puckiq.ops backup  # live picks, models, app picks -> S3
+```
+
+**On the droplet:**
+```bash
+git clone https://github.com/A71as/SkateIQ.git /opt/puckiq && cd /opt/puckiq && git checkout <branch>
+bash infra/bootstrap-droplet.sh      # Docker, firewall, swap, .env with random internal secrets
+nano .env                            # PUCKIQ_DOMAIN, PUCKIQ_LAKE_URL, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+bash infra/first-boot.sh             # build, rebuild the warehouse from S3, restore, score, publish
+```
+`first-boot.sh` is safe to re-run. `python -m puckiq.ops restore` only adds: a pick, model file or app row the droplet
+already has is kept, and files that differ are listed as conflicts instead of being overwritten.
+
+**Cutover (one writer of live picks at a time):**
+1. The droplet's DAGs start paused. Trigger `puckiq_picks` by hand on the droplet with the local DAGs still running,
+   and compare its picks with the local ones (same model, same data -> same probabilities). Its forward-test rows
+   are kept, so trigger it only for games the local pipeline has already picked, or after step 2.
+2. Pause all local DAGs (`bash scripts/airflow_wsl.sh` UI) and run `python -m puckiq.ops backup` locally one last
+   time with `PUCKIQ_LAKE_URL` pointing at S3. On the droplet, `python -m puckiq.ops restore` picks up anything new.
+3. Unpause `puckiq_daily`, `puckiq_picks` and `puckiq_game_time` on the droplet. From then on every DAG run ends
+   with a backup to S3.
+
+**Updates:** `bash infra/deploy.sh` on the droplet (`git pull --ff-only`, then rebuild what changed). Data volumes
+are never touched. **Rollback:** `git checkout <previous commit> && docker compose -f infra/docker-compose.prod.yml
+--env-file .env up -d --build`; if data went wrong, restore an earlier backup with `--stamp`.
 
 ## Is today's run healthy?
 

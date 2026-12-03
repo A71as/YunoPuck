@@ -78,10 +78,14 @@ def puckiq_daily():
     def export_model_summary() -> str:
         return pipeline.export_model_summary()   # numbers for the site's "Our Model" page
 
+    @task
+    def backup() -> str:
+        return pipeline.backup()   # D24: live picks, models and app picks to the lake (S3 in production)
+
     land_snapshots()
     land_moneypuck()
     (land() >> load_warehouse() >> dbt_build() >> data_quality() >> score_shots()
-     >> export_predictions() >> export_model_summary())
+     >> export_predictions() >> export_model_summary() >> backup())
 
 
 puckiq_daily()

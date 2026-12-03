@@ -296,7 +296,7 @@ def main(argv=None):
     parser.add_argument("--train", nargs="+", type=int, required=True)
     parser.add_argument("--test", type=int, required=True)
     parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
-    parser.add_argument("--out", default="ml/artifacts")
+    parser.add_argument("--out", default=os.getenv("PUCKIQ_ARTIFACTS", "ml/artifacts"))
     parser.add_argument("--select", action="store_true", help="choose logistic vs XGBoost by season-forward validation")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--folds", type=int, default=3)

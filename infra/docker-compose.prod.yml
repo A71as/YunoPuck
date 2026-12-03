@@ -1,0 +1,214 @@
+# PuckIQ on one Digital Ocean droplet (D24): Airflow + DuckDB warehouse + Postgres + the app behind Caddy (HTTPS).
+# The raw lake is AWS S3. Run from the repo root on the droplet (see docs/runbook.md, "Run it on the droplet"):
+#
+#   docker compose -f infra/docker-compose.prod.yml --env-file .env up -d --build
+#
+# Public: 80/443 (Caddy) only. Postgres and the Airflow UI listen on the droplet's 127.0.0.1; reach the UI with
+#   ssh -L 8080:127.0.0.1:8080 <user>@<droplet>
+# Every secret is ${VAR:?}: the stack refuses to start without it, and none has a default in the repo.
+name: puckiq
+
+x-airflow-common: &airflow-common
+  build:
+    context: ..
+    dockerfile: infra/airflow/Dockerfile
+  image: puckiq-airflow:prod
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?set it in .env}@airflow-db:5432/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?set it in .env}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?set it in .env}
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/puckiq/dags
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    # Paused until the cutover (D24): only one machine writes live picks. Unpause in the UI after a matching day.
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    # The UI is only reachable through an SSH tunnel (bound to the droplet's 127.0.0.1), so no separate login.
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    # Lake: AWS S3 through the pipeline's least-privilege IAM user (PUCKIQ_S3_ENDPOINT empty = real AWS).
+    PUCKIQ_LAKE_URL: ${PUCKIQ_LAKE_URL:?set it in .env (s3://bucket/prefix)}
+    PUCKIQ_S3_ENDPOINT: ""
+    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?set it in .env}
+    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set it in .env}
+    AWS_REGION: ${AWS_REGION:-us-east-1}
+    # Everything the pipeline writes lives in the puckiq_data volume; the repo is mounted read-only.
+    PUCKIQ_WAREHOUSE: /opt/puckiq-data/warehouse/puckiq.duckdb
+    PUCKIQ_ARTIFACTS: /opt/puckiq-data/artifacts
+    PUCKIQ_MODEL_SUMMARY: /opt/puckiq-data/model_summary.json
+    PUCKIQ_DUCKDB_MEMORY: ${PUCKIQ_DUCKDB_MEMORY:-2GB}
+    PUCKIQ_XGB_DEVICE: cpu
+    PUCKIQ_DBT: /opt/dbt-venv/bin/dbt
+    DBT_TARGET_PATH: /opt/puckiq-data/dbt/target
+    DBT_LOG_PATH: /opt/puckiq-data/dbt/logs
+    DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    PYTHONDONTWRITEBYTECODE: "1"
+    LOG_FORMAT: text
+    DATABASE_URL: postgresql://puckiq:${PUCKIQ_DB_PASSWORD:?set it in .env}@postgres:5432/puckiq
+    DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+  volumes:
+    - ..:/opt/puckiq:ro
+    - puckiq_data:/opt/puckiq-data
+    - airflow_logs:/opt/airflow/logs
+  depends_on: &airflow-depends
+    airflow-init:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: puckiq
+      POSTGRES_USER: puckiq
+      POSTGRES_PASSWORD: ${PUCKIQ_DB_PASSWORD:?set it in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U puckiq -d puckiq"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # One-shot preflight: the S3 lake bucket is reachable with the pipeline's credentials. It never creates the
+  # bucket: on AWS that is the account owner's job, and the pipeline user has no permission to.
+  lake-check:
+    image: puckiq-airflow:prod
+    build:
+      context: ..
+      dockerfile: infra/airflow/Dockerfile
+    entrypoint:
+      - python
+      - -c
+      - |
+        import os, sys, s3fs
+        url = os.environ["PUCKIQ_LAKE_URL"]
+        fs = s3fs.S3FileSystem()
+        root = url.removeprefix("s3://").rstrip("/")
+        try:
+            fs.ls(root)        # the prefix: the pipeline user may list nothing else (infra/aws/pipeline-policy.json)
+        except Exception as e:
+            sys.exit(f"lake not reachable at {url}: {e}")
+        print("lake reachable:", url)
+    environment:
+      PUCKIQ_LAKE_URL: ${PUCKIQ_LAKE_URL:?set it in .env (s3://bucket/prefix)}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?set it in .env}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set it in .env}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    restart: "no"
+
+  airflow-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?set it in .env}
+    volumes:
+      - airflow_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow -d airflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  airflow-init:
+    <<: *airflow-common
+    command: ["db", "migrate"]
+    depends_on:
+      airflow-db:
+        condition: service_healthy
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    # LocalExecutor runs tasks here, so it waits for the lake check and the app DB.
+    depends_on:
+      <<: *airflow-depends
+      lake-check:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # Web app: migrates the app database (Alembic) before it starts, then serves the tables the pipeline exports.
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: puckiq-app:prod
+    restart: unless-stopped
+    command: ["sh", "-c", "alembic upgrade head && exec python nhl_daily_predictions.py"]
+    environment:
+      DATABASE_URL: postgresql://puckiq:${PUCKIQ_DB_PASSWORD:?set it in .env}@postgres:5432/puckiq
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set it in .env}
+      ENVIRONMENT: production
+      PORT: 8001
+      # Only Caddy can reach the app (no published port), so its X-Forwarded-For is trusted: rate limits per real client.
+      FORWARDED_ALLOW_IPS: "*"
+    expose:
+      - "8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8001/health').raise_for_status()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # HTTPS in front of the app: Caddy gets and renews a Let's Encrypt certificate for PUCKIQ_DOMAIN.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      PUCKIQ_DOMAIN: ${PUCKIQ_DOMAIN:?set it in .env (a domain whose A record points at the droplet)}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  airflow_db_data:
+  puckiq_data:
+  airflow_logs:
+  caddy_data:
+  caddy_config:

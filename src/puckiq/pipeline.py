@@ -41,6 +41,11 @@ def lake_url() -> str:
     return os.getenv("PUCKIQ_LAKE_URL", str(REPO / "lake"))
 
 
+def artifacts_dir() -> str:
+    """Trained models: PUCKIQ_ARTIFACTS (a data volume on the server, D24), else ml/artifacts in the repo."""
+    return os.getenv("PUCKIQ_ARTIFACTS", str(REPO / "ml" / "artifacts"))
+
+
 def warehouse_path() -> str:
     return os.getenv("PUCKIQ_WAREHOUSE", str(REPO / "warehouse" / "puckiq.duckdb"))
 
@@ -133,7 +138,7 @@ def score(warehouse: Optional[str] = None, artifacts: Optional[str] = None) -> s
     (default cpu; cuda where a GPU is available)."""
     import json
     from puckiq.ml.score import recipe_from_metrics, score_out_of_fold
-    model_path = _latest(artifacts or str(REPO / "ml" / "artifacts"), "xg_test_*/model.pkl")
+    model_path = _latest(artifacts or artifacts_dir(), "xg_test_*/model.pkl")
     if model_path is None:
         logger.warning("No trained xG model yet; skipping shot scoring")
         return "skipped: no xG model"
@@ -169,7 +174,7 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     import joblib
     from puckiq.ml.forward import predict_upcoming, record_predictions
     from puckiq.ml.winprob import load_team_games
-    model_path = _latest(artifacts or str(REPO / "ml" / "artifacts"), "winprob_test_*/model.pkl")
+    model_path = _latest(artifacts or artifacts_dir(), "winprob_test_*/model.pkl")
     if model_path is None:
         logger.warning("No trained win-probability model yet; skipping forecast")
         return "skipped: no win-probability model"
@@ -201,7 +206,7 @@ def repick(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     from puckiq.ml.forward import game_time_updates, predict_upcoming, record_pick_updates
     from puckiq.ml.lineup import load_inputs, tonights_lineups
     from puckiq.ml.winprob import load_team_games
-    model_path = _latest(artifacts or str(REPO / "ml" / "artifacts"), "winprob_test_*/model.pkl")
+    model_path = _latest(artifacts or artifacts_dir(), "winprob_test_*/model.pkl")
     mode = _lineup_mode(model_path) if model_path else None
     if not mode:
         return "skipped: the live model has no lineup features"
@@ -236,7 +241,7 @@ def backtest(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     import pandas as pd
     from puckiq.ml.backtest import backtest_predictions, record_backtest
     from puckiq.ml.winprob import load_team_games
-    model_path = _latest(artifacts or str(REPO / "ml" / "artifacts"), "winprob_test_*/model.pkl")
+    model_path = _latest(artifacts or artifacts_dir(), "winprob_test_*/model.pkl")
     if model_path is None:
         logger.warning("No trained win-probability model yet; skipping backtest")
         return "skipped: no win-probability model"
@@ -255,6 +260,18 @@ def backtest(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     return f"{new} new backtested picks ({len(preds)} games in {list(seasons)} before {before.date()})"
 
 
+def backup() -> str:
+    """D24: copy what the lake can't rebuild (live picks, models, the app's picks) into the lake's backups/."""
+    import sys
+    from puckiq import ops
+    if str(REPO) not in sys.path:
+        sys.path.append(str(REPO))
+    import database
+    m = ops.backup(Lake(lake_url()), warehouse_path(), artifacts_dir(), database.SessionLocal)
+    return (f"backup {m['stamp']}: {m['warehouse'].get('forward_predictions', 0)} live picks, "
+            f"{len(m['artifacts'])} model files, {sum(m['app'].values())} app rows")
+
+
 def model_summary_path() -> str:
     """PUCKIQ_MODEL_SUMMARY, else next to the warehouse file (in Compose the repo is read-only)."""
     return os.getenv("PUCKIQ_MODEL_SUMMARY") or str(Path(warehouse_path()).parent / "model_summary.json")
@@ -269,7 +286,7 @@ def export_model_summary(warehouse: Optional[str] = None, artifacts: Optional[st
     from puckiq.site_summary import build_summary, write_summary
     con = duckdb.connect(warehouse or warehouse_path(), read_only=True)
     try:
-        summary = build_summary(con, artifacts or str(REPO / "ml" / "artifacts"))
+        summary = build_summary(con, artifacts or artifacts_dir())
     finally:
         con.close()
     path = model_summary_path()

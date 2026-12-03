@@ -34,7 +34,7 @@ def chain(dag, start=None):
 def test_daily_dag_runs_the_steps_in_order(dagbag):
     dag = dagbag.dags["puckiq_daily"]
     assert chain(dag, "land") == ["land", "load_warehouse", "dbt_build", "data_quality", "score_shots",
-                                  "export_predictions", "export_model_summary"]   # grades last night's picks
+                                  "export_predictions", "export_model_summary", "backup"]   # grades last night's picks
     assert dag.max_active_runs == 1 and dag.catchup is False
 
 
@@ -50,7 +50,7 @@ def next_run_utc(dag, day):
 def test_picks_are_made_in_the_early_afternoon(dagbag):
     """D21: one pick per game at noon ET all year, from the projected starter and lineup."""
     dag = dagbag.dags["puckiq_picks"]
-    assert chain(dag) == ["forecast", "export_predictions"]
+    assert chain(dag) == ["forecast", "export_predictions", "backup"]
     assert next_run_utc(dag, "2027-01-15") == "2027-01-15T17:00"    # noon EST
     assert next_run_utc(dag, "2027-07-15") == "2027-07-15T16:00"    # noon EDT: still before any matinee
     assert dag.max_active_runs == 1 and dag.catchup is False
@@ -59,7 +59,7 @@ def test_picks_are_made_in_the_early_afternoon(dagbag):
 def test_game_time_check_updates_picks_before_puck_drop(dagbag):
     """D21: before the 7 pm ET games, re-pick where tonight's roster changed the projection."""
     dag = dagbag.dags["puckiq_game_time"]
-    assert chain(dag) == ["repick", "export_predictions"]
+    assert chain(dag) == ["repick", "export_predictions", "backup"]
     assert next_run_utc(dag, "2027-01-15") == "2027-01-15T23:00"    # 6 pm EST, an hour before 7 pm games
     assert next_run_utc(dag, "2027-07-15") == "2027-07-15T22:00"    # 6 pm EDT, not puck drop
 

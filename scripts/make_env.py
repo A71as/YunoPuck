@@ -8,12 +8,12 @@ never overwritten. These are local development secrets: real credentials (AWS, a
 yours to type in.
 """
 import argparse
+import base64
+import os
 import re
 import secrets
 import sys
 from pathlib import Path
-
-from cryptography.fernet import Fernet
 
 ROOT = Path(__file__).resolve().parents[1]
 PLACEHOLDERS = {"", "your-jwt-secret-key-here"}
@@ -22,7 +22,8 @@ GENERATORS = {
     "AIRFLOW_DB_PASSWORD": lambda: secrets.token_urlsafe(32),
     "RUSTFS_ACCESS_KEY": lambda: secrets.token_urlsafe(24),
     "RUSTFS_SECRET_KEY": lambda: secrets.token_urlsafe(40),
-    "AIRFLOW_FERNET_KEY": lambda: Fernet.generate_key().decode(),
+    # what cryptography.fernet.Fernet.generate_key() returns, without the dependency (runs on a bare droplet)
+    "AIRFLOW_FERNET_KEY": lambda: base64.urlsafe_b64encode(os.urandom(32)).decode(),
     "AIRFLOW_JWT_SECRET": lambda: secrets.token_urlsafe(48),
     "JWT_SECRET_KEY": lambda: secrets.token_urlsafe(48),
 }
