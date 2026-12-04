@@ -8,5 +8,5 @@ yunopuck:
       path: "{{ env_var('YUNOPUCK_WAREHOUSE', '../../warehouse/yunopuck.duckdb') }}"
       threads: 1
       settings:
-        memory_limit: "{{ env_var('YUNOPUCK_DUCKDB_MEMORY', '20GB') }}"
+        memory_limit: "{{ env_var('YUNOPUCK_DUCKDB_MEMORY', '') or '20GB' }}"
         preserve_insertion_order: false

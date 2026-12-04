@@ -8,7 +8,7 @@ What to do when the pipeline fails, how to backfill, and how to rebuild the ware
 |---|---|---|
 | Lake (raw JSON) | `lake/` | `YUNOPUCK_LAKE_URL` (e.g. `s3://bucket/prefix`); `YUNOPUCK_S3_ENDPOINT` for an S3-compatible server (RustFS in the Compose stack) or a mock |
 | Warehouse | `warehouse/yunopuck.duckdb` | `YUNOPUCK_WAREHOUSE` |
-| DuckDB memory cap | 20 GB | `YUNOPUCK_DUCKDB_MEMORY` (e.g. `8GB` on a small server) |
+| DuckDB memory cap | 20 GB on a dev PC, 1500 MB on the server | `YUNOPUCK_DUCKDB_MEMORY` (leave it empty in the server `.env`) |
 | dbt executable | `dbt` | `YUNOPUCK_DBT` |
 | XGBoost device for scoring | `cpu` | `YUNOPUCK_XGB_DEVICE=cuda` |
 | Failure alerts | off | `DISCORD_WEBHOOK_URL` |

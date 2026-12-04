@@ -35,7 +35,7 @@ x-airflow-common: &airflow-common
     YUNOPUCK_WAREHOUSE: /opt/yunopuck-data/warehouse/yunopuck.duckdb
     YUNOPUCK_ARTIFACTS: /opt/yunopuck-data/artifacts
     YUNOPUCK_MODEL_SUMMARY: /opt/yunopuck-data/model_summary.json
-    YUNOPUCK_DUCKDB_MEMORY: ${YUNOPUCK_DUCKDB_MEMORY:-2GB}
+    YUNOPUCK_DUCKDB_MEMORY: ${YUNOPUCK_DUCKDB_MEMORY:-1500MB}   # 4 GB server: leaves room for Airflow, Postgres and the app
     YUNOPUCK_XGB_DEVICE: cpu
     YUNOPUCK_DBT: /opt/dbt-venv/bin/dbt
     DBT_TARGET_PATH: /opt/yunopuck-data/dbt/target

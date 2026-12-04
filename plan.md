@@ -254,6 +254,13 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-04 · First boot, second failure: dbt killed for running out of memory
+
+- The rerun of `first-boot.sh` reloaded every lake file (its `warehouse rebuild` starts over), then the kernel killed dbt at 2.8 GB: the server's `.env`, copied from `.env.example`, capped DuckDB at 20 GB on a 3.8 GB machine, so it never spilled to disk.
+- On the server: the cap went to 1500MB (five dbt steps then hit DuckDB's own limit), then 2200MB with the Airflow API server and DAG processor stopped for the boot (the DAGs are paused). The `.env` was backed up first (`.env.bak-20261204`, root, 600); only that line changed.
+- In the repo: compose defaults the server cap to 1500MB, `.env.example` documents the variable with no value, and an empty value means the default in the warehouse code and the dbt profile (tests in `test_compose_prod.py`).
+- Evidence: `pytest` → 591 passed, 1 skipped.
+
 ### 2026-12-04 · D28 · Team colors are color-blocked; final games no longer promise a pick
 
 - Before: a team tinted the whole page one hue in dark and light shades and the secondary color went unused, so teams sharing a hue looked alike (Devils and Hurricanes have the same red and black).

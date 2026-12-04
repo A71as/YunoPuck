@@ -192,3 +192,23 @@ def test_every_s3_client_knows_the_bucket_region(raw, services):
         assert env["AWS_DEFAULT_REGION"] == "${AWS_REGION:-us-east-2}", name
     script = " ".join(services["lake-check"]["entrypoint"])
     assert 'client_kwargs={"region_name"' in script
+
+
+def test_duckdb_fits_in_the_servers_memory(services):
+    """First boot on the 4 GB server, 2026-12-04: the kernel killed dbt at 2.8 GB because the server's .env, copied
+    from .env.example, capped DuckDB at 20 GB, so it never spilled to disk. The server cap leaves room for Airflow,
+    Postgres and the app, and the example no longer sets a value for anyone to copy."""
+    env = services["airflow-scheduler"]["environment"]
+    assert env["YUNOPUCK_DUCKDB_MEMORY"] == "${YUNOPUCK_DUCKDB_MEMORY:-1500MB}"
+    example = (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert re.search(r"^YUNOPUCK_DUCKDB_MEMORY=$", example, re.M), "documented, with no value to copy"
+
+
+def test_an_empty_duckdb_memory_setting_means_the_default(monkeypatch):
+    import duckdb
+    from yunopuck.warehouse import tune
+    monkeypatch.setenv("YUNOPUCK_DUCKDB_MEMORY", "")
+    limit = tune(duckdb.connect()).execute("select current_setting('memory_limit')").fetchone()[0]
+    assert limit.endswith("GiB") and float(limit.split()[0]) > 18
+    profile = (ROOT / "dbt" / "yunopuck" / "profiles.yml").read_text(encoding="utf-8")
+    assert "env_var('YUNOPUCK_DUCKDB_MEMORY', '') or '20GB'" in profile
