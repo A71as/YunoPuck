@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from api_utils import fetch_json
 
 NHL_API = "https://api-web.nhle.com/v1"
+NHL_STATS_API = "https://api.nhle.com/stats/rest/en"   # team season totals: record, goals, power play, penalty kill
 
 
 class GameNotFound(Exception):
@@ -91,6 +92,16 @@ class ClubSchedule(_Loose):
     games: List[ScheduledGame]
 
 
+class TeamSummaryRow(_Loose):
+    teamId: int
+    teamFullName: str
+    gamesPlayed: int
+
+
+class TeamSummary(_Loose):
+    data: List[TeamSummaryRow]
+
+
 # ---- client -------------------------------------------------------------
 
 class NHLClient:
@@ -99,13 +110,13 @@ class NHLClient:
         self.fetch, self.min_interval, self.clock, self.sleep = fetch, min_interval, clock, sleep
         self._last_request = None
 
-    def _get(self, path: str) -> dict:
+    def _get(self, path: str, base: str = NHL_API) -> dict:
         if self._last_request is not None:
             wait = self.min_interval - (self.clock() - self._last_request)
             if wait > 0:
                 self.sleep(wait)
         try:
-            return self.fetch(f"{NHL_API}{path}", timeout=15)
+            return self.fetch(f"{base}{path}", timeout=15)
         except requests.HTTPError as e:
             if getattr(e.response, "status_code", None) == 404:
                 raise GameNotFound(path) from e
@@ -135,6 +146,14 @@ class NHLClient:
         """Every game on a team's schedule for a season (preseason, regular season, playoffs)."""
         data = self._get(f"/club-schedule-season/{team}/{season}")
         ClubSchedule.model_validate(data)
+        return data
+
+    def team_summary(self, season: str, game_type: int = 2) -> dict:
+        """Every team's season totals from the NHL stats API, in one request: record, goals for and against, power
+        play and penalty kill. Returned as the raw payload, ``{"data": [...], "total": n}``."""
+        data = self._get(f"/team/summary?cayenneExp=seasonId={season}%20and%20gameTypeId={game_type}",
+                         base=NHL_STATS_API)
+        TeamSummary.model_validate(data)
         return data
 
     def game_roster(self, game_id: int):

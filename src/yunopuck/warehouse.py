@@ -127,6 +127,44 @@ create table if not exists raw.moneypuck_lines (
     icetime_seconds   double,
     loaded_at         timestamp not null
 );
+
+-- Team view sources: MoneyPuck's team file (one row per team and situation) and the NHL's team season totals.
+create table if not exists raw.moneypuck_teams (
+    source_key        varchar not null,
+    season            integer not null,
+    team              varchar,
+    situation         varchar not null,
+    games_played      integer,
+    icetime_seconds   double,
+    xgoals_for        double,
+    xgoals_against    double,
+    goals_for         double,
+    goals_against     double,
+    shot_attempts_for double,
+    shot_attempts_against double,
+    corsi_pct         double,
+    loaded_at         timestamp not null
+);
+
+create table if not exists raw.nhl_team_summary (
+    source_key        varchar not null,
+    season            integer not null,
+    team              varchar,
+    team_id           integer,
+    team_name         varchar not null,
+    games_played      integer,
+    wins              integer,
+    losses            integer,
+    ot_losses         integer,
+    points            integer,
+    goals_for         integer,
+    goals_against     integer,
+    goals_for_per_game double,
+    goals_against_per_game double,
+    power_play_pct    double,
+    penalty_kill_pct  double,
+    loaded_at         timestamp not null
+);
 """
 
 # The games of one batch (split_batch.game_id) whose plays and roster spots are replaced together.
@@ -303,6 +341,77 @@ class Warehouse:
                 raise
             loaded += 1
         logger.info("Loaded Trade Block sources", extra={"loaded": loaded, "skipped": skipped})
+        return {"loaded": loaded, "skipped": skipped}
+
+    def _mp_teams_select(self, uri: str) -> str:
+        """Insert-select for one MoneyPuck teams file. Columns the pipeline only prefers (shot attempts, Corsi %)
+        become null when a file lacks them, so a changed header never blocks the load."""
+        have = {r[0] for r in self.con.execute(
+            f"describe select * from read_csv({_quote(uri)}, header = true, all_varchar = true)").fetchall()}
+
+        def col(name):
+            return f"try_cast(r.{name} as double)" if name in have else "null::double"
+        code = ("case upper(r.team) when 'N.J' then 'NJD' when 'T.B' then 'TBL' when 'S.J' then 'SJS' "
+                "when 'L.A' then 'LAK' else upper(r.team) end")
+        return f"""
+            insert into raw.moneypuck_teams
+            select $key, {_MP_SEASON}, {code}, r.situation, try_cast(r.games_played as integer),
+                   try_cast(r.iceTime as double), try_cast(r.xGoalsFor as double), try_cast(r.xGoalsAgainst as double),
+                   try_cast(r.goalsFor as double), try_cast(r.goalsAgainst as double), {col('shotAttemptsFor')},
+                   {col('shotAttemptsAgainst')}, {col('corsiPercentage')}, now()
+            from read_csv($uri, header = true, all_varchar = true, hive_partitioning = false) as r"""
+
+    def _insert_team_summary(self, key: str) -> None:
+        """Replace one NHL team-summary file's rows. The team abbreviation comes from the registry in teams.py
+        (any known spelling of the full name); a name it does not know is kept with a null team."""
+        import json
+        import sys
+        from pathlib import Path
+        root = str(Path(__file__).resolve().parents[2])
+        if root not in sys.path:
+            sys.path.append(root)
+        from teams import team_abbrev
+        parts = dict(p.split("=", 1) for p in key.split("/") if "=" in p)
+        season = int(parts["season"])
+        self.con.execute("delete from raw.nhl_team_summary where source_key = ?", [key])
+        for t in json.loads(self.lake.get_text(key)).get("data", []):
+            self.con.execute(
+                "insert into raw.nhl_team_summary values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now())",
+                [key, season, team_abbrev(t.get("teamFullName")), t.get("teamId"), t.get("teamFullName"),
+                 t.get("gamesPlayed"), t.get("wins"), t.get("losses"), t.get("otLosses"), t.get("points"),
+                 t.get("goalsFor"), t.get("goalsAgainst"), t.get("goalsForPerGame"), t.get("goalsAgainstPerGame"),
+                 t.get("powerPlayPct"), t.get("penaltyKillPct")])
+
+    def load_team_sources(self) -> Dict[str, int]:
+        """Load the landed MoneyPuck team files and NHL team-summary files into their raw tables (the team view's
+        sources). Same rules as ``load_trade_block_sources``: a file loads when its fingerprint changed, its old rows
+        are replaced in one transaction, an empty lake loads nothing."""
+        manifest = dict(self.query("select source_key, fingerprint from raw.load_manifest"))
+        loaded = skipped = 0
+        todo = [("moneypuck_teams", k) for k in self.lake.list("moneypuck/teams/")]
+        todo += [("nhl_team_summary", k) for k in self.lake.list("nhl/team_summary/")]
+        for table, key in todo:
+            fingerprint = self.lake.fingerprint(key)
+            if manifest.get(key) == fingerprint:
+                skipped += 1
+                continue
+            self.con.execute("begin")
+            try:
+                if table == "nhl_team_summary":
+                    self._insert_team_summary(key)
+                else:
+                    self.con.execute("delete from raw.moneypuck_teams where source_key = ?", [key])
+                    uri = self.lake.uri(key)
+                    self.con.execute(self._mp_teams_select(uri), {"key": key, "uri": uri})
+                rows = self.con.execute(f"select count(*) from raw.{table} where source_key = ?", [key]).fetchone()[0]
+                self.con.execute("insert or replace into raw.load_manifest values (?, ?, ?, now())",
+                                 [key, fingerprint, rows])
+                self.con.execute("commit")
+            except Exception:
+                self.con.execute("rollback")
+                raise
+            loaded += 1
+        logger.info("Loaded team sources", extra={"loaded": loaded, "skipped": skipped})
         return {"loaded": loaded, "skipped": skipped}
 
     def split_lists(self, batch_size: int = 500) -> int:

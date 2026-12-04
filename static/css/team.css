@@ -1,0 +1,22 @@
+/* Tonight page, team view: today's game above the schedule, season analytics below it. Uses the site's tokens. */
+.team-status, .team-analytics { min-inline-size: 0; }
+.team-status[hidden], .team-analytics[hidden] { display: none; }
+
+.team-status { display: grid; gap: var(--s3); margin-block: var(--s5) 0; padding: var(--s5); background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.team-status-body { display: grid; gap: var(--s2); justify-items: start; }
+.team-game-matchup { display: flex; align-items: center; gap: var(--s3); }
+.team-game-title { font-size: var(--text-lg); font-weight: 600; color: var(--ice); }
+.team-game-meta, .team-next { color: var(--muted); }
+.team-next { color: var(--ice); }
+.team-game-score { font-family: var(--font-display); font-weight: 800; font-size: var(--text-xl); color: var(--ice);
+  font-variant-numeric: tabular-nums; }
+
+.team-blocks { display: grid; gap: var(--s4); }
+.team-who { display: inline-flex; align-items: center; gap: var(--s3); }
+.team-mug { inline-size: 40px; block-size: 40px; border-radius: 50%; object-fit: cover; background: var(--surface-2);
+  border: 1px solid var(--line); flex: none; display: inline-block; }
+.team-mug-empty { background-image: linear-gradient(135deg, var(--surface-2), var(--surface)); }
+.team-table th[scope="row"] { font-weight: 600; color: var(--ice); }
+.team-table th.right { white-space: normal; }
+.team-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

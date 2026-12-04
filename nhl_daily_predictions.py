@@ -13,6 +13,7 @@ from api_utils import fetch_json
 from logging_config import setup_logging
 from nhl_rosters import RosterService, default_rosters
 import site_pages
+import team_view
 from pick_explanation import explain_pick, place_name
 from teams import canonical_name, game_date_str, team_abbrev
 from local_env import load_local_env
@@ -505,7 +506,8 @@ async def get_games_by_date(date: str):
                 "home_abbrev": home_team.get("abbrev", ""),
                 "away_abbrev": away_team.get("abbrev", ""),
                 "home_score": home_team.get("score"),
-                "away_score": away_team.get("score")
+                "away_score": away_team.get("score"),
+                "venue": (game.get("venue") or {}).get("default", "")
             })
         
         return {
@@ -519,6 +521,57 @@ async def get_games_by_date(date: str):
             status_code=500,
             detail=f"Failed to fetch games for {date}: {str(e)}"
         )
+
+schedule_cache = team_view.ScheduleCache()
+
+
+def _team_or_400(abbrev: str) -> str:
+    team = team_view.active_team(abbrev)
+    if team is None:
+        raise HTTPException(status_code=400, detail=f"Unknown team '{abbrev}'. Use a three-letter code such as NJD.")
+    return team
+
+
+@app.get("/api/teams/{abbrev}/next-game")
+def get_team_next_game(abbrev: str, after: Optional[str] = None):
+    """A team's next regular-season or playoff game after a date (default: today, UTC), for the Tonight page's team
+    view. The club schedule is fetched through the polite client and cached per team for a few hours."""
+    team = _team_or_400(abbrev)
+    if after is None:
+        after_day = datetime.utcnow().date()
+    else:
+        after_day = team_view.valid_date(after)
+        if after_day is None:
+            raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD")
+    try:
+        schedule = schedule_cache.get_or_fetch(
+            team, lambda: fetch_json(f"{NHL_API_BASE}/club-schedule-season/{team}/now", timeout=10))
+    except Exception as e:
+        logger.warning(f"Club schedule for {team} unavailable: {e}")
+        raise HTTPException(status_code=502, detail=f"Couldn't load the {team} schedule from the NHL. Try again shortly.")
+    return {"success": True, "team": team, "after": after_day.isoformat(),
+            "next_game": team_view.next_game(schedule, team, after_day)}
+
+
+@app.get("/api/teams/{abbrev}/season")
+def get_team_season(abbrev: str, db: Session = Depends(get_db)):
+    """Season analytics for one team: top skaters by Game Score (with on-ice xG +/- per 60), goalies and team stats,
+    read from the app database tables the daily pipeline fills (trade_block_players, team_season_stats)."""
+    team = _team_or_400(abbrev)
+    from database import TradeBlockPlayer, TeamSeasonStats
+    from sqlalchemy.exc import SQLAlchemyError
+    try:
+        cols = TradeBlockPlayer.__table__.columns
+        players = [{c.name: getattr(r, c.name) for c in cols}
+                   for r in db.query(TradeBlockPlayer).filter(TradeBlockPlayer.team == team).all()]
+        row = db.get(TeamSeasonStats, team)
+        stats = {c.name: getattr(row, c.name) for c in TeamSeasonStats.__table__.columns} if row else None
+    except SQLAlchemyError as e:
+        db.rollback()
+        logger.warning(f"Team season tables unreadable: {e}")
+        players, stats = [], None
+    return {"success": True, **team_view.build_team_season(team, players, stats)}
+
 
 @app.get("/api/todays-games")
 async def get_todays_games():

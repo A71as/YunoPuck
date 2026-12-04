@@ -254,6 +254,25 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-04 · Site review, part 1: team view on Tonight (done; built by a T1 subagent in this checkout, reviewed here)
+
+- When a team is picked, Tonight shows: today's game (opponent, time, home/away, venue) or "No [Team] game today. Next game: [Opp] on YYYY-MM-DD."; then the league schedule; then season analytics (top skaters by Game Score with on-ice xG +/- per 60, both labeled; goalies with SV%, GSAx, GSAx/60; team record, GF/GA, 5v5 xGF% and CF%, PP%, PK% with sources). Neutral shows none of it.
+- New: `team_view.py`; `GET /api/teams/{abbrev}/next-game` (NHL club-schedule-season, 4 h cache per team, preseason skipped) and `GET /api/teams/{abbrev}/season` (app DB only); `venue` on `/api/games`. Team stats: NHL stats API team summary lands daily (one request) → `raw.nhl_team_summary` + MoneyPuck `teams.csv` → `mart_team_season_stats` → `team_season_stats` (Alembic 0005). Players reuse `trade_block_players`.
+- Field names checked against the live APIs (one request each): NHL `powerPlayPct`/`penaltyKillPct` are fractions; schedule has `venue.default`, preseason `gameType` 1; MoneyPuck has `shotAttemptsFor/Against`. All 32 teams matched across both sources.
+- Evidence: bare `pytest` → `734 passed, 1 skipped`; ruff clean; local preview checked with NYI (playing) and BOS (not playing), no console errors.
+
+### 2026-12-04 · Record team chart scrolls; footer says educational use only (done)
+
+- By Team chart scrolls in a 300 px box so the By Month and By Team cards line up; longest team name no longer clipped. Footer drops the GitHub link and adds "For educational purposes only. Not for gambling". Commit `0f4f84d`; `698 passed, 1 skipped`.
+
+### 2026-12-04 · Why this pick: the lead supports the pick (done)
+
+- The lead is the strongest factor for the picked team; a factor for the other team shows as "Working against"; plural possessives fixed ("Islanders'"). One old test pinned the old behavior and was updated to the user's new rule (its docstring says so).
+
+### 2026-12-04 · Site review, part 6: Trade Block page (done; data columns from MoneyPuck lines/goalies still to confirm on a real landing)
+
+- Page, schema (`docs/trade_block_schema.md`), dbt marts, Alembic 0004, export in the daily DAG. `data/contracts.csv` and `data/cap_ceiling.csv` are hand-kept and still empty.
+
 ### 2026-12-04 · Site review, parts 2, 4, 5: Tonight reasons, Record charts, How it works (done; built by T1 subagents in worktrees, reviewed and merged here)
 
 - **Tonight "Why this pick"** (d20c276): at forecast time each pick stores a `context` JSON (new column on `marts.forward_predictions` and `model_predictions`, Alembic 0003) of pre-game facts: last-10 record and goals, xGF% over the last 10, rest/back-to-back, head-to-head this season and last, projected starter's SV% over his last 15 starts, and each factor's impact (coefficient × standardized input). `pick_explanation.py` writes a lead sentence on the biggest factor plus up to 3 labeled bullets with both teams' numbers; no model citation. Skipped, no honest source: special teams (no power-play data in the marts), injuries. Older picks have no context and fall back to Elo/xG/rest bullets. Caveat: game-time re-picks keep the first pick's context.

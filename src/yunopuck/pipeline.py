@@ -81,6 +81,14 @@ def land_snapshots(season: Optional[str] = None, client: Optional[NHLClient] = N
     return stats
 
 
+def land_team_stats(season: Optional[str] = None, client: Optional[NHLClient] = None, lake: Optional[Lake] = None,
+                    today: Optional[date] = None) -> str:
+    """Land the NHL's team season totals (record, goals, power play, penalty kill) for the Tonight page's team view.
+    One polite request through NHLClient; MoneyPuck's team file lands with ``land_moneypuck_all``."""
+    from yunopuck.ingest import land_team_summary
+    return land_team_summary(client or NHLClient(), lake or Lake(lake_url()), season or current_season(today))
+
+
 class MoneyPuckIncomplete(Exception):
     """A MoneyPuck file failed to download or validate."""
 
@@ -115,6 +123,7 @@ def load(warehouse: Optional[str] = None, lake: Optional[Lake] = None) -> Dict[s
         wh.setup()
         stats = wh.load_play_by_play()
         wh.load_trade_block_sources()   # roster snapshots + MoneyPuck player files, whatever the lake holds
+        wh.load_team_sources()          # MoneyPuck team file + NHL team season totals (the Tonight page's team view)
         return stats
     finally:
         wh.close()
@@ -437,6 +446,46 @@ def export_trade_block(warehouse: Optional[str] = None, session_factory=None) ->
         session.close()
     return {"season": season, "players": len(players), "lines": len(lines), "caps": len(caps),
             "contracts": len(contracts)}
+
+
+TEAM_STATS_COLUMNS = ("team", "season", "games_played", "wins", "losses", "ot_losses", "points", "goals_for",
+                      "goals_against", "goals_for_per_game", "goals_against_per_game", "xgf_pct_5v5", "cf_pct_5v5",
+                      "power_play_pct", "penalty_kill_pct")
+
+
+def export_team_stats(warehouse: Optional[str] = None, session_factory=None) -> Dict[str, Optional[int]]:
+    """Copy the latest season of ``marts.mart_team_season_stats`` into the app database (team_season_stats), which the
+    Tonight page's team view reads. The table is replaced in one transaction, so a re-run is idempotent; a warehouse
+    without the mart exports nothing (and leaves the table alone)."""
+    import sys
+    if str(REPO) not in sys.path:
+        sys.path.append(str(REPO))
+    import database
+
+    con = duckdb.connect(warehouse or warehouse_path(), read_only=True)
+    try:
+        have = con.execute("select count(*) from information_schema.tables where table_schema = 'marts' "
+                           "and table_name = 'mart_team_season_stats'").fetchone()[0]
+        season = rows = None
+        if have:
+            season = con.execute("select max(season) from marts.mart_team_season_stats").fetchone()[0]
+            if season is not None:
+                rows = con.execute(f"select {', '.join(TEAM_STATS_COLUMNS)} from marts.mart_team_season_stats "
+                                   "where season = ? and team is not null", [season]).fetchall()
+    finally:
+        con.close()
+    if rows is None:
+        return {"season": None, "teams": 0}
+
+    database.Base.metadata.create_all(bind=database.engine) if session_factory is None else None
+    session = (session_factory or database.SessionLocal)()
+    try:
+        session.query(database.TeamSeasonStats).delete()
+        session.add_all(database.TeamSeasonStats(**dict(zip(TEAM_STATS_COLUMNS, row))) for row in rows)
+        session.commit()
+    finally:
+        session.close()
+    return {"season": season, "teams": len(rows)}
 
 
 def export_predictions(warehouse: Optional[str] = None, session_factory=None) -> int:

@@ -57,6 +57,11 @@ class Lake:
     def schedule_key(season: str, team: str) -> str:
         return f"nhl/schedule/season={season}/team={team}.json"
 
+    # NHL stats API team season totals: re-landed daily, overwriting the same object.
+    @staticmethod
+    def team_summary_key(season: str) -> str:
+        return f"nhl/team_summary/season={season}/team_summary.json"
+
     # MoneyPuck files a season under its start year (shots_2025.zip is 2025-26); stored exactly as downloaded.
     @staticmethod
     def moneypuck_shots_key(season: str) -> str:

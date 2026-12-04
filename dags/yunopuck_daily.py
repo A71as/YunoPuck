@@ -71,7 +71,12 @@ def yunopuck_daily():
 
     @task
     def land_snapshots() -> dict:
-        return pipeline.land_snapshots()   # standings + rosters + schedules; own branch, never blocks the games
+        # standings + rosters + schedules; own branch, never blocks the games. The NHL's team season totals (the
+        # Tonight page's team view) land in the same branch, and a failure of either still lets the other run.
+        try:
+            return pipeline.land_snapshots()
+        finally:
+            pipeline.land_team_stats()
 
     @task
     def land_moneypuck() -> dict:
@@ -81,6 +86,7 @@ def yunopuck_daily():
     def export_model_summary() -> str:
         path = pipeline.export_model_summary()   # numbers for the site's "Our Model" page
         pipeline.export_trade_block()            # and the Trade Block page's tables, into the same app database
+        pipeline.export_team_stats()             # and the Tonight page's team stats (team_season_stats)
         return path
 
     @task

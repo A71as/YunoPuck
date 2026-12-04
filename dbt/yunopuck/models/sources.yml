@@ -161,6 +161,76 @@ sources:
           - name: loaded_at
             description: When this row was (re)loaded, UTC.
 
+      - name: moneypuck_teams
+        description: MoneyPuck's season teams file (data from MoneyPuck.com), one row per team and situation. Only the columns the team view uses are kept.
+        columns:
+          - name: source_key
+            description: Lake object key the row was loaded from.
+          - name: season
+            description: Season as an 8-digit integer (MoneyPuck's start year 2026 becomes 20262027).
+          - name: team
+            description: Team abbreviation (MoneyPuck's dotted codes such as N.J are mapped to NHL codes).
+          - name: situation
+            description: "`all`, `5on5`, `5on4`, `4on5` or `other`."
+          - name: games_played
+            description: Games played.
+          - name: icetime_seconds
+            description: Ice time in seconds.
+          - name: xgoals_for
+            description: Expected goals for.
+          - name: xgoals_against
+            description: Expected goals against.
+          - name: goals_for
+            description: Goals for.
+          - name: goals_against
+            description: Goals against.
+          - name: shot_attempts_for
+            description: Shot attempts for (Corsi for). Null if the file has no such column.
+          - name: shot_attempts_against
+            description: Shot attempts against (Corsi against). Null if the file has no such column.
+          - name: corsi_pct
+            description: MoneyPuck's own Corsi percentage (0-1). Null if the file has no such column.
+          - name: loaded_at
+            description: When this row was (re)loaded, UTC.
+
+      - name: nhl_team_summary
+        description: The NHL stats API's team season totals (regular season), one row per team, landed daily (`nhl/team_summary/season=.../team_summary.json`).
+        columns:
+          - name: source_key
+            description: Lake object key the row was loaded from.
+          - name: season
+            description: Season as an 8-digit integer.
+          - name: team
+            description: Team abbreviation from the team registry; null if the full name is not known there.
+          - name: team_id
+            description: NHL team id.
+          - name: team_name
+            description: Team full name as the NHL writes it.
+          - name: games_played
+            description: Games played.
+          - name: wins
+            description: Wins.
+          - name: losses
+            description: Regulation losses.
+          - name: ot_losses
+            description: Overtime and shootout losses.
+          - name: points
+            description: Standings points.
+          - name: goals_for
+            description: Goals scored.
+          - name: goals_against
+            description: Goals allowed.
+          - name: goals_for_per_game
+            description: Goals scored per game.
+          - name: goals_against_per_game
+            description: Goals allowed per game.
+          - name: power_play_pct
+            description: Power-play success as the NHL sends it (a fraction, e.g. 0.215).
+          - name: penalty_kill_pct
+            description: Penalty-kill success as the NHL sends it (a fraction).
+          - name: loaded_at
+            description: When this row was (re)loaded, UTC.
+
       - name: moneypuck_lines
         description: MoneyPuck's season lines file (data from MoneyPuck.com), one row per forward line or defense pairing, team and situation.
         columns:

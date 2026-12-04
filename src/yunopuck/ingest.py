@@ -121,6 +121,21 @@ def land_snapshots(client: NHLClient, lake: Lake, season: str, day: date) -> Dic
     return stats
 
 
+def land_team_summary(client: NHLClient, lake: Lake, season: str) -> str:
+    """Land every team's season totals (one NHL stats API request) under a fixed key, overwritten on each run.
+    Returns the lake key. Nothing is written if the request fails or the payload has no teams."""
+    payload = client.team_summary(season)
+    if not payload.get("data"):
+        raise ValueError(f"NHL team summary for {season} lists no teams")
+    key = lake.team_summary_key(season)
+    lake.put_json(key, payload)
+    lake.append_lines(f"_journal/team_summary_{season}.jsonl", [json.dumps(
+        {"key": key, "status": "landed", "teams": len(payload["data"]),
+         "at": datetime.now(timezone.utc).isoformat(timespec="seconds")})])
+    logger.info("Team summary landed", extra={"season": season, "teams": len(payload["data"])})
+    return key
+
+
 def history_seasons(first: str, last: str, skip=()) -> list:
     """Seasons from ``first`` to ``last`` inclusive ('20052006' .. '20252026'), minus ``skip``."""
     start, end = int(first[:4]), int(last[:4])

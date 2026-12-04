@@ -77,8 +77,187 @@
       "</div>";
   }
 
+  /* ---- team view: today's game (top), then the schedule, then season analytics (bottom) -------------------- */
+  var dash = "—";
+  var dayState = { date: null, games: null };      /* what loadGames last fetched; games = null while loading/failed */
+  var statusToken = 0, seasonToken = 0, seasonCache = {};
+
+  function currentTeam() {
+    var t = document.documentElement.dataset.team;
+    return t && window.YunoPuck.teams[t] ? t : null;
+  }
+  function num(v, digits) { return v == null || isNaN(v) ? dash : Number(v).toFixed(digits); }
+  function signed(v, digits) { return v == null || isNaN(v) ? dash : (v > 0 ? "+" : "") + Number(v).toFixed(digits); }
+  function pct(v) { return v == null || isNaN(v) ? dash : (Number(v) * 100).toFixed(1) + "%"; }
+  function sv(v) { return v == null || isNaN(v) ? dash : Number(v).toFixed(3).replace(/^0/, ""); }
+  function whole(v) { return v == null || isNaN(v) ? dash : String(Math.round(v)); }
+  function mug(url, name) {
+    return url ? '<img class="team-mug" src="' + esc(url) + '" alt="Headshot of ' + esc(name) +
+      '" width="40" height="40" loading="lazy" decoding="async">' : '<span class="team-mug team-mug-empty" aria-hidden="true"></span>';
+  }
+  function setStatus(date, html) {
+    var today = date === localDate(new Date());
+    $("teamStatusTitle").textContent = today ? "Today’s Game" : "Game on " + date;
+    $("teamStatusBody").innerHTML = html;
+  }
+
+  function gameSummary(g, team) {
+    var home = g.home_abbrev === team, opp = home ? g.away_abbrev : g.home_abbrev;
+    var oppName = home ? g.away_team : g.home_team;
+    var line = '<div class="team-game-matchup">' + window.YunoPuck.teamLogo(opp, 48, true) +
+      "<div><p class=\"team-game-title\">" + (home ? "vs " : "at ") + esc(oppName) + "</p>" +
+      '<p class="team-game-meta">' + (home ? "Home" : "Away") + (g.venue ? " · " + esc(g.venue) : "") + "</p></div></div>";
+    var state = "";
+    if (g.game_state === "LIVE" || g.game_state === "CRIT") state = '<span class="pill pill-live">Live</span> ';
+    else if (g.game_state === "FINAL" || g.game_state === "OFF") state = '<span class="pill">Final</span> ';
+    else state = '<span class="pill">' + esc(formatGameTime(g.time)) + "</span>";
+    var started = g.game_state && g.game_state !== "FUT" && g.game_state !== "PRE";
+    var score = started && g.home_score != null && g.away_score != null
+      ? '<p class="team-game-score">' + esc(g.away_abbrev) + " " + esc(g.away_score) + ", " + esc(g.home_abbrev) + " " +
+        esc(g.home_score) + "</p>" : "";
+    return line + '<div class="meta-row">' + state + "</div>" + score;
+  }
+
+  function noGameHtml(name, date) {
+    var today = date === localDate(new Date());
+    return "<p class=\"team-game-title\">" +
+      esc(today ? "No " + name + " game today." : "No " + name + " game on " + date + ".") + "</p>";
+  }
+
+  function nextGameHtml(ng) {
+    if (!ng) return '<p class="team-next">No further games are scheduled this season.</p>';
+    var meta = (ng.home_away === "home" ? "Home" : "Away") + (ng.venue ? " · " + ng.venue : "") +
+      (ng.start_time_utc ? " · " + formatGameTime(ng.start_time_utc) : "");
+    return '<p class="team-next">Next game: ' + esc(ng.opponent_name) + " on " + esc(ng.date) + ".</p>" +
+      '<p class="team-game-meta">' + esc(meta) + "</p>";
+  }
+
+  /* Section 1. Uses the games already fetched for the picked date; asks the server for the next game only when the
+     team is off that day. A newer call (team or date changed) makes an older answer stale. */
+  async function renderTeamStatus() {
+    var team = currentTeam(), box = $("teamStatus");
+    var token = ++statusToken;
+    if (!team) { box.hidden = true; return; }
+    box.hidden = false;
+    var date = dayState.date || $("gameDate").value || localDate(new Date());
+    var name = window.YunoPuck.teams[team];
+    if (dayState.games === null) {
+      setStatus(date, '<p class="team-game-meta">' + (dayState.failed ? "Couldn’t load the schedule for this date. Try Refresh."
+        : "Loading…") + "</p>");
+      return;
+    }
+    var g = dayState.games.filter(function (x) { return x.home_abbrev === team || x.away_abbrev === team; })[0];
+    if (g) { setStatus(date, gameSummary(g, team)); return; }
+    setStatus(date, noGameHtml(name, date) + '<p class="team-game-meta">Looking up the next game…</p>');
+    try {
+      var r = await fetch("/api/teams/" + encodeURIComponent(team) + "/next-game?after=" + encodeURIComponent(date));
+      var data = await r.json();
+      if (token !== statusToken) return;
+      if (!r.ok) throw new Error(data.detail || "HTTP " + r.status);
+      setStatus(date, noGameHtml(name, date) + nextGameHtml(data.next_game));
+    } catch (e) {
+      if (token !== statusToken) return;
+      setStatus(date, noGameHtml(name, date) + '<p class="team-game-meta">Couldn’t look up the next game. ' +
+        esc(e.message) + "</p>");
+    }
+  }
+
+  function playersTable(d) {
+    if (!d.skaters.length) return '<div class="notice">No skater stats for this team yet.</div>';
+    var rows = d.skaters.map(function (p) {
+      return '<tr><th scope="row"><span class="team-who">' + mug(p.headshot_url, p.name) + "<span>" + esc(p.name) +
+        "</span></span></th><td>" + esc(p.position || dash) + '</td><td class="right">' + whole(p.games_played) +
+        '</td><td class="right">' + signed(p.xg_diff_per60, 2) + '</td><td class="right">' + num(p.game_score, 1) +
+        '</td><td class="right">' + num(p.game_score_per_game, 2) + "</td></tr>";
+    }).join("");
+    return '<div class="table-scroll"><table class="data-table team-table"><caption class="team-sr">Top skaters by Game Score, ' +
+      'with on-ice xG +/- per 60</caption><thead><tr><th scope="col">Player</th><th scope="col">Pos</th>' +
+      '<th scope="col" class="right">GP</th><th scope="col" class="right">On-ice xG +/- per 60</th>' +
+      '<th scope="col" class="right">Game Score (MoneyPuck)</th><th scope="col" class="right">Game Score per game</th></tr></thead><tbody>' +
+      rows + "</tbody></table></div>";
+  }
+
+  function goaliesTable(d) {
+    if (!d.goalies.length) return '<div class="notice">No goalie stats for this team yet.</div>';
+    var rows = d.goalies.map(function (g) {
+      return '<tr><th scope="row"><span class="team-who">' + mug(g.headshot_url, g.name) + "<span>" + esc(g.name) +
+        '</span></span></th><td class="right">' + whole(g.games_played) + '</td><td class="right">' + sv(g.save_pct) +
+        '</td><td class="right">' + signed(g.gsax, 1) + '</td><td class="right">' + signed(g.gsax_per60, 2) + "</td></tr>";
+    }).join("");
+    return '<div class="table-scroll"><table class="data-table team-table"><caption class="team-sr">Goalies: games, save ' +
+      'percentage and goals saved above expected</caption><thead><tr><th scope="col">Goalie</th>' +
+      '<th scope="col" class="right">GP</th><th scope="col" class="right">SV%</th>' +
+      '<th scope="col" class="right">GSAx</th><th scope="col" class="right">GSAx per 60</th></tr></thead><tbody>' +
+      rows + "</tbody></table></div>";
+  }
+
+  function teamStatsTable(d) {
+    var s = d.stats;
+    if (!s) return '<div class="notice">Team stats aren’t available yet. They load with the next daily update.</div>';
+    var record = s.wins == null ? dash : s.wins + "-" + s.losses + "-" + s.ot_losses + (s.points == null ? "" : " (" + s.points + " pts)");
+    var rows = [
+      ["Record (W-L-OTL)", record, "NHL"],
+      ["Goals for", whole(s.goals_for) + " (" + num(s.goals_for_per_game, 2) + " per game)", "NHL"],
+      ["Goals against", whole(s.goals_against) + " (" + num(s.goals_against_per_game, 2) + " per game)", "NHL"],
+      ["xGF% (5-on-5)", pct(s.xgf_pct_5v5), "MoneyPuck"],
+      ["CF% (5-on-5)", pct(s.cf_pct_5v5), "MoneyPuck"],
+      ["Power play %", pct(s.power_play_pct), "NHL"],
+      ["Penalty kill %", pct(s.penalty_kill_pct), "NHL"]
+    ].map(function (r) {
+      return '<tr><th scope="row">' + esc(r[0]) + '</th><td class="right">' + esc(r[1]) + "</td><td>" + esc(r[2]) + "</td></tr>";
+    }).join("");
+    return '<div class="table-scroll"><table class="data-table team-table"><caption class="team-sr">Team stats with their ' +
+      'data source</caption><thead><tr><th scope="col">Stat</th><th scope="col" class="right">Value</th>' +
+      '<th scope="col">Source</th></tr></thead><tbody>' + rows + "</tbody></table></div>";
+  }
+
+  function analyticsHtml(d) {
+    return '<div class="team-blocks">' +
+      '<div class="chart-card"><h3>Most Impactful Players</h3><p>Top ' + d.skaters.length + " skaters by Game Score, at least " +
+      d.min_games + " games played. <strong>On-ice xG +/- per 60:</strong> expected goals for minus against while the " +
+      "player is on the ice, per 60 minutes. <strong>Game Score (MoneyPuck):</strong> one number per game that weighs " +
+      "goals, assists, shots, penalties and on-ice results, shown as the season total and per game.</p>" +
+      playersTable(d) + "</div>" +
+      '<div class="chart-card"><h3>Goaltending</h3><p>SV% is save percentage. GSAx is goals saved above expected: ' +
+      "expected goals on the shots faced minus goals allowed. MoneyPuck lists games played, not starts.</p>" +
+      goaliesTable(d) + "</div>" +
+      '<div class="chart-card"><h3>Team Stats</h3><p>Record, goals and special teams from the NHL; xGF% and CF% ' +
+      "(five-on-five shares of expected goals and shot attempts) from MoneyPuck.</p>" + teamStatsTable(d) + "</div></div>";
+  }
+
+  /* Section 3. Fetched once per team, then kept for the visit. */
+  async function renderTeamAnalytics() {
+    var team = currentTeam(), box = $("teamAnalytics");
+    var token = ++seasonToken;
+    if (!team) { box.hidden = true; return; }
+    box.hidden = false;
+    var name = window.YunoPuck.teams[team];
+    $("teamAnalyticsTitle").textContent = "Season Analytics";
+    $("teamAnalyticsLede").textContent = name + (seasonCache[team] && seasonCache[team].season
+      ? ", " + String(seasonCache[team].season).slice(0, 4) + "–" + String(seasonCache[team].season).slice(6, 8) : "") +
+      ". Player data: MoneyPuck and the NHL.";
+    if (seasonCache[team]) { $("teamAnalyticsBody").innerHTML = analyticsHtml(seasonCache[team]); return; }
+    $("teamAnalyticsBody").innerHTML = '<p class="team-game-meta">Loading season analytics…</p>';
+    try {
+      var r = await fetch("/api/teams/" + encodeURIComponent(team) + "/season");
+      var data = await r.json();
+      if (!r.ok) throw new Error(data.detail || "HTTP " + r.status);
+      seasonCache[team] = data;
+      if (token !== seasonToken) return;
+      renderTeamAnalytics();
+    } catch (e) {
+      if (token !== seasonToken) return;
+      $("teamAnalyticsBody").innerHTML = '<div class="notice notice-error"><strong>Couldn’t load season analytics.</strong> ' +
+        esc(e.message) + " Check your connection and try again.</div>";
+    }
+  }
+
+  function renderTeamView() { renderTeamStatus(); renderTeamAnalytics(); }
+
   async function loadGames() {
     var date = $("gameDate").value || localDate(new Date());
+    dayState = { date: date, games: null, failed: false };
+    renderTeamStatus();
     $("loading").style.display = "block";
     try {
       var results = await Promise.all([
@@ -90,6 +269,10 @@
       $("loading").style.display = "none";
       var label = new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
       games = (data.success && data.games) || [];
+      if (dayState.date === date) {
+        if (data.success) dayState.games = games; else dayState.failed = true;
+        renderTeamStatus();
+      }
       if (!games.length) {
         $("dateHeader").textContent = label;
         $("gamesGrid").innerHTML = '<div class="no-games"><h3>No games on ' + esc(label) +
@@ -110,6 +293,7 @@
       });
     } catch (e) {
       $("loading").style.display = "none";
+      if (dayState.date === date) { dayState.failed = true; renderTeamStatus(); }
       $("gamesGrid").innerHTML = '<div class="no-games notice notice-error"><strong>Couldn’t load the games.</strong> ' +
         esc(e.message) + " Check your connection and try again.</div>";
     }
@@ -155,6 +339,8 @@
     $("modalClose").addEventListener("click", function () { dialog.close(); });
     dialog.addEventListener("click", function (e) { if (e.target === dialog) dialog.close(); });   // backdrop
     dialog.addEventListener("close", function () { if (lastFocus) lastFocus.focus(); });
-    loadGames();
+    document.addEventListener("yunopuck:team", renderTeamView);
+    renderTeamAnalytics();
+    loadGames();           /* also renders today's game status once the day's games are in */
   });
 })();

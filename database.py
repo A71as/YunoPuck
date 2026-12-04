@@ -200,6 +200,30 @@ class TradeBlockMeta(Base):
     exported_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
 
+class TeamSeasonStats(Base):
+    """One row per team for the latest season (yunopuck.pipeline.export_team_stats): the Tonight page's team view.
+    Record, goals, power play and penalty kill from the NHL; xGF% and CF% (five-on-five) from MoneyPuck.
+    Percentages are fractions (0-1); a column is null where its source had no row for the team."""
+    __tablename__ = "team_season_stats"
+
+    team = Column(String(3), primary_key=True)
+    season = Column(Integer, nullable=True)
+    games_played = Column(Integer, nullable=True)
+    wins = Column(Integer, nullable=True)
+    losses = Column(Integer, nullable=True)
+    ot_losses = Column(Integer, nullable=True)
+    points = Column(Integer, nullable=True)
+    goals_for = Column(Integer, nullable=True)
+    goals_against = Column(Integer, nullable=True)
+    goals_for_per_game = Column(Float, nullable=True)
+    goals_against_per_game = Column(Float, nullable=True)
+    xgf_pct_5v5 = Column(Float, nullable=True)
+    cf_pct_5v5 = Column(Float, nullable=True)
+    power_play_pct = Column(Float, nullable=True)
+    penalty_kill_pct = Column(Float, nullable=True)
+    exported_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
 class AccuracyStats(Base):
     """Aggregated accuracy statistics (for quick lookups)"""
     __tablename__ = "accuracy_stats"

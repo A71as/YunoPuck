@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}YunoPuck · Tonight's NHL picks{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('css/team.css') }}">{% endblock %}
 {% block content %}
 <div class="container">
 {% if record %}
@@ -35,6 +36,11 @@
   </section>
 {% endif %}
 
+  <section class="team-status" id="teamStatus" aria-labelledby="teamStatusTitle" aria-live="polite" hidden>
+    <h2 class="h2-small" id="teamStatusTitle">Today’s Game</h2>
+    <div class="team-status-body" id="teamStatusBody"></div>
+  </section>
+
   <section aria-labelledby="dateHeader">
     <div class="controls">
       <h2 class="date-badge" id="dateHeader" aria-live="polite">Loading today’s games…</h2>
@@ -52,6 +58,14 @@
     </div>
 
     <div class="games-grid" id="gamesGrid"></div>
+  </section>
+
+  <section class="section team-analytics" id="teamAnalytics" aria-labelledby="teamAnalyticsTitle" hidden>
+    <div class="section-head">
+      <h2 id="teamAnalyticsTitle">Season Analytics</h2>
+      <p class="section-lede" id="teamAnalyticsLede"></p>
+    </div>
+    <div id="teamAnalyticsBody" aria-live="polite"></div>
   </section>
 </div>
 

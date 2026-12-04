@@ -1,0 +1,110 @@
+version: 2
+
+# The Tonight page's team view (Season Analytics): team totals from the NHL stats API and MoneyPuck's team file.
+# One row per team and season; the pipeline exports the latest season to the app database (team_season_stats).
+
+models:
+  - name: stg_mp_teams
+    description: MoneyPuck teams file, typed; one row per team and situation.
+    config:
+      tags: [team_stats]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: team
+        description: Team abbreviation.
+      - name: situation
+        description: "`all`, `5on5`, `5on4`, `4on5` or `other`."
+      - name: games_played
+        description: Games played.
+      - name: icetime_seconds
+        description: Ice time in seconds.
+      - name: xgoals_for
+        description: Expected goals for.
+      - name: xgoals_against
+        description: Expected goals against.
+      - name: goals_for
+        description: Goals for.
+      - name: goals_against
+        description: Goals against.
+      - name: shot_attempts_for
+        description: Shot attempts for.
+      - name: shot_attempts_against
+        description: Shot attempts against.
+      - name: corsi_pct
+        description: MoneyPuck's Corsi percentage (0-1).
+
+  - name: stg_nhl_team_summary
+    description: NHL team season totals, typed; one row per team (regular season).
+    config:
+      tags: [team_stats]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: team
+        description: Team abbreviation (joins to `teams.abbrev`).
+      - name: team_name
+        description: Team full name as the NHL writes it.
+      - name: games_played
+        description: Games played.
+      - name: wins
+        description: Wins.
+      - name: losses
+        description: Regulation losses.
+      - name: ot_losses
+        description: Overtime and shootout losses.
+      - name: points
+        description: Standings points.
+      - name: goals_for
+        description: Goals scored.
+      - name: goals_against
+        description: Goals allowed.
+      - name: goals_for_per_game
+        description: Goals scored per game.
+      - name: goals_against_per_game
+        description: Goals allowed per game.
+      - name: power_play_pct
+        description: Power-play success as a fraction (0-1).
+      - name: penalty_kill_pct
+        description: Penalty-kill success as a fraction (0-1).
+
+  - name: mart_team_season_stats
+    description: "One row per team per season for the team view. Record, goals, power play and penalty kill from the NHL; xGF% and CF% (five-on-five) from MoneyPuck.com. Columns are null where a source has no row for the team."
+    config:
+      tags: [team_stats]
+    tests:
+      - dbt_utils_free_unique_combination:
+          arguments:
+            columns: [season, team]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: team
+        description: Team abbreviation (joins to `teams.abbrev`).
+        tests: [not_null]
+      - name: games_played
+        description: Games played (NHL's count, else MoneyPuck's).
+      - name: wins
+        description: Wins.
+      - name: losses
+        description: Regulation losses.
+      - name: ot_losses
+        description: Overtime and shootout losses.
+      - name: points
+        description: Standings points.
+      - name: goals_for
+        description: Goals scored.
+      - name: goals_against
+        description: Goals allowed.
+      - name: goals_for_per_game
+        description: Goals scored per game.
+      - name: goals_against_per_game
+        description: Goals allowed per game.
+      - name: xgf_pct_5v5
+        description: Share of five-on-five expected goals the team generates, xG for over xG for plus against (0-1). MoneyPuck.
+      - name: cf_pct_5v5
+        description: Share of five-on-five shot attempts the team takes, Corsi for over for plus against (0-1). MoneyPuck.
+      - name: power_play_pct
+        description: Power-play success as a fraction (0-1). NHL.
+      - name: penalty_kill_pct
+        description: Penalty-kill success as a fraction (0-1). NHL.
