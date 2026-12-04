@@ -633,6 +633,45 @@ async def analyze_matchup(request: dict):
     return result
 
 
+def _pick(game_id, home_team: str, away_team: str, home_prob: int, analysis: str) -> Dict[str, Any]:
+    return {"game_id": game_id, "home_team": home_team, "away_team": away_team,
+            "home_abbrev": team_abbrev(home_team), "away_abbrev": team_abbrev(away_team),
+            "home_prob": home_prob, "away_prob": 100 - home_prob, "analysis": analysis,
+            "is_locked": False, "game_status": None, "live_home_score": None, "live_away_score": None, "result": None}
+
+
+@app.get("/api/picks/{date}")
+async def picks_for_date(date: str, db: Session = Depends(get_db)):
+    """Every pick for one day in one read-only request, so the Tonight page shows them on load (D27).
+
+    Pre-game, the model's latest pick (model_predictions) is shown. Once a pick is recorded and locked or graded
+    (the app's predictions table, which the pipeline syncs and never rewrites), that recorded pick is the one shown:
+    it is the one that counts. Days before the live forecast started have only recorded (backtested) picks.
+    Unlike /api/analyze this never writes, and a started game still shows its pick."""
+    day = game_date_str(date)
+    picks: Dict[tuple, Dict[str, Any]] = {}
+    for row in db.query(ModelPrediction).filter(ModelPrediction.game_date == day).all():
+        home_prob = int(round(row.home_win_prob * 100))
+        features = json.loads(row.features) if row.features else {}
+        picks[(team_abbrev(row.home_team), team_abbrev(row.away_team))] = _pick(
+            row.game_id, row.home_team, row.away_team, home_prob,
+            explain_prediction(row.home_team, row.away_team, home_prob, features))
+    for rec in db.query(Prediction).filter(Prediction.game_date == day).all():
+        key = (team_abbrev(rec.home_team), team_abbrev(rec.away_team))
+        settled = rec.is_locked or rec.is_correct is not None
+        pick = picks.get(key)
+        if pick is None or settled:
+            game_id = int(rec.game_id) if rec.game_id and str(rec.game_id).isdigit() else (pick or {}).get("game_id")
+            analysis = (pick or {}).get("analysis") or rec.analysis_text or ""
+            pick = picks[key] = _pick(game_id, rec.home_team, rec.away_team, int(round(rec.home_prob)), analysis)
+        pick.update(is_locked=bool(rec.is_locked), game_status=rec.game_status,
+                    live_home_score=rec.live_home_score, live_away_score=rec.live_away_score)
+        if rec.is_correct is not None:
+            pick["result"] = {"correct": bool(rec.is_correct), "winner": rec.actual_winner,
+                              "home_score": rec.actual_home_score, "away_score": rec.actual_away_score}
+    return {"success": True, "date": day, "picks": list(picks.values())}
+
+
 @app.get("/api/accuracy")
 async def get_accuracy_stats(db: Session = Depends(get_db)):
     """Get comprehensive prediction accuracy statistics from database"""

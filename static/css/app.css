@@ -65,8 +65,9 @@ h3 { font-size: var(--text-xl); font-weight: 700; }
 main { flex: 1; padding-block-end: var(--s8); }
 
 /* ---- navigation ---------------------------------------------------- */
-.site-nav { position: sticky; inset-block-start: 0; z-index: 50; background: color-mix(in oklch, var(--boards) 94%, transparent);
-  border-block-end: 1px solid var(--line); }
+/* solid, so text never shows through; pinned only where it fits on one row (on a phone it wraps to three rows) */
+.site-nav { position: relative; z-index: 50; background: var(--boards); border-block-end: 1px solid var(--line); }
+@media (min-width: 48rem) { .site-nav { position: sticky; inset-block-start: 0; } }
 .site-nav .container { display: flex; align-items: center; gap: var(--s5); min-block-size: var(--nav-h); flex-wrap: wrap; }
 .wordmark { display: flex; align-items: center; gap: var(--s2); color: var(--ice); text-decoration: none; }
 .wordmark svg { block-size: 30px; inline-size: auto; }
@@ -162,10 +163,16 @@ main { flex: 1; padding-block-end: var(--s8); }
 
 /* prediction */
 .prediction { display: grid; gap: var(--s3); padding-block-start: var(--s4); border-block-start: 1px solid var(--line); }
-.prob-labels { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--text-sm); }
+.prob-labels { display: flex; justify-content: space-between; gap: var(--s3); font-size: var(--text-sm); color: var(--muted);
+  font-variant-numeric: tabular-nums; }
+.pick-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2); font-variant-numeric: tabular-nums; }
+.pick-line strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 800; }
+.pick-label { color: var(--muted); font-size: var(--text-sm); }
+.pick-missing { color: var(--muted); font-size: var(--text-sm); padding-block-start: var(--s4); border-block-start: 1px solid var(--line); }
+.pill-win { color: var(--win); border-color: var(--win); }
+.pill-loss { color: var(--muted); }
 .prob-labels strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 800; display: block;
   font-variant-numeric: tabular-nums; }
-.prob-labels .favored strong::after { content: " ▲"; font-size: 0.5em; vertical-align: middle; color: var(--accent-text); }
 .prob-bar { display: flex; block-size: 12px; border-radius: 2px; overflow: clip; background: var(--surface-2); }
 .prob-bar span { display: block; block-size: 100%; inline-size: 0; }
 .prob-bar span + span { border-inline-start: 2px solid var(--surface); }
@@ -302,3 +309,19 @@ details.deep .deep-body strong, details.deep .deep-body code { color: var(--ice)
   .container { padding-inline: var(--s4); }
   .game-card { padding: var(--s4); }
 }
+
+/* ---- Tonight: the record leads the page (D27) ------------------------------ */
+.record { display: grid; gap: var(--s4); padding-block: var(--s6) var(--s4); }
+.record-main { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2) var(--s5); }
+.record-value { font-family: var(--font-display); font-weight: 800; line-height: 0.85; color: var(--ice);
+  font-size: clamp(3.75rem, 2.5rem + 5vw, 6rem); }
+.record-text { display: grid; gap: var(--s1); padding-block-end: var(--s1); }
+.record-text h1 { font-size: var(--text-2xl); }
+.record-text p { color: var(--muted); }
+.season-strip { list-style: none; display: flex; flex-wrap: wrap; gap: var(--s3) var(--s6); padding-block-start: var(--s4);
+  border-block-start: 1px solid var(--line); }
+.season-strip li { display: grid; gap: 2px; }
+.season-strip strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 800; }
+.season-name, .season-strip li > span:last-child { color: var(--muted); font-size: var(--text-sm); }
+.record-links { color: var(--muted); font-size: var(--text-sm); }
+.record-empty { display: grid; gap: var(--s3); padding-block: var(--s6) var(--s4); }

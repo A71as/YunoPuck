@@ -11,7 +11,7 @@ import os
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func
@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 import database
 
+from site_record import build_record, season_label
 from team_themes import TEAM_COLORS, theme, theme_css
 from teams import TEAMS
 
@@ -57,7 +58,7 @@ def _thousands(value) -> str:
     return "–" if value is None else f"{int(value):,}"
 
 
-templates.env.filters.update(season=_season, season_start=lambda v: str(v)[:4], pct=_pct, thousands=_thousands)
+templates.env.filters.update(season_label=season_label, season=_season, season_start=lambda v: str(v)[:4], pct=_pct, thousands=_thousands)
 
 _THEME_CSS = theme_css()
 _TEAM_OPTIONS = sorted(((a, TEAMS[a]) for a in TEAM_COLORS), key=lambda t: t[1])
@@ -117,21 +118,51 @@ def backtested_through(db: Session):
     return f"{d:%b} {d.day}, {d.year}"
 
 
-# ---- pages ---------------------------------------------------------------
+def record_rows(db: Session) -> list:
+    """Graded picks as plain dicts for site_record.build_record."""
+    try:
+        rows = db.query(database.Prediction).filter(database.Prediction.is_correct.isnot(None)).all()
+    except SQLAlchemyError as e:
+        db.rollback()
+        logger.warning(f"Predictions table unreadable: {e}")
+        return []
+    return [{"game_date": r.game_date, "home_team": r.home_team, "away_team": r.away_team,
+             "home_prob": r.home_prob, "away_prob": r.away_prob, "predicted_winner": r.predicted_winner,
+             "actual_winner": r.actual_winner, "is_correct": r.is_correct,
+             "backtested": (r.analysis_text or "").startswith("Backtested"),
+             "actual_home_score": r.actual_home_score, "actual_away_score": r.actual_away_score} for r in rows]
+
+
+def site_record(db: Session):
+    from datetime import date
+    return build_record(record_rows(db), today=date.today())
+
+
+# ---- pages (D27: Tonight · Record · How it works) ------------------------
 
 @router.get("/", response_class=HTMLResponse)
-async def predictions_page(request: Request, db: Session = Depends(database.get_db)):
-    return _render(request, "index.html", "predictions", backtested_through=backtested_through(db))
+async def tonight_page(request: Request, db: Session = Depends(database.get_db)):
+    return _render(request, "index.html", "tonight", record=site_record(db), backtested_through=backtested_through(db))
 
 
-@router.get("/analytics", response_class=HTMLResponse)
-async def analytics_page(request: Request, db: Session = Depends(database.get_db)):
-    return _render(request, "analytics.html", "analytics", backtested_through=backtested_through(db))
+@router.get("/record", response_class=HTMLResponse)
+async def record_page(request: Request, db: Session = Depends(database.get_db)):
+    return _render(request, "record.html", "record", record=site_record(db), backtested_through=backtested_through(db))
 
 
-@router.get("/model", response_class=HTMLResponse)
-async def model_page(request: Request, db: Session = Depends(database.get_db)):
-    return _render(request, "model.html", "model", s=load_summary(db))
+@router.get("/how-it-works", response_class=HTMLResponse)
+async def how_page(request: Request, db: Session = Depends(database.get_db)):
+    return _render(request, "how.html", "how", s=load_summary(db), record=site_record(db))
+
+
+@router.get("/analytics", include_in_schema=False)
+async def analytics_moved():
+    return RedirectResponse("/record", status_code=301)
+
+
+@router.get("/model", include_in_schema=False)
+async def model_moved():
+    return RedirectResponse("/how-it-works", status_code=301)
 
 
 @router.get("/live-scores-test", response_class=HTMLResponse, include_in_schema=False)

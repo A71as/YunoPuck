@@ -1,0 +1,10 @@
+/* Record page (D27): the season table, then charts on the shared tokens (tokens.css, app.css). */
+.season-table td:first-child { white-space: nowrap; }
+.season-table tfoot td { border-block-start: 1px solid var(--line-strong); font-weight: 600; }
+.charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr)); gap: var(--s4); }
+.chart-title { font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); text-transform: uppercase;
+  letter-spacing: 0.04em; margin-block-end: var(--s3); }
+.chart-container { position: relative; inline-size: 100%; block-size: 300px; }
+.chart-tall { block-size: calc(var(--bars, 10) * 26px + 48px); }   /* one readable row per team */
+.chart-note { margin-block: var(--s3); color: var(--muted); font-size: var(--text-sm); max-inline-size: 75ch; }
+.chart-card-wide { grid-column: 1 / -1; }

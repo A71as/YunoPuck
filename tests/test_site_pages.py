@@ -65,7 +65,7 @@ def with_summary(monkeypatch, tmp_path, summary):
     monkeypatch.setenv("YUNOPUCK_MODEL_SUMMARY", str(path))
 
 
-@pytest.mark.parametrize("path", ["/", "/analytics", "/model"])
+@pytest.mark.parametrize("path", ["/", "/record", "/how-it-works"])
 def test_every_page_renders_with_the_shared_shell(client, path):
     r = client.get(path)
     assert r.status_code == 200
@@ -79,7 +79,8 @@ def test_every_page_renders_with_the_shared_shell(client, path):
 
 
 def test_the_active_page_is_marked_in_the_nav(client):
-    assert re.search(r'href="/model"\s+aria-current="page"', client.get("/model").text)
+    assert re.search(r'href="/how-it-works"\s+aria-current="page"', client.get("/how-it-works").text)
+    assert re.search(r'href="/record"\s+aria-current="page"', client.get("/record").text)
     assert re.search(r'href="/"\s+aria-current="page"', client.get("/").text)
 
 
@@ -89,8 +90,14 @@ def test_static_assets_are_served(client):
         assert client.get(path).status_code == 200, path
 
 
-def test_chart_library_is_pinned(client):
-    for path in ("/analytics", "/model"):
+def test_chart_library_is_pinned(client, app_db):
+    import database
+    with app_db() as s:                                          # /record draws charts only once a pick is graded
+        s.add(database.Prediction(home_team="New Jersey Devils", away_team="Ottawa Senators", game_date="2026-11-01",
+                                  home_prob=60, away_prob=40, confidence=3, predicted_winner="home",
+                                  actual_winner="home", is_correct=True))
+        s.commit()
+    for path in ("/record", "/how-it-works"):
         srcs = re.findall(r'src="(https://cdn\.jsdelivr\.net/[^"]+)"', client.get(path).text)
         assert srcs and all("chart.js@4.4.1/" in s for s in srcs), srcs
 
@@ -107,25 +114,25 @@ def test_no_emoji_or_emoji_map_left_in_the_site_source():
 
 def test_model_page_shows_the_pipelines_numbers(client, monkeypatch, tmp_path):
     with_summary(monkeypatch, tmp_path, SUMMARY)
-    html = client.get("/model").text
+    html = client.get("/how-it-works").text
     assert "24,880" in html and "1,696,129" in html
     assert "12.4%" in html                                       # xG vs baseline
     assert "53.5%" in html and "52.2%" in html and "52.9%" in html   # win model next to both baselines
     assert "2025-26" in html                                     # test season, written the way people read it
     assert "first results after tonight" in html                 # nothing graded yet: no record claimed
-    assert "Connect on LinkedIn" in html and "View the code" in html
+    assert "Connect on LinkedIn" not in html and "Hiring?" not in html   # D27: no sales pitch on the explainer
 
 
 def test_model_page_shows_the_live_record_once_games_are_graded(client, monkeypatch, tmp_path):
     graded = json.loads(json.dumps(SUMMARY))
     graded["forward_test"].update(graded=10, correct=6, accuracy=0.6)
     with_summary(monkeypatch, tmp_path, graded)
-    html = client.get("/model").text
+    html = client.get("/how-it-works").text
     assert "6/10" in html and "Live record" in html
 
 
 def test_model_page_without_a_summary_says_so(client):
-    r = client.get("/model")
+    r = client.get("/how-it-works")
     assert r.status_code == 200 and "aren’t published yet" in r.text
 
 
@@ -136,8 +143,8 @@ def test_dev_test_page_is_off_the_public_site(client, monkeypatch):
 
 
 def test_accuracy_api_keeps_the_shape_the_predictions_page_reads(client, tmp_path):
-    """static/js/index.js reads overall.* and time_based.last_7_days.total; the suite can't run the JS,
-    so pin the contract here (a mismatch once left every tile blank with a TypeError in the console)."""
+    """The public accuracy API keeps its shape (a mismatch once left every tile blank with a TypeError). Since D27
+    the Tonight page renders its record on the server, so index.js no longer reads it."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
@@ -163,8 +170,6 @@ def test_accuracy_api_keeps_the_shape_the_predictions_page_reads(client, tmp_pat
     assert data["success"] is True
     assert {"total_predictions", "correct_predictions", "accuracy_percentage"} <= set(data["overall"])
     assert "total" in data["time_based"]["last_7_days"]
-    js = (REPO / "static" / "js" / "index.js").read_text(encoding="utf-8")
-    assert "data.overall" in js and "data.time_based.last_7_days" in js
 
 
 def test_home_away_accuracy_is_null_until_a_prediction_is_graded(client, app_db):
@@ -185,11 +190,11 @@ def test_home_away_accuracy_is_null_until_a_prediction_is_graded(client, app_db)
     assert graded["home_predictions"] == {"accuracy": 100.0, "total": 1, "correct": 1}
     assert graded["away_predictions"]["accuracy"] is None
 
-    js = (REPO / "static" / "js" / "analytics.js").read_text(encoding="utf-8")
-    assert "accuracy}%" not in js, "analytics.js prints the raw accuracy with a % sign; null would show 'null%'"
+    js = (REPO / "static" / "js" / "record.js").read_text(encoding="utf-8")
+    assert "accuracy}%" not in js, "record.js prints the raw accuracy with a % sign; null would show 'null%'"
 
 
-@pytest.mark.parametrize("path", ["/", "/analytics"])
+@pytest.mark.parametrize("path", ["/", "/record"])
 def test_pages_with_accuracy_numbers_say_which_picks_are_backtested(client, app_db, path):
     """Backtested picks count in the tiles and charts, so the page says they were made after the fact."""
     import database
@@ -200,7 +205,7 @@ def test_pages_with_accuracy_numbers_say_which_picks_are_backtested(client, app_
     for day, note in (("2025-10-08", BACKTEST_NOTE), ("2026-12-02", BACKTEST_NOTE), ("2026-12-03", "")):
         s.add(database.Prediction(home_team="New Jersey Devils", away_team="Ottawa Senators", game_date=day,
                                   home_prob=60, away_prob=40, confidence=3, predicted_winner="home",
-                                  analysis_text=note))
+                                  actual_winner="home", is_correct=True, analysis_text=note))
     s.commit()
     s.close()
     html = client.get(path).text
@@ -214,7 +219,7 @@ def test_model_page_reads_the_served_table_first(client, app_db):
     with app_db() as s:
         s.add(database.ModelSummary(id=1, payload=json.dumps(SUMMARY), generated_at=SUMMARY["generated_at"]))
         s.commit()
-    html = client.get("/model").text                            # the JSON file is missing in this fixture
+    html = client.get("/how-it-works").text                     # the JSON file is missing in this fixture
     assert "24,880" in html and "aren’t published yet" not in html
 
 
@@ -237,7 +242,7 @@ def test_recent_windows_count_games_by_their_date_not_when_the_row_was_written(a
     s.close()
 
 
-@pytest.mark.parametrize("path", ["/", "/model", "/analytics"])
+@pytest.mark.parametrize("path", ["/", "/how-it-works", "/record"])
 def test_our_css_and_js_urls_change_when_the_file_changes(client, path):
     """Static files have no cache headers, so a returning visitor's browser kept yesterday's CSS and JS after a
     deploy (seen on /analytics). Every local asset URL carries a hash of the file's content."""

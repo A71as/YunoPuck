@@ -1,4 +1,5 @@
-/* YunoPuck predictions page. Logos, escaping and team themes come from site.js (window.YunoPuck). */
+/* YunoPuck Tonight page: the day's games with each pick on its card (D27). The record above them is rendered by the
+   server. Logos, escaping and team themes come from site.js (window.YunoPuck). */
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
@@ -14,20 +15,6 @@
   function localDate(d) {
     var m = String(d.getMonth() + 1).padStart(2, "0"), day = String(d.getDate()).padStart(2, "0");
     return d.getFullYear() + "-" + m + "-" + day;
-  }
-
-  var pctFormat = new Intl.NumberFormat(undefined, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
-
-  async function fetchAccuracy() {
-    try {
-      var data = await (await fetch("/api/accuracy")).json();
-      if (!data.success) return;
-      var a = data.overall, week = data.time_based.last_7_days;   // shape of GET /api/accuracy
-      $("accuracyPercentage").textContent = a.total_predictions ? pctFormat.format(a.accuracy_percentage / 100) : "–";
-      $("correctPredictions").textContent = a.correct_predictions;
-      $("totalPredictions").textContent = a.total_predictions;
-      $("recentPredictions").textContent = week.total;
-    } catch (e) { console.error("accuracy", e); }
   }
 
   function initDatePicker() {
@@ -50,12 +37,55 @@
     return '<span class="pill">' + esc(formatGameTime(game.time)) + "</span>";
   }
 
+  /* match by NHL game id, else by the two team codes */
+  function findPick(picks, g) {
+    var id = Number(g.event_id);
+    return picks.filter(function (p) { return id && p.game_id === id; })[0] ||
+      picks.filter(function (p) { return p.home_abbrev === g.home_abbrev && p.away_abbrev === g.away_abbrev; })[0] || null;
+  }
+
+  function pickBlock(i, g, p, date) {
+    if (!p) {
+      var future = date >= localDate(new Date());
+      return '<p class="pick-missing">' + (future
+        ? "The pick posts at noon ET, before puck drop."
+        : "No pick was made for this game.") + "</p>";
+    }
+    var home = Math.max(0, Math.min(100, Math.round(Number(p.home_prob) || 50))), away = 100 - home;
+    var homePicked = home >= away;
+    var themes = window.YunoPuck.themes;
+    var awayColor = (themes[g.away_abbrev] || {}).bar || "#9AA8BA";
+    var homeColor = (themes[g.home_abbrev] || {}).bar || "#F4F7FA";
+    var result = "";
+    if (p.result) {
+      result = '<span class="pill ' + (p.result.correct ? "pill-win" : "pill-loss") + '">' +
+        (p.result.correct ? "Called it" : "Missed") + "</span>";
+    } else if (p.is_locked) {
+      result = '<span class="pill">Locked at puck drop</span>';
+    }
+    return '<div class="prediction">' +
+      '<p class="pick-line"><span class="pick-label">Pick</span> <strong>' + esc(homePicked ? g.home_team : g.away_team) +
+      "</strong> " + (homePicked ? home : away) + "%</p>" +
+      '<div class="prob-labels"><span>' + esc(g.away_abbrev) + " " + away + "%</span><span>" + home + "% " +
+      esc(g.home_abbrev) + "</span></div>" +
+      '<div class="prob-bar" role="img" aria-label="' + esc(g.away_team) + " " + away + " percent, " + esc(g.home_team) +
+      " " + home + ' percent"><span style="background:' + awayColor + '" data-w="' + away + '"></span><span style="background:' +
+      homeColor + '" data-w="' + home + '"></span></div>' +
+      (result ? '<div class="meta-row">' + result + "</div>" : "") +
+      (p.analysis ? '<button class="btn btn-secondary btn-block" type="button" data-why="' + i + '">Why this pick</button>' : "") +
+      "</div>";
+  }
+
   async function loadGames() {
     var date = $("gameDate").value || localDate(new Date());
     $("loading").style.display = "block";
     try {
-      var res = await fetch("/api/games/" + encodeURIComponent(date));
-      var data = await res.json();
+      var results = await Promise.all([
+        fetch("/api/games/" + encodeURIComponent(date)).then(function (r) { return r.json(); }),
+        fetch("/api/picks/" + encodeURIComponent(date)).then(function (r) { return r.ok ? r.json() : { picks: [] }; })
+          .catch(function () { return { picks: [] }; })
+      ]);
+      var data = results[0], picks = results[1].picks || [];
       $("loading").style.display = "none";
       var label = new Date(date + "T12:00:00").toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
       games = (data.success && data.games) || [];
@@ -67,80 +97,21 @@
       }
       $("dateHeader").textContent = label + " · " + games.length + " games";
       $("gamesGrid").innerHTML = games.map(function (g, i) {
-        return '<article class="game-card" id="game-' + i + '" aria-label="' + esc(g.away_team) + " at " + esc(g.home_team) + '">' +
-          '<div class="matchup">' + teamBlock(g.away_abbrev, g.away_team, "Away") + '<div class="vs">AT</div>' +
+        var p = findPick(picks, g);
+        g.analysis = p ? p.analysis : "";
+        return '<article class="game-card" aria-label="' + esc(g.away_team) + " at " + esc(g.home_team) + '">' +
+          '<div class="matchup">' + teamBlock(g.away_abbrev, g.away_team, "Away") + '<div class="vs">at</div>' +
           teamBlock(g.home_abbrev, g.home_team, "Home") + "</div>" +
-          '<div class="meta-row">' + statePill(g) + "</div>" +
-          '<button class="btn btn-secondary btn-block" type="button" data-game="' + i + '" id="btn-' + i + '">Model prediction</button>' +
-          '<div id="prediction-' + i + '" aria-live="polite"></div></article>';
+          '<div class="meta-row">' + statePill(g) + "</div>" + pickBlock(i, g, p, date) + "</article>";
       }).join("");
+      requestAnimationFrame(function () {
+        $("gamesGrid").querySelectorAll(".prob-bar span").forEach(function (s) { s.style.width = s.dataset.w + "%"; });
+      });
     } catch (e) {
       $("loading").style.display = "none";
-      $("gamesGrid").innerHTML = '<div class="no-games notice notice-error"><strong>Couldn\'t load games.</strong> ' +
-        esc(e.message) + "</div>";
+      $("gamesGrid").innerHTML = '<div class="no-games notice notice-error"><strong>Couldn’t load the games.</strong> ' +
+        esc(e.message) + " Check your connection and try again.</div>";
     }
-  }
-
-  async function analyzeGame(i) {
-    var g = games[i], btn = $("btn-" + i), out = $("prediction-" + i);
-    btn.disabled = true;
-    btn.textContent = "Loading…";
-    try {
-      var res = await fetch("/api/analyze", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ home_team: g.home_team, away_team: g.away_team, game_id: Number(g.event_id) || 0,
-                               game_date: $("gameDate").value })
-      });
-      var data = await res.json().catch(function () { return {}; });
-      if (res.status === 404) {
-        out.innerHTML = '<div class="notice"><strong>Prediction not posted yet.</strong> The model predicts each ' +
-          "day’s games at noon ET, before puck drop, and updates a pick if tonight’s roster changes it.</div>";
-      } else if (res.status === 423) {
-        out.innerHTML = '<div class="notice"><strong>Locked.</strong> This game has started, so its prediction ' +
-          "can no longer change.</div>";
-      } else if (!res.ok) {
-        throw new Error(data.detail || "The prediction service returned " + res.status);
-      } else {
-        showPrediction(i, data);
-        fetchAccuracy();
-      }
-    } catch (e) {
-      out.innerHTML = '<div class="notice notice-error"><strong>Couldn’t load this pick.</strong> ' + esc(e.message) +
-        " Check your connection and try again.</div>";
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Refresh prediction";
-    }
-  }
-
-  function showPrediction(i, data) {
-    var g = games[i];
-    var home = Math.max(0, Math.min(100, Math.round(Number(data.home_prob) || 50)));
-    var away = 100 - home;
-    var themes = window.YunoPuck.themes;
-    var awayColor = (themes[g.away_abbrev] || {}).bar || "#9AA8BA";
-    var homeColor = (themes[g.home_abbrev] || {}).bar || "#F4F7FA";
-    var live = "";
-    if (data.game_status && data.live_home_score != null && data.live_away_score != null) {
-      live = '<div class="live-score"><span>' + esc(data.live_away_score) + "</span><span aria-hidden=\"true\">–</span><span>" +
-        esc(data.live_home_score) + "</span></div>";
-    }
-    $("prediction-" + i).innerHTML =
-      '<div class="prediction">' + live +
-      '<div class="prob-labels">' +
-      '<div class="' + (away > home ? "favored" : "") + '"><strong>' + away + "%</strong>" + esc(g.away_abbrev) + "</div>" +
-      '<div class="' + (home > away ? "favored" : "") + '" style="text-align:right"><strong>' + home + "%</strong>" + esc(g.home_abbrev) + "</div>" +
-      "</div>" +
-      '<div class="prob-bar" role="img" aria-label="' + esc(g.away_team) + " " + away + " percent, " + esc(g.home_team) + " " + home + ' percent">' +
-      '<span style="background:' + awayColor + '" data-w="' + away + '"></span><span style="background:' + homeColor + '" data-w="' + home + '"></span></div>' +
-      '<div class="meta-row"><span class="pill">Confidence ' + esc(data.confidence) + "/10</span>" +
-      (data.is_locked ? '<span class="pill">Locked</span>' : "") + "</div>" +
-      '<button class="btn btn-secondary btn-block" type="button" data-why="' + i + '">Why this pick</button>' +
-      "</div>";
-    requestAnimationFrame(function () {
-      $("prediction-" + i).querySelectorAll(".prob-bar span").forEach(function (s) { s.style.width = s.dataset.w + "%"; });
-    });
-    games[i].analysis = data.analysis_text || data.analysis || "";
   }
 
   function formatAnalysis(text) {
@@ -177,15 +148,12 @@
     $("todayBtn").addEventListener("click", function () { $("gameDate").value = localDate(new Date()); loadGames(); });
     $("gamesGrid").addEventListener("click", function (e) {
       var b = e.target.closest("button");
-      if (!b) return;
-      if (b.dataset.game !== undefined) analyzeGame(Number(b.dataset.game));
-      if (b.dataset.why !== undefined) openModal(Number(b.dataset.why));
+      if (b && b.dataset.why !== undefined) openModal(Number(b.dataset.why));
     });
     var dialog = $("analysisModal");
     $("modalClose").addEventListener("click", function () { dialog.close(); });
     dialog.addEventListener("click", function (e) { if (e.target === dialog) dialog.close(); });   // backdrop
     dialog.addEventListener("close", function () { if (lastFocus) lastFocus.focus(); });
-    fetchAccuracy();
     loadGames();
   });
 })();

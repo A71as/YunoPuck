@@ -1,4 +1,4 @@
-/* YunoPuck "Our Model" page: calibration charts from the pipeline's model summary (embedded as JSON). */
+/* YunoPuck "How it works" page: calibration charts from the pipeline's model summary (embedded as JSON). */
 (function () {
   "use strict";
   function draw() {

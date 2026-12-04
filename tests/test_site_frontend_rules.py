@@ -85,24 +85,24 @@ def test_team_picker_name_includes_its_visible_label():
 
 def test_no_two_slice_donut():
     """dataviz anti-pattern: a 2-slice pie is a stat tile; the home/away split already has tiles."""
-    assert "homeAwayChart" not in TEMPLATES["analytics.html"]
-    assert "doughnut" not in (REPO / "static" / "js" / "analytics.js").read_text(encoding="utf-8")
+    assert "homeAwayChart" not in TEMPLATES["record.html"]
+    assert "doughnut" not in (REPO / "static" / "js" / "record.js").read_text(encoding="utf-8")
 
 
 def test_team_bars_use_one_color():
     """dataviz: one series -> one color; coloring nominal bars per team burns the color channel."""
-    assert "YunoPuck.themes[" not in (REPO / "static" / "js" / "analytics.js").read_text(encoding="utf-8")
+    assert "YunoPuck.themes[" not in (REPO / "static" / "js" / "record.js").read_text(encoding="utf-8")
 
 
 def test_model_charts_have_a_table_view(client, monkeypatch, tmp_path):
     from tests.test_site_pages import SUMMARY, with_summary
     with_summary(monkeypatch, tmp_path, SUMMARY)
-    html = client.get("/model").text
+    html = client.get("/how-it-works").text
     assert len(re.findall(r'<table class="[^"]*\bchart-table\b', html)) == 2
     assert "Show the numbers" in html
 
 
-@pytest.mark.parametrize("name", ["analytics.html", "model.html"])
+@pytest.mark.parametrize("name", ["record.html", "how.html"])
 def test_cdn_script_has_subresource_integrity(name):
     tag = re.search(r'<script src="https://cdn\.jsdelivr\.net/[^>]*>', TEMPLATES[name]).group(0)
     assert re.search(r'integrity="sha384-[A-Za-z0-9+/=]{64}"', tag) and 'crossorigin="anonymous"' in tag
@@ -130,7 +130,7 @@ def test_no_bar_down_one_side_of_a_box():
     assert not [n for n, css in CSS.items() if one_sided.search(css)]
 
 
-@pytest.mark.parametrize("selector", [".tile-label", ".stat-label", ".team-badge", ".data-table th"])
+@pytest.mark.parametrize("selector", [".tile-label", ".team-badge", ".data-table th"])   # .stat-label went with Analytics (D27)
 def test_small_labels_are_not_tracked_capitals(selector):
     """unslop-anything tracked-caps-label: small labels in spaced-out capitals everywhere read as generated.
     The display face (nav, buttons, headings) keeps its caps: that is the scoreboard look."""
@@ -160,8 +160,10 @@ def test_errors_name_the_problem_and_the_next_step():
 def test_team_chart_keeps_the_whole_team_name():
     """Dropping the first word turned "New York Rangers" into "York Rangers" and "Tampa Bay Lightning" into
     "Bay Lightning"."""
-    assert "replace(/^[^\s]+ /" not in JS["analytics.js"]
+    assert "replace(/^[^\s]+ /" not in JS["record.js"]
 
 
-def test_this_week_tile_says_what_it_counts():
-    assert ">Graded this week<" in TEMPLATES["index.html"]
+def test_the_record_says_what_it_counts_and_what_to_compare_it_with():
+    """The "This week" tile is gone (D27); the record that replaced it names its games and the home-team baseline."""
+    html = TEMPLATES["index.html"]
+    assert "of {{ h.games | thousands }} games" in html and "Picking the home team every game" in html

@@ -8,7 +8,7 @@
   </table></div>
 </details>
 {%- endmacro %}
-{% block title %}YunoPuck · Our model{% endblock %}
+{% block title %}YunoPuck · How it works{% endblock %}
 {% block description %}How YunoPuck predicts NHL games: 24,880 games of play-by-play, an expected-goals model and a pre-game win model, tested on a season it never saw and graded live.{% endblock %}
 {% block content %}
 {% set d = s.data if s else none %}
@@ -18,9 +18,10 @@
 
 <header class="page-head">
   <div class="container">
-    <h1>Every NHL game since {{ d.first_season | season_start if d and d.first_season else "2005" }}, turned into a forecast</h1>
-    <p class="lede">YunoPuck collects every NHL game, checks the data automatically, learns what makes a shot
-      dangerous, and predicts each game before it starts. Then it grades itself against the final score, in public.</p>
+    <h1>How YunoPuck picks games</h1>
+    <p class="lede">It collects every NHL game since {{ d.first_season | season_start if d and d.first_season else "2005" }},
+      checks the data automatically, learns what makes a shot dangerous, and picks each game before it starts. Then
+      every pick is graded against the final score, in public.</p>
   </div>
 </header>
 
@@ -29,70 +30,46 @@
   <div class="section"><div class="notice"><strong>Model numbers aren’t published yet.</strong>
     The daily pipeline writes them after its first run.</div></div>
 {% else %}
-  <section class="scoreboard" aria-label="Headline results">
-    <div class="tile">
-      <div class="tile-value">{{ d.games | thousands }}</div>
-      <div class="tile-label">Games processed</div>
-      <div class="tile-note">{{ d.shot_attempts | thousands }} shots, {{ d.seasons }} seasons</div>
-    </div>
-    {% if xg %}
-    <div class="tile">
-      <div class="tile-value">{{ xg.improvement_pct }}%</div>
-      <div class="tile-label">Better shot predictions</div>
-      <div class="tile-note">than the baseline, on a season it never saw</div>
-    </div>
-    {% endif %}
-    {% if win %}
-    <div class="tile">
-      <div class="tile-value">{{ win.accuracy | pct }}</div>
-      <div class="tile-label">Games called right</div>
-      <div class="tile-note">vs {{ win.always_home_accuracy | pct }} always picking the home team ({{ win.test_season | season }})</div>
-    </div>
-    {% endif %}
-    <div class="tile">
-      {% if ft.graded %}
-      <div class="tile-value">{{ ft.correct }}/{{ ft.graded }}</div>
-      <div class="tile-label">Live record</div>
-      <div class="tile-note">predicted before puck drop since {{ ft.first_date }}</div>
-      {% else %}
-      <div class="tile-value">{{ ft.predicted }}</div>
-      <div class="tile-label">Live picks locked</div>
-      <div class="tile-note">before puck drop; first results after tonight’s games</div>
-      {% endif %}
-    </div>
-  </section>
-
   <section class="section" aria-labelledby="how">
     <div class="section-head"><h2 id="how">How it works</h2></div>
     <ol class="steps">
-      <li><h3>Collect every game</h3><p>Every shot, goal and penalty from the NHL’s own play-by-play feed,
-        {{ d.games | thousands }} games in all, stored exactly as received.</p></li>
+      <li><h3>Collect every game</h3><p>Every shot, goal and penalty from the NHL’s own play-by-play feed:
+        {{ d.games | thousands }} games and {{ d.shot_attempts | thousands }} shots over {{ d.seasons }} seasons, stored
+        exactly as received.</p></li>
       <li><h3>Check the data</h3><p>{{ s.quality | length }} automated checks and 37 data tests run every day.
         If something looks wrong, the pipeline stops and alerts instead of publishing bad numbers.</p></li>
       <li><h3>Learn what makes a shot dangerous</h3><p>An expected-goals model rates every shot by where it came from,
-        the angle, the shot type and the game situation.</p></li>
+        the angle, the shot type and the game situation.{% if xg %} On a season it never saw, it predicts goals
+        {{ xg.improvement_pct }}% better than giving every shot the league-average chance.{% endif %}</p></li>
       <li><h3>Predict, then grade</h3><p>At noon ET the model predicts the day’s games, using each team’s projected
         starting goalie and lineup. The pick is scored against the final result; if tonight’s roster changes before
         puck drop, the site shows an update, but the noon pick is the one that counts.</p></li>
     </ol>
   </section>
 
-  {% if win %}
   <section class="section" aria-labelledby="meaning">
     <div class="callout">
       <h2 id="meaning" class="h2-small">What the numbers mean</h2>
       <p>A single hockey game is close to a coin flip: one bounce can change it. So the honest test is whether the
         model beats simple rules on games it never saw.</p>
-      <p>On the {{ win.test_season | season }} season, held out from training, the model called
-        <strong>{{ win.accuracy | pct }}</strong> of {{ win.n_test | thousands }} games right. Always picking the home
-        team would have scored <strong>{{ win.always_home_accuracy | pct }}</strong>, and the site's old record-based
-        formula <strong>{{ win.baseline_heuristic_accuracy | pct }}</strong>. Its probabilities also score
-        better (log loss {{ "%.3f" | format(win.log_loss) }} vs {{ "%.3f" | format(win.baseline_home_log_loss) }}).</p>
+      {% if record %}<p><strong>The record.</strong> {{ record.headline.label | capitalize }}, the picks were right
+        <strong>{{ record.headline.accuracy | pct }}</strong> of the time ({{ record.headline.games | thousands }} games),
+        against <strong>{{ record.headline.home_rate | pct }}</strong> for picking the home team every game.
+        <a href="/record">Every season</a>.</p>{% endif %}
+      {% if win %}<p><strong>The test before launch.</strong> The {{ win.test_season | season }} season was held out
+        of training. On it the model called <strong>{{ win.accuracy | pct }}</strong> of {{ win.n_test | thousands }}
+        games right, against <strong>{{ win.always_home_accuracy | pct }}</strong> for the home team and
+        <strong>{{ win.baseline_heuristic_accuracy | pct }}</strong> for the site’s old record-based formula, and its
+        probabilities scored better (log loss {{ "%.3f" | format(win.log_loss) }} vs
+        {{ "%.3f" | format(win.baseline_home_log_loss) }}). The record’s number for that season differs slightly: it
+        replays the picks with the live forecast’s inputs, such as projected lineups.</p>{% endif %}
+      {% if ft %}<p><strong>Live picks.</strong> {% if ft.graded %}Live record since {{ ft.first_date }}:
+        {{ ft.correct }}/{{ ft.graded }}.{% else %}{{ ft.predicted }} picks are locked before puck drop;
+        first results after tonight’s games.{% endif %}</p>{% endif %}
       <p>It assumes each team’s last starting goalie and skaters play again, and drops anyone no longer on tonight’s
         roster. The NHL doesn’t confirm starting goalies or healthy scratches before puck drop, so the model can’t see those.</p>
     </div>
   </section>
-  {% endif %}
 
   <section class="section" aria-labelledby="pictures">
     <div class="section-head"><h2 id="pictures">The pipeline and the results</h2></div>
@@ -131,23 +108,6 @@
       </div>
       {% endif %}
     </div>
-    {% if ft.recent %}
-    <div class="chart-card">
-      <h3>Latest locked predictions</h3>
-      <table class="data-table">
-        <thead><tr><th>Date</th><th>Matchup</th><th class="right">Home win</th><th>Result</th></tr></thead>
-        <tbody>
-        {% for r in ft.recent %}
-          <tr><td>{{ r.game_date }}</td><td>{{ r.away_team }} at {{ r.home_team }}</td>
-            <td class="right">{{ r.home_win_prob | pct(0) }}</td>
-            <td>{% if r.result %}<span class="{{ 'result-win' if r.result.correct else 'result-loss' }}">
-              {{ 'Correct' if r.result.correct else 'Missed' }}</span> {{ r.result.away_score }}–{{ r.result.home_score }}
-              {% else %}Not played yet{% endif %}</td></tr>
-        {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    {% endif %}
   </section>
 
   <section class="section" aria-labelledby="deep">
@@ -221,27 +181,6 @@
   </section>
 {% endif %}
 
-  <section class="section" aria-labelledby="next">
-    <div class="section-head"><h2 id="next">Want to know more?</h2></div>
-    <div class="cta-grid">
-      <div class="cta">
-        <h3>Hiring?</h3>
-        <p>YunoPuck was built end to end by Ahmed Alami: data engineering, modeling, testing and this site.</p>
-        <div class="btn-row">
-          <a class="btn btn-primary" href="https://www.linkedin.com/in/ahmed-oualialami" rel="noopener">Connect on LinkedIn</a>
-          <a class="btn btn-secondary" href="https://github.com/A71as" rel="noopener">GitHub profile</a>
-        </div>
-      </div>
-      <div class="cta">
-        <h3>Engineer?</h3>
-        <p>Read the code, the architecture, the runbook and the generated data dictionary.</p>
-        <div class="btn-row">
-          <a class="btn btn-primary" href="https://github.com/A71as/SkateIQ/tree/puckiq-pipeline" rel="noopener">View the code</a>
-          <a class="btn btn-secondary" href="https://github.com/A71as/SkateIQ/blob/puckiq-pipeline/docs/architecture.md" rel="noopener">Architecture</a>
-        </div>
-      </div>
-    </div>
-  </section>
 </div>
 
 {% if s %}<script type="application/json" id="modelData">{{ {"xg": (xg.calibration if xg else []), "win": (win.calibration if win else [])} | tojson }}</script>{% endif %}

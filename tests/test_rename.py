@@ -109,14 +109,14 @@ def test_no_link_to_a_repo_that_does_not_exist_yet():
     assert not leftovers
 
 
-@pytest.mark.parametrize("template", ["base.html", "index.html", "analytics.html", "model.html"])
+@pytest.mark.parametrize("template", ["base.html", "index.html", "record.html", "how.html"])
 def test_page_titles_say_yunopuck(template):
     """The pages moved from nhl_html.py / analytics_html.py into Jinja2 templates (site revamp)."""
     html = (ROOT / "templates" / template).read_text(encoding="utf-8")
     assert re.search(r"\{% block title %\}YunoPuck", html)
 
 
-@pytest.mark.parametrize("template", ["base.html", "index.html", "analytics.html", "model.html"])
+@pytest.mark.parametrize("template", ["base.html", "index.html", "record.html", "how.html"])
 def test_visible_text_has_no_old_name(template):
     """Markup can split a word ("PUCK<tspan>IQ</tspan>" in the SVG wordmark), which the raw-text check above misses.
     Strip the tags and check what a visitor actually reads."""
