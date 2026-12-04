@@ -259,7 +259,9 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - The rerun of `first-boot.sh` reloaded every lake file (its `warehouse rebuild` starts over), then the kernel killed dbt at 2.8 GB: the server's `.env`, copied from `.env.example`, capped DuckDB at 20 GB on a 3.8 GB machine, so it never spilled to disk.
 - On the server: the cap went to 1500MB (five dbt steps then hit DuckDB's own limit), then 2200MB with the Airflow API server and DAG processor stopped for the boot (the DAGs are paused). The `.env` was backed up first (`.env.bak-20261204`, root, 600); only that line changed.
 - In the repo: compose defaults the server cap to 1500MB, `.env.example` documents the variable with no value, and an empty value means the default in the warehouse code and the dbt profile (tests in `test_compose_prod.py`).
-- Evidence: `pytest` → 591 passed, 1 skipped.
+- Still out of memory at 2 GB, even with one DuckDB thread: `stg_plays` is a view that unnests every game's JSON, and a chunk of ~2,000 games' plays doesn't fit. Needs a real fix (build the plays table in batches); not done.
+- dbt isn't needed for the site: the record comes from the restored app picks and the model's picks from the export. Restore and export then failed on Postgres: `game_date` is varchar(10) and old rows held '2025-10-31 00:00:00' (SQLite never checked). Both paths now write YYYY-MM-DD (`ops._app_value`, the export casts to date; `test_ops.py`).
+- Evidence: `pytest` → 592 passed, 1 skipped.
 
 ### 2026-12-04 · D28 · Team colors are color-blocked; final games no longer promise a pick
 

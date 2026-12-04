@@ -148,6 +148,16 @@ def _restore_artifacts(lake: Lake, base: str, manifest: dict, artifacts: str) ->
     return written, conflicts
 
 
+def _app_value(column: str, value):
+    """A backed-up value as the app database takes it. game_date is varchar(10) in Postgres (SQLite never checked),
+    and old rows hold '2025-10-31 00:00:00'."""
+    if pd.isna(value):
+        return None
+    if column == "game_date":
+        return str(value)[:10]
+    return value.to_pydatetime() if isinstance(value, pd.Timestamp) else value
+
+
 def _restore_app(lake: Lake, base: str, manifest: dict, session_factory) -> dict:
     import database
     added = {}
@@ -161,8 +171,7 @@ def _restore_app(lake: Lake, base: str, manifest: dict, session_factory) -> dict
             if "user_id" in df.columns:
                 df["user_id"] = None           # accounts aren't backed up
             have = {k for (k,) in session.execute(table.select().with_only_columns(table.c[key]))}
-            rows = [{c: (None if pd.isna(v) else (v.to_pydatetime() if isinstance(v, pd.Timestamp) else v))
-                     for c, v in r.items() if c in table.c}
+            rows = [{c: _app_value(c, v) for c, v in r.items() if c in table.c}
                     for r in df.to_dict("records") if r[key] not in have]
             if rows:
                 session.execute(table.insert(), rows)

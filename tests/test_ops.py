@@ -131,3 +131,28 @@ def test_sync_lake_copies_only_what_the_destination_lacks(tmp_path):
     assert first == {"copied": 1, "skipped": 1, "bytes": 2}
     assert second == {"copied": 1, "skipped": 1, "bytes": 3}
     assert dst.get_text("nhl/b.json") == "333"
+
+
+def test_game_dates_land_as_ten_characters(source, tmp_path):
+    """Live server, 2026-12-04: Postgres refused '2025-10-31 00:00:00' in game_date varchar(10); SQLite never
+    checked. Both paths into the app database, restore and export, write YYYY-MM-DD."""
+    from yunopuck import ops
+    from yunopuck.pipeline import export_predictions
+    wh, art, app, lake = source
+    s = app()
+    s.add(database.Prediction(home_team="New Jersey Devils", away_team="Ottawa Senators", game_date="2025-10-31 00:00:00",
+                              home_prob=60, away_prob=40, confidence=5, predicted_winner="home"))
+    s.commit()
+    s.close()
+    con = duckdb.connect(wh)
+    con.execute("alter table marts.forward_predictions alter game_date type timestamp")   # how nhl.py writes it
+    con.close()
+    ops.backup(lake, wh, art, app, stamp="2026-12-04T0400Z")
+    new_wh, new_app = str(tmp_path / "new.duckdb"), _app(tmp_path / "new.db")
+    ops.restore(lake, new_wh, str(tmp_path / "new_art"), new_app)
+    export_predictions(warehouse=new_wh, session_factory=new_app)
+    s = new_app()
+    dates = {p.game_date for p in s.query(database.Prediction)}      # the restored pick, and the exported one
+    assert dates == {"2025-10-31", "2026-12-03"}
+    assert {m.game_date for m in s.query(database.ModelPrediction)} == {"2026-12-03"}
+    s.close()

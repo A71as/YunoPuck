@@ -321,12 +321,12 @@ def export_predictions(warehouse: Optional[str] = None, session_factory=None) ->
 
     con = duckdb.connect(warehouse or warehouse_path(), read_only=True)
     try:
-        rows = con.execute("""select game_id, cast(game_date as varchar), home_team, away_team, home_win_prob,
+        rows = con.execute("""select game_id, cast(cast(game_date as date) as varchar), home_team, away_team, home_win_prob,
                                      model_version, features
                               from marts.forward_predictions""").fetchall()
         tables = {t for (t,) in con.execute(
             "select table_name from information_schema.tables where table_schema = 'marts'").fetchall()}
-        backtested = con.execute("""select game_id, cast(game_date as varchar), home_team, away_team, home_win_prob
+        backtested = con.execute("""select game_id, cast(cast(game_date as date) as varchar), home_team, away_team, home_win_prob
                                     from marts.backtest_predictions""").fetchall() if "backtest_predictions" in tables else []
         updates = con.execute("""select game_id, home_win_prob, features, model_version
                                  from marts.pick_updates""").fetchall() if "pick_updates" in tables else []
