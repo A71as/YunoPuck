@@ -192,7 +192,7 @@
             charts.teamPerformance = new Chart(ctx, {
                 type: 'bar',
                 data: {
-                    labels: teams.map(t => t.team.replace(/^[^\s]+ /, '')), // Remove city names for space
+                    labels: teams.map(t => t.team),   // the whole name: dropping the first word made "York Rangers"
                     datasets: [{
                         label: 'Accuracy %',
                         data: teams.map(t => t.accuracy),

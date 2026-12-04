@@ -71,7 +71,7 @@ def test_every_page_renders_with_the_shared_shell(client, path):
     assert r.status_code == 200
     html = r.text
     assert "<title>YunoPuck" in html
-    assert 'href="/static/css/tokens.css"' in html and 'id="teamPicker"' in html
+    assert 'href="/static/css/tokens.css?v=' in html and 'id="teamPicker"' in html   # versioned: see the asset test
     assert ':root[data-team="NJD"]' in html                     # team themes are inlined
     assert "not affiliated with or endorsed by the NHL" in html  # logo disclaimer (decision Q3)
     assert "MoneyPuck.com" in html                               # credit required by MoneyPuck's terms
@@ -216,3 +216,37 @@ def test_model_page_reads_the_served_table_first(client, app_db):
         s.commit()
     html = client.get("/model").text                            # the JSON file is missing in this fixture
     assert "24,880" in html and "aren’t published yet" not in html
+
+
+def test_recent_windows_count_games_by_their_date_not_when_the_row_was_written(app_db):
+    """Backtested picks are all written on the day of the backfill. "This week" on the predictions page showed every
+    graded game ever (1758 of 1758) because the 7- and 30-day windows filtered on created_at."""
+    from datetime import date, timedelta
+    import database
+
+    s = app_db()
+    for days_ago in (2, 20, 300):                                   # one game this week, one this month, one older
+        s.add(database.Prediction(home_team="New Jersey Devils", away_team="Ottawa Senators",
+                                  game_date=(date.today() - timedelta(days=days_ago)).isoformat(),
+                                  home_prob=60, away_prob=40, confidence=4, predicted_winner="home",
+                                  actual_winner="home", is_correct=True))
+    s.commit()
+    database.update_accuracy_stats(s)
+    stats = s.query(database.AccuracyStats).first()
+    assert (stats.total_predictions, stats.last_7_days_total, stats.last_30_days_total) == (3, 1, 2)
+    s.close()
+
+
+@pytest.mark.parametrize("path", ["/", "/model", "/analytics"])
+def test_our_css_and_js_urls_change_when_the_file_changes(client, path):
+    """Static files have no cache headers, so a returning visitor's browser kept yesterday's CSS and JS after a
+    deploy (seen on /analytics). Every local asset URL carries a hash of the file's content."""
+    import hashlib
+    import re as _re
+    html = client.get(path).text
+    urls = _re.findall(r'(?:href|src)="(/static/[^"]+)"', html)
+    assert urls
+    for url in urls:
+        rel, _, version = url.partition("?v=")
+        expected = hashlib.sha256((REPO / rel.lstrip("/")).read_bytes()).hexdigest()[:10]
+        assert version == expected, url

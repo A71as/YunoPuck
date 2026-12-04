@@ -271,14 +271,15 @@ def update_accuracy_stats(db, user_id=None):
     accuracy = round((correct / total * 100) if total > 0 else 0, 1)
     
     # Last 7 days
-    seven_days_ago = utcnow() - timedelta(days=7)
-    last_7_query = query.filter(Prediction.created_at >= seven_days_ago)
+    # By the game's date, not created_at: backtested picks are all written on the day of the backfill.
+    seven_days_ago = (utcnow() - timedelta(days=7)).date().isoformat()
+    last_7_query = query.filter(Prediction.game_date >= seven_days_ago)
     last_7_total = last_7_query.count()
     last_7_correct = last_7_query.filter(Prediction.is_correct.is_(True)).count()
     
     # Last 30 days
-    thirty_days_ago = utcnow() - timedelta(days=30)
-    last_30_query = query.filter(Prediction.created_at >= thirty_days_ago)
+    thirty_days_ago = (utcnow() - timedelta(days=30)).date().isoformat()
+    last_30_query = query.filter(Prediction.game_date >= thirty_days_ago)
     last_30_total = last_30_query.count()
     last_30_correct = last_30_query.filter(Prediction.is_correct.is_(True)).count()
     

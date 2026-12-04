@@ -111,3 +111,57 @@ def test_cdn_script_has_subresource_integrity(name):
 def test_dates_and_numbers_follow_the_visitors_locale():
     js = (REPO / "static" / "js" / "index.js").read_text(encoding="utf-8")
     assert '"en-US"' not in js
+
+
+# --- Design audit 2026-12-04: the design skills from the imported tweets (impeccable craft floor, unslop-anything) ---
+JS = {p.name: p.read_text(encoding="utf-8") for p in (REPO / "static" / "js").glob("*.js")}
+
+
+def test_no_eyebrow_label_above_headings():
+    """impeccable: "A kicker or eyebrow above a heading ... is a ban". The heading carries its own weight."""
+    assert not [n for n, html in TEMPLATES.items() if "eyebrow" in html]
+    assert not [n for n, css in CSS.items() if ".eyebrow" in css]
+
+
+def test_no_bar_down_one_side_of_a_box():
+    """impeccable: no one-sided accent border on a box (tiles, stat cards, callout, CTA, dialog). Use a full border
+    or a tint. The 1px divider lines inside a card (.prediction, footer) are separators, not accents."""
+    one_sided = re.compile(r"border-(?:block|inline)-(?:start|end)\s*:\s*\d+px solid var\(--accent\)")
+    assert not [n for n, css in CSS.items() if one_sided.search(css)]
+
+
+@pytest.mark.parametrize("selector", [".tile-label", ".stat-label", ".team-badge", ".data-table th"])
+def test_small_labels_are_not_tracked_capitals(selector):
+    """unslop-anything tracked-caps-label: small labels in spaced-out capitals everywhere read as generated.
+    The display face (nav, buttons, headings) keeps its caps: that is the scoreboard look."""
+    rule = next(css for css in CSS.values() if selector + " {" in css).split(selector + " {", 1)[1].split("}", 1)[0]
+    assert "uppercase" not in rule
+
+
+def test_browser_surfaces_use_the_palette():
+    """impeccable craft floor: selection, caret, form accents and scrollbars carry the design, not browser defaults."""
+    css = CSS["app.css"]
+    assert "::selection" in css
+    for prop in ("accent-color", "caret-color", "scrollbar-color"):
+        assert prop in css, prop
+
+
+def test_game_cards_do_not_each_carry_a_primary_button():
+    """Twelve full-width accent buttons on one screen: every card shouts, so none stands out. The per-game action is
+    secondary; the accent stays for the page's own actions and the pick itself."""
+    assert 'class="btn btn-primary btn-block"' not in JS["index.js"]
+
+
+def test_errors_name_the_problem_and_the_next_step():
+    """unslop-anything oops-error and the craft floor: no "Something went wrong"."""
+    assert not [n for n, js in JS.items() if re.search(r"(?i)something went wrong|oops", js)]
+
+
+def test_team_chart_keeps_the_whole_team_name():
+    """Dropping the first word turned "New York Rangers" into "York Rangers" and "Tampa Bay Lightning" into
+    "Bay Lightning"."""
+    assert "replace(/^[^\s]+ /" not in JS["analytics.js"]
+
+
+def test_this_week_tile_says_what_it_counts():
+    assert ">Graded this week<" in TEMPLATES["index.html"]

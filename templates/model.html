@@ -18,7 +18,6 @@
 
 <header class="page-head">
   <div class="container">
-    <span class="eyebrow">Our model</span>
     <h1>Every NHL game since {{ d.first_season | season_start if d and d.first_season else "2005" }}, turned into a forecast</h1>
     <p class="lede">YunoPuck collects every NHL game, checks the data automatically, learns what makes a shot
       dangerous, and predicts each game before it starts. Then it grades itself against the final score, in public.</p>
@@ -64,7 +63,7 @@
   </section>
 
   <section class="section" aria-labelledby="how">
-    <div class="section-head"><span class="eyebrow">In plain language</span><h2 id="how">How it works</h2></div>
+    <div class="section-head"><h2 id="how">How it works</h2></div>
     <ol class="steps">
       <li><h3>Collect every game</h3><p>Every shot, goal and penalty from the NHL’s own play-by-play feed,
         {{ d.games | thousands }} games in all, stored exactly as received.</p></li>
@@ -96,7 +95,7 @@
   {% endif %}
 
   <section class="section" aria-labelledby="pictures">
-    <div class="section-head"><span class="eyebrow">Show your work</span><h2 id="pictures">The pipeline and the results</h2></div>
+    <div class="section-head"><h2 id="pictures">The pipeline and the results</h2></div>
     <div class="chart-card">
       <h3>From the NHL feed to a prediction</h3>
       <ol class="pipeline" aria-label="Pipeline steps">
@@ -152,7 +151,7 @@
   </section>
 
   <section class="section" aria-labelledby="deep">
-    <div class="section-head"><span class="eyebrow">For engineers</span><h2 id="deep">Technical deep dive</h2></div>
+    <div class="section-head"><h2 id="deep">Technical deep dive</h2></div>
     <div>
       <details class="deep">
         <summary>Data</summary>
@@ -223,7 +222,7 @@
 {% endif %}
 
   <section class="section" aria-labelledby="next">
-    <div class="section-head"><span class="eyebrow">Next steps</span><h2 id="next">Want to know more?</h2></div>
+    <div class="section-head"><h2 id="next">Want to know more?</h2></div>
     <div class="cta-grid">
       <div class="cta">
         <h3>Hiring?</h3>
@@ -249,5 +248,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG" crossorigin="anonymous" defer></script>
-<script src="/static/js/model.js" defer></script>
+<script src="{{ asset('js/model.js') }}" defer></script>
 {% endblock %}

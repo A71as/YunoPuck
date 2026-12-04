@@ -3,7 +3,6 @@
 {% block content %}
 <header class="page-head">
   <div class="container">
-    <span class="eyebrow">Tonight on the ice</span>
     <h1>NHL game predictions</h1>
     <p class="lede">Every pick is made by the YunoPuck model before puck drop and graded against the final score.
       <a href="/model">How the model works</a>.</p>
@@ -15,7 +14,7 @@
     <div class="tile"><div class="tile-value" id="accuracyPercentage">–</div><div class="tile-label">Accuracy</div></div>
     <div class="tile"><div class="tile-value" id="correctPredictions">–</div><div class="tile-label">Correct</div></div>
     <div class="tile"><div class="tile-value" id="totalPredictions">–</div><div class="tile-label">Graded</div></div>
-    <div class="tile"><div class="tile-value" id="recentPredictions">–</div><div class="tile-label">This week</div></div>
+    <div class="tile"><div class="tile-value" id="recentPredictions">–</div><div class="tile-label">Graded this week</div></div>
   </section>
   {% include "_backtest_note.html" %}
 
@@ -47,4 +46,4 @@
   </div>
 </dialog>
 {% endblock %}
-{% block scripts %}<script src="/static/js/index.js" defer></script>{% endblock %}
+{% block scripts %}<script src="{{ asset('js/index.js') }}" defer></script>{% endblock %}

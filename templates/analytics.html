@@ -1,10 +1,9 @@
 {% extends "base.html" %}
 {% block title %}YunoPuck · Analytics{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/css/analytics.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('css/analytics.css') }}">{% endblock %}
 {% block content %}
 <header class="page-head">
   <div class="container">
-    <span class="eyebrow">Report card</span>
     <h1>Prediction analytics</h1>
     <p class="lede">How the predictions shown on this site have done once the games were played.</p>
   </div>
@@ -24,7 +23,7 @@
         <div class="chart-container"><canvas id="accuracyTrendChart" aria-label="Accuracy trend chart" role="img"></canvas></div></section>
       <section class="chart-card"><h2 class="chart-title">Confidence vs accuracy</h2>
         <div class="chart-container"><canvas id="confidenceChart" aria-label="Confidence versus accuracy chart" role="img"></canvas></div></section>
-      <section class="chart-card"><h2 class="chart-title">Accuracy by team</h2>
+      <section class="chart-card chart-card-wide"><h2 class="chart-title">Accuracy by team</h2>
         <div class="chart-container"><canvas id="teamPerformanceChart" aria-label="Accuracy by team chart" role="img"></canvas></div></section>
     </div>
   </div>
@@ -32,5 +31,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js" integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG" crossorigin="anonymous" defer></script>
-<script src="/static/js/analytics.js" defer></script>
+<script src="{{ asset('js/analytics.js') }}" defer></script>
 {% endblock %}

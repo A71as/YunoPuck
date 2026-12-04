@@ -30,6 +30,17 @@ templates = Jinja2Templates(directory=str(ROOT / "templates"))
 router = APIRouter()
 
 
+def asset(path: str) -> str:
+    """URL for a file in static/ with a hash of its content, so a deploy reaches browsers that cached the old file
+    (StaticFiles sends no Cache-Control). Hashed per call: a dozen small files, and edits show up without a restart."""
+    import hashlib
+    data = (ROOT / "static" / path).read_bytes()
+    return f"/static/{path}?v={hashlib.sha256(data).hexdigest()[:10]}"
+
+
+templates.env.globals["asset"] = asset
+
+
 # ---- template filters --------------------------------------------------
 
 def _season(value) -> str:

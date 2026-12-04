@@ -114,3 +114,18 @@ def test_page_titles_say_yunopuck(template):
     """The pages moved from nhl_html.py / analytics_html.py into Jinja2 templates (site revamp)."""
     html = (ROOT / "templates" / template).read_text(encoding="utf-8")
     assert re.search(r"\{% block title %\}YunoPuck", html)
+
+
+@pytest.mark.parametrize("template", ["base.html", "index.html", "analytics.html", "model.html"])
+def test_visible_text_has_no_old_name(template):
+    """Markup can split a word ("PUCK<tspan>IQ</tspan>" in the SVG wordmark), which the raw-text check above misses.
+    Strip the tags and check what a visitor actually reads."""
+    html = (ROOT / "templates" / template).read_text(encoding="utf-8")
+    text = re.sub(r"<[^>]+>", "", re.sub(r'href="[^"]*"', "", html))
+    assert not re.search(OLD_NAME, text)
+
+
+def test_wordmark_reads_yunopuck():
+    html = (ROOT / "templates" / "base.html").read_text(encoding="utf-8")
+    svg = re.search(r'<a class="wordmark".*?</a>', html, re.S).group(0)
+    assert re.sub(r"<[^>]+>|\s", "", svg.split("<text", 1)[1].split(">", 1)[1]).startswith("YUNOPUCK")

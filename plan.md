@@ -252,6 +252,25 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-04 · Site: logo still said PUCKIQ; design audit with the skills from the imported tweets (done)
+
+User: "site still shows PuckIQ instead of yunopuck, audit the site aesthetic as well".
+- **Logo:** the SVG wordmark was `PUCK<tspan>IQ</tspan>`, so the rename's text search missed it. Now `YUNO<tspan>PUCK</tspan>`. New tests strip the markup and check the visible text of every template.
+- **Domain:** yunopuck.com resolves to the Elastic IP on the Wix nameservers, 8.8.4.4 and 1.1.1.1, but some 8.8.8.8 nodes still served the old Wix A records (185.230.63.x) on 2026-12-04 01:45 UTC. Browsers using those see the Wix "not connected" page until the old TTL runs out.
+- **Skills used:** impeccable (craft floor), unslop-anything (detector `detect.js` plus the web tells), reskin-ui's banned list, on top of the 2026-12-03 web-design-guidelines, dataviz and good-css pass. Pages checked in the browser at 1280 and 375 wide.
+- **Fixed (each with a test written first and seen failing):**
+  - "This week" on the predictions page showed 1758 of 1758: the 7- and 30-day windows filtered on `created_at`, and backtested rows were all written on the backfill day. They now filter on `game_date`; the tile reads "Graded this week" (47 locally).
+  - Accuracy by team dropped each name's first word ("York Rangers", "Bay Lightning"). Full names now, and the chart spans the row.
+  - Browsers kept the old CSS and JS after a deploy (StaticFiles sends no Cache-Control). Every local asset URL now carries a hash of the file (`asset()` in `site_pages.py`).
+  - Eyebrow labels above 7 headings removed (impeccable bans them). One-sided accent bars on tiles, stat cards, the callout, the CTA and the dialog replaced with a full border; the callout is a tint.
+  - Small labels (tile and stat labels, Home/Away, table headers) are sentence case instead of tracked capitals. The display face keeps its caps in the nav, buttons and headings.
+  - Each game card's button is secondary: 12 full-width accent buttons on one screen meant none stood out.
+  - "Something went wrong" became "Couldn't load this pick", with the cause and a next step.
+  - Selection, caret, form accents and scrollbars use the palette.
+- **Kept on purpose:** the 01-04 steps on /model (the order is the information), the condensed capitals in the display face (the scoreboard look), the stat tiles (the numbers are the product).
+- **Open, needs the owner's call:** `/api/analyze` returns 423 for any game that has started, so a pick disappears from its card at puck drop. Serving the stored pick read-only would fix it, but it touches the lock logic. On a phone the games start below the first screen (hero plus four tiles above them).
+- Evidence: `pytest` → 525 passed, 1 skipped.
+
 ### 2026-12-03 · Backtest 2025-26 and 2026-27 onto the analytics pages; live picks recorded and graded daily (code done; real run pending on the first device)
 
 User: "use the model to run through the 25-26 season and up to the 26-27 season to populate the analytics page and also run predictions for todays matches going forward". User chose to run it on the first device (it holds the models, every season and the forward test) and a small "backtested" note on the pages.

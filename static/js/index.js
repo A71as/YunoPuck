@@ -71,7 +71,7 @@
           '<div class="matchup">' + teamBlock(g.away_abbrev, g.away_team, "Away") + '<div class="vs">AT</div>' +
           teamBlock(g.home_abbrev, g.home_team, "Home") + "</div>" +
           '<div class="meta-row">' + statePill(g) + "</div>" +
-          '<button class="btn btn-primary btn-block" type="button" data-game="' + i + '" id="btn-' + i + '">Model prediction</button>' +
+          '<button class="btn btn-secondary btn-block" type="button" data-game="' + i + '" id="btn-' + i + '">Model prediction</button>' +
           '<div id="prediction-' + i + '" aria-live="polite"></div></article>';
       }).join("");
     } catch (e) {
@@ -105,7 +105,8 @@
         fetchAccuracy();
       }
     } catch (e) {
-      out.innerHTML = '<div class="notice notice-error"><strong>Something went wrong.</strong> ' + esc(e.message) + "</div>";
+      out.innerHTML = '<div class="notice notice-error"><strong>Couldn’t load this pick.</strong> ' + esc(e.message) +
+        " Check your connection and try again.</div>";
     } finally {
       btn.disabled = false;
       btn.textContent = "Refresh prediction";

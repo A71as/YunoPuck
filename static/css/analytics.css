@@ -1,13 +1,13 @@
 /* Analytics page: charts and stat cards on the shared tokens (tokens.css, app.css). */
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--s3);
   margin-block: var(--s5); }
-.stat-card { background: var(--surface); border: 1px solid var(--line); border-block-start: 3px solid var(--accent);
+.stat-card { background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); padding: var(--s4); }
 .stat-value { font-family: var(--font-display); font-weight: 800; font-size: var(--text-2xl); line-height: 1; color: var(--ice); }
-.stat-label { margin-block-start: var(--s2); color: var(--muted); font-size: var(--text-xs); font-weight: 600;
-  letter-spacing: 0.08em; text-transform: uppercase; }
+.stat-label { margin-block-start: var(--s2); color: var(--muted); font-size: var(--text-sm); font-weight: 600; }
 .stat-description { margin-block-start: var(--s1); color: var(--muted); font-size: var(--text-sm); }
 .charts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr)); gap: var(--s4); }
 .chart-title { font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); text-transform: uppercase;
   letter-spacing: 0.04em; margin-block-end: var(--s3); }
 .chart-container { position: relative; inline-size: 100%; block-size: 300px; }
+.chart-card-wide { grid-column: 1 / -1; }   /* the team bars alone would leave half the row empty */
