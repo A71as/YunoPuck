@@ -280,3 +280,16 @@ def test_by_team_chart_scrolls_inside_its_card():
     css = (REPO / "static" / "css" / "record.css").read_text(encoding="utf-8")
     assert re.search(r'class="chart-scroll"[^>]*tabindex="0"', record)
     assert re.search(r"\.chart-scroll\s*\{[^}]*max-block-size:\s*300px[^}]*overflow-y:\s*auto", css)
+
+
+def test_trade_block_is_a_work_in_progress_notice_by_default(client, monkeypatch):
+    """The user's call: until contract data exists, the live Trade Block page says it's in progress and explains it."""
+    monkeypatch.delenv("YUNOPUCK_TRADE_BLOCK", raising=False)
+    r = client.get("/trade-block?team=EDM")
+    assert r.status_code == 200
+    html = r.text
+    assert "Work in progress" in html
+    for promise in ("lines", "goalies", "cap", "free agent", "upgrade"):
+        assert promise in html.lower(), promise
+    assert 'class="tb-' not in html                                  # none of the unfinished page's markup
+    assert 'href="/trade-block"' in html                             # still in the nav

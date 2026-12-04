@@ -254,6 +254,12 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-04 · Trade Block shows a work-in-progress notice (user's call; full page kept behind a switch)
+
+- Research: no free, permitted source for per-player contracts. The NHL API has none; CapFriendly closed in 2024; scraping Spotrac/PuckPedia/CapWages is off the table; CapWages sells an API ($25/mo or $280/yr; cap hit, AAV, seasons, expiry status) whose terms for a free site weren't confirmed. User chose free parts only, then: don't worry about the page; show a work-in-progress notice.
+- `/trade-block` renders `templates/trade_block_wip.html` (what the page will show, and why it isn't live) unless `YUNOPUCK_TRADE_BLOCK=live`. The finished page, its data flow and its tests are unchanged; its page tests set the switch. `data/cap_ceiling.csv` now has the official ceilings ($95.5M 2025-26, $104.0M 2026-27, $113.5M 2027-28 projected) with a source note.
+- Evidence: bare `pytest` → `735 passed, 1 skipped`; ruff clean; page checked in the local preview.
+
 ### 2026-12-04 · Site review, part 1: team view on Tonight (done; built by a T1 subagent in this checkout, reviewed here)
 
 - When a team is picked, Tonight shows: today's game (opponent, time, home/away, venue) or "No [Team] game today. Next game: [Opp] on YYYY-MM-DD."; then the league schedule; then season analytics (top skaters by Game Score with on-ice xG +/- per 60, both labeled; goalies with SV%, GSAx, GSAx/60; team record, GF/GA, 5v5 xGF% and CF%, PP%, PK% with sources). Neutral shows none of it.

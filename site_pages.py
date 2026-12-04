@@ -198,6 +198,8 @@ def load_trade_block(db: Session) -> dict:
 
 @router.get("/trade-block", response_class=HTMLResponse)
 async def trade_block_page(request: Request, team: str = "", pos: str = "ALL", db: Session = Depends(database.get_db)):
+    if os.environ.get("YUNOPUCK_TRADE_BLOCK", "").lower() != "live":    # off until contract data exists (user's call)
+        return _render(request, "trade_block_wip.html", "trade_block")
     from datetime import date
     from trade_block import build_trade_block
     data = build_trade_block(team=team or None, pos=pos.upper(), today=date.today(), **load_trade_block(db))

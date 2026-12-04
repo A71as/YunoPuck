@@ -66,6 +66,7 @@ seeds:
       column_types:
         season: integer
         cap_ceiling: double
+        source_note: varchar
     columns:
       - name: season
         description: Season as an 8-digit integer, e.g. 20262027.
@@ -73,3 +74,5 @@ seeds:
       - name: cap_ceiling
         description: Upper limit for team payroll in dollars.
         tests: [not_null]
+      - name: source_note
+        description: Where the figure came from; a row starting with PROJECTED is a projection, not yet official (optional).

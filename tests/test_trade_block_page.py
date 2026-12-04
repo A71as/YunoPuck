@@ -21,6 +21,7 @@ def app_db(tmp_path):
 @pytest.fixture
 def client(tmp_path, monkeypatch, app_db):
     monkeypatch.setenv("YUNOPUCK_MODEL_SUMMARY", str(tmp_path / "missing.json"))
+    monkeypatch.setenv("YUNOPUCK_TRADE_BLOCK", "live")      # the full page; the default is the work-in-progress notice
     import database
     import nhl_daily_predictions as app
 
