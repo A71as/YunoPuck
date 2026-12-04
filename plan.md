@@ -254,6 +254,11 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-04 · Server cutover: DAGs unpaused; data_quality ran out of memory (fixed)
+
+- Server remote now `https://github.com/A71as/YunoPuck.git`; deployed `77174e4`. Local Airflow confirmed off (WSL and Docker stopped, nothing set to start it). `yunopuck_daily`, `yunopuck_picks` and `yunopuck_game_time` unpaused on the server (backfill stays paused): the server is now the only writer of live picks.
+- First daily run: `data_quality` failed with `OutOfMemoryException ... (2.0 GiB/2.0 GiB used)` at `quality.py:87`, the shot-coordinate check. Cause: it reads "the latest load" (loaded within a day of the newest), and the server's full rebuild loaded every game at once, so it unnested every play since 2009. Fix: pick at most `RECENT_GAMES = 300` newest games before unnesting. New test; bare `pytest` → `762 passed, 1 skipped`.
+
 ### 2026-12-04 · Games page (was Tonight): a pick for every calendar date; early picks are never graded (done; built by a T1 subagent, reviewed here)
 
 - Renamed Tonight to Games (nav, title, heading); note under the date picker: "Picks and percentages are subject to change until puck drop."

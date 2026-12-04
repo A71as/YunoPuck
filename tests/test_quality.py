@@ -104,6 +104,20 @@ def test_seasons_before_xg_coverage_do_not_fail_the_coordinate_check(wh):
     assert check.status == "pass" and "from 20092010" in check.detail
 
 
+def test_coordinate_check_reads_only_the_most_recent_games(wh, monkeypatch):
+    """On the server a full rebuild loads every game at once, so "the latest load" was the whole history: unnesting
+    every play since 2009 ran DuckDB out of its 2 GB (2026-12-04). The check now reads only the newest games."""
+    import yunopuck.quality as dq
+    monkeypatch.setattr(dq, "RECENT_GAMES", 2)
+    plays = [dict(p, details={k: v for k, v in p.get("details", {}).items() if k not in ("xCoord", "yCoord")})
+             for p in PBP["plays"]]
+    wh.con.execute("insert into raw.play_by_play values (?, 20262027, 2, date '2026-10-09', 'NJD', 'SJS', 'OFF', ?, ?, now())",
+                   [2026020002, "manual/2026020002.json", json.dumps(pbp_for(2026020002, plays=plays))])  # older game
+
+    check = by_name(dq.run_checks(wh.con, now=now_after_load(wh, 1)))["shot_missing_coordinates"]
+    assert check.status == "pass" and "latest 2 games" in check.detail
+
+
 def test_results_are_written_with_a_run_id(wh):
     from yunopuck.quality import run_checks, write_results
     results = run_checks(wh.con, now=now_after_load(wh, 1))
