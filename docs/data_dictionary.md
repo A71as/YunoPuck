@@ -192,6 +192,22 @@ Data-quality check results, one row per check per pipeline run. A failed check f
 | `detail` | VARCHAR | Human-readable explanation, including sample offending ids when a check fails. |
 | `checked_at` | TIMESTAMP | When the check ran, UTC. |
 
+### marts.early_predictions
+
+Early picks, provisional and never scored. One row per unplayed game from today through a week ahead, made from today's data and replaced in full by every run of the daily `forecast_ahead` task. The pick that counts is still the one in `forward_predictions`, made on game day.
+
+| Column | Type | Description |
+|---|---|---|
+| `game_id` | BIGINT | NHL game id. |
+| `game_date` | DATE | Date of the game. |
+| `home_team` | VARCHAR | Home team abbreviation. |
+| `away_team` | VARCHAR | Away team abbreviation. |
+| `home_win_prob` | DOUBLE | Predicted probability the home team wins (including overtime and shootout), 0-1. |
+| `features` | VARCHAR | JSON of the model inputs used, as of the day the early pick was made. |
+| `context` | VARCHAR | JSON of the per-game facts behind the pick (shown in "Why this pick"). |
+| `model_version` | VARCHAR | Win-probability model artifact that made the prediction. |
+| `predicted_at` | TIMESTAMP | When the early pick was made, UTC. |
+
 ### marts.fct_games
 
 One row per finished game with result and unblocked shot attempts by side.

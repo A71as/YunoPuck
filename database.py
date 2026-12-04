@@ -2,7 +2,7 @@
 Database configuration and models for YunoPuck
 PostgreSQL + SQLAlchemy ORM
 """
-from sqlalchemy import create_engine, Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text
+from sqlalchemy import create_engine, Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text, false as sa_false
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 from datetime import datetime, timezone
 import logging
@@ -125,6 +125,7 @@ class ModelPrediction(Base):
     model_version = Column(String(100), nullable=False)
     features = Column(Text, nullable=True)                     # JSON: the model inputs behind the probability
     context = Column(Text, nullable=True)                      # JSON: per-game facts for "Why this pick" (older rows: NULL)
+    provisional = Column(Boolean, nullable=False, default=False, server_default=sa_false())  # early pick: made days ahead, never graded
     predicted_at = Column(DateTime, default=utcnow)
 
 

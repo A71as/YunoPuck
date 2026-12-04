@@ -18,9 +18,12 @@
   }
 
   function initDatePicker() {
+    /* the calendar runs from the first day with any pick to the last day the pipeline predicts ahead */
+    var cfg = window.YUNOPUCK || {};
     var input = $("gameDate"), today = new Date(), max = new Date();
-    max.setDate(today.getDate() + 7);
+    max.setDate(today.getDate() + (Number(cfg.ahead_days) || 7));
     input.value = localDate(today);
+    if (cfg.first_pick_date) input.min = cfg.first_pick_date;
     input.max = localDate(max);
   }
 
@@ -58,7 +61,11 @@
     var awayColor = (themes[g.away_abbrev] || {}).bar || "#9AA8BA";
     var homeColor = (themes[g.home_abbrev] || {}).bar || "#F4F7FA";
     var result = "";
-    if (p.result) {
+    if (p.provisional) {
+      var tip = (window.YUNOPUCK || {}).early_pick_tip ||
+        "Made days ahead from today’s data; updated each morning and final at noon ET on game day.";
+      result = '<span class="pill" title="' + esc(tip) + '">Early pick</span>';
+    } else if (p.result) {
       result = '<span class="pill ' + (p.result.correct ? "pill-win" : "pill-loss") + '">' +
         (p.result.correct ? "Called it" : "Missed") + "</span>";
     } else if (p.is_locked) {

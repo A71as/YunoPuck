@@ -15,7 +15,8 @@ import logging
 import os
 import subprocess
 import tempfile
-from datetime import date
+import sys
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable, Dict, Optional
 
@@ -32,6 +33,10 @@ from yunopuck.warehouse import Warehouse, tune
 logger = logging.getLogger(__name__)
 
 REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.append(str(REPO))   # the app's modules (database, teams, early_picks) live at the repo root
+
+from early_picks import AHEAD_DAYS  # noqa: E402  (days ahead that get an early pick; the site's calendar ends there)
 
 
 class DataQualityFailed(Exception):
@@ -202,7 +207,7 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
              client: Optional[NHLClient] = None, today: Optional[date] = None) -> str:
     """Predict today's unplayed games with the latest win model and keep the first prediction (forward test)."""
     import joblib
-    from yunopuck.ml.forward import predict_upcoming, record_predictions
+    from yunopuck.ml.forward import record_predictions
     from yunopuck.ml.winprob import load_team_games
     model_path = _latest(artifacts or artifacts_dir(), "winprob_test_*/model.pkl")
     if model_path is None:
@@ -214,17 +219,72 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     mode = _lineup_mode(model_path)
     con = tune(duckdb.connect(warehouse or warehouse_path()))
     try:
-        tonight = None
-        if mode:   # D21: the early-afternoon pick assumes each team's last starter and lineup repeat
-            from yunopuck.ml.lineup import load_inputs, tonights_lineups
-            tonight = tonights_lineups(*load_inputs(con), upcoming)
         history, model = load_team_games(con, lineups=mode), joblib.load(model_path)
-        preds = predict_upcoming(history, upcoming, model, lineups=tonight)
-        preds["context"] = _pick_context(con, preds, history, model)
+        preds = _predict_games(con, upcoming, history, model, mode)
         new = record_predictions(con, preds, model_version=_model_version(model_path))
     finally:
         con.close()
     return f"{new} new predictions for {len(upcoming)} upcoming games"
+
+
+def _predict_games(con, upcoming, history, model, mode, inputs=None):
+    """One game day's picks with the pick context: the shared core of forecast (the pick that counts) and
+    forecast_ahead (early picks). ``upcoming`` must be a single day (a team plays once).
+    ``inputs`` are the already loaded (shots, player_games) for a lineup-aware model."""
+    from yunopuck.ml.forward import predict_upcoming
+    tonight = None
+    if mode:   # D21: the early-afternoon pick assumes each team's last starter and lineup repeat
+        from yunopuck.ml.lineup import load_inputs, tonights_lineups
+        tonight = tonights_lineups(*(inputs or load_inputs(con)), upcoming)
+    preds = predict_upcoming(history, upcoming, model, lineups=tonight)
+    preds["context"] = _pick_context(con, preds, history, model)
+    return preds
+
+
+def forecast_ahead(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
+                   client: Optional[NHLClient] = None, today: Optional[date] = None, days: int = AHEAD_DAYS) -> str:
+    """Early picks: predict the unplayed games from today through ``days`` days ahead, one day per batch, with
+    the latest win model and each team's projected lineup. Everything is as of today's data, so these picks are
+    provisional: they replace the whole of marts.early_predictions on every run and are never graded. The pick
+    that counts is still made on game day by ``forecast`` (marts.forward_predictions), which this never touches."""
+    import joblib
+    import pandas as pd
+    from yunopuck.ml.forward import record_early_predictions
+    from yunopuck.ml.winprob import load_team_games
+    model_path = _latest(artifacts or artifacts_dir(), "winprob_test_*/model.pkl")
+    if model_path is None:
+        logger.warning("No trained win-probability model yet; skipping early picks")
+        return "skipped: no win-probability model"
+    client, today = client or NHLClient(), today or date.today()
+    schedule, failures = [], []
+    for offset in range(days + 1):      # one /score request per day
+        day = today + timedelta(days=offset)
+        try:
+            games = client.upcoming_games(day)
+        except Exception as exc:        # one bad day must not cost the others their early picks
+            logger.warning("No schedule for %s, no early picks that day: %s", day, exc)
+            failures.append(exc)
+            continue
+        if not games.empty:
+            schedule.append(games)
+    if failures and len(failures) == days + 1:
+        raise failures[-1]              # the NHL feed is down: keep yesterday's early picks and alert
+    mode = _lineup_mode(model_path)
+    con = tune(duckdb.connect(warehouse or warehouse_path()))
+    try:
+        preds = []
+        if schedule:
+            history, model = load_team_games(con, lineups=mode), joblib.load(model_path)
+            inputs = None
+            if mode:
+                from yunopuck.ml.lineup import load_inputs
+                inputs = load_inputs(con)
+            preds = [_predict_games(con, games, history, model, mode, inputs) for games in schedule]
+        preds = pd.concat(preds, ignore_index=True) if preds else None
+        n = record_early_predictions(con, preds, model_version=_model_version(model_path))
+    finally:
+        con.close()
+    return f"{n} early picks for {sum(len(g) for g in schedule)} upcoming games over the next {days} days"
 
 
 def _pick_context(con, preds, history, model) -> list:
@@ -490,10 +550,11 @@ def export_team_stats(warehouse: Optional[str] = None, session_factory=None) -> 
 
 def export_predictions(warehouse: Optional[str] = None, session_factory=None) -> int:
     """Copy forward predictions from the warehouse into the app database (model_predictions), using the
-    app's canonical team names. Only games not exported yet are added. Returns how many were new."""
-    import sys
-    if str(REPO) not in sys.path:
-        sys.path.append(str(REPO))   # the app's modules (database, teams) live at the repo root
+    app's canonical team names. Only games not exported yet are added. Returns how many were new.
+
+    Early picks (marts.early_predictions, made days ahead) are served too, as provisional rows, for games with no
+    official pick yet: they are overwritten each run, replaced by the official pick once it exists, removed when
+    the game drops off the schedule, and never reach the graded predictions table (sync_app_picks)."""
     import database
     from teams import canonical_name
 
@@ -510,6 +571,9 @@ def export_predictions(warehouse: Optional[str] = None, session_factory=None) ->
                                     from marts.backtest_predictions""").fetchall() if "backtest_predictions" in tables else []
         updates = con.execute("""select game_id, home_win_prob, features, model_version
                                  from marts.pick_updates""").fetchall() if "pick_updates" in tables else []
+        early = con.execute("""select game_id, cast(cast(game_date as date) as varchar), home_team, away_team, home_win_prob,
+                                      model_version, features, context
+                               from marts.early_predictions""").fetchall() if "early_predictions" in tables else []
         results = {gid: (winner, hs, aws) for gid, winner, hs, aws in con.execute(
             "select game_id, winner, home_score, away_score from marts.fct_games").fetchall()} if "fct_games" in tables else {}
     finally:
@@ -517,17 +581,46 @@ def export_predictions(warehouse: Optional[str] = None, session_factory=None) ->
     database.Base.metadata.create_all(bind=database.engine) if session_factory is None else None
     session = (session_factory or database.SessionLocal)()
     try:
-        existing = {gid for (gid,) in session.query(database.ModelPrediction.game_id).all()}
-        new = [database.ModelPrediction(game_id=gid, game_date=day, home_team=canonical_name(home),
-                                        away_team=canonical_name(away), home_win_prob=p, model_version=version,
-                                        features=features, context=context)
-               for gid, day, home, away, p, version, features, context in rows if gid not in existing]
+        served = {r.game_id: r for r in session.query(database.ModelPrediction).all()}
+        new = []
+        for gid, day, home, away, p, version, features, context in rows:
+            home, away = canonical_name(home), canonical_name(away)
+            row = served.get(gid)
+            if row is None:
+                new.append(database.ModelPrediction(game_id=gid, game_date=day, home_team=home, away_team=away,
+                                                    home_win_prob=p, model_version=version, features=features,
+                                                    context=context, provisional=False))
+            elif row.provisional:    # the official pick replaces the early one
+                row.game_date, row.home_team, row.away_team = day, home, away
+                row.home_win_prob, row.model_version, row.features, row.context = p, version, features, context
+                row.provisional = False
+                row.predicted_at = database.utcnow()
         session.add_all(new)
         session.commit()
         for gid, p, features, version in updates:   # D21 game-time update: served on the site, never graded
-            row = session.query(database.ModelPrediction).filter_by(game_id=gid).first()
-            if row is not None:
+            row = served.get(gid)
+            if row is not None and not row.provisional:
                 row.home_win_prob, row.features, row.model_version = p, features, f"{version} (game-time update)"
+        session.commit()
+        official = {gid for gid, *_ in rows}
+        wanted = set()
+        for gid, day, home, away, p, version, features, context in early:   # provisional: overwritten every run
+            if gid in official:
+                continue
+            wanted.add(gid)
+            home, away = canonical_name(home), canonical_name(away)
+            row = served.get(gid)
+            if row is None:
+                session.add(database.ModelPrediction(game_id=gid, game_date=day, home_team=home, away_team=away,
+                                                     home_win_prob=p, model_version=version, features=features,
+                                                     context=context, provisional=True))
+            elif row.provisional:
+                row.game_date, row.home_team, row.away_team = day, home, away
+                row.home_win_prob, row.model_version, row.features, row.context = p, version, features, context
+                row.predicted_at = database.utcnow()
+        for gid, row in served.items():   # a postponed or removed game leaves no stale early pick behind
+            if row.provisional and gid not in wanted and gid not in official:
+                session.delete(row)
         session.commit()
         picks = [(gid, day, home, away, p, "") for gid, day, home, away, p, *_ in rows]
         picks += [(gid, day, home, away, p, BACKTEST_NOTE) for gid, day, home, away, p in backtested]

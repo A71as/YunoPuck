@@ -113,6 +113,28 @@ def record_predictions(con: duckdb.DuckDBPyConnection, preds: pd.DataFrame, mode
     return con.execute("select count(*) from marts.forward_predictions").fetchall()[0][0] - before
 
 
+def record_early_predictions(con: duckdb.DuckDBPyConnection, preds: Optional[pd.DataFrame], model_version: str) -> int:
+    """Early picks (games days ahead, made from today's data): replace ALL of marts.early_predictions.
+
+    Provisional by design: they are overwritten each run, never scored, and never touch the forward test
+    (marts.forward_predictions keeps the first pick made on game day). ``preds`` None or empty clears the table."""
+    con.execute("create schema if not exists marts")
+    con.execute("""create table if not exists marts.early_predictions (
+        game_id bigint primary key, game_date date, home_team varchar, away_team varchar,
+        home_win_prob double, features varchar, context varchar, model_version varchar, predicted_at timestamp)""")
+    con.execute("delete from marts.early_predictions")
+    if preds is None or preds.empty:
+        return 0
+    preds = preds if "features" in preds else preds.assign(features=None)
+    preds = preds if "context" in preds else preds.assign(context=None)
+    con.register("early", preds.drop_duplicates("game_id").assign(model_version=model_version))
+    con.execute("""insert into marts.early_predictions
+                   select game_id, cast(game_date as date), home_team, away_team, home_win_prob, features, context,
+                          model_version, now() from early""")
+    con.unregister("early")
+    return con.execute("select count(*) from marts.early_predictions").fetchall()[0][0]
+
+
 def forward_scorecard(con: duckdb.DuckDBPyConnection) -> dict:
     n_predicted = con.execute("select count(*) from marts.forward_predictions").fetchall()[0][0]
     rows = con.execute("""

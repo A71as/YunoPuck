@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 import database
 
+from early_picks import AHEAD_DAYS, EARLY_PICK_TIP
 from site_record import build_record, season_label
 from team_themes import TEAM_COLORS, theme, theme_css
 from teams import TEAMS
@@ -160,11 +161,27 @@ def site_record(db: Session):
     return build_record(record_rows(db), today=date.today())
 
 
+def first_pick_date(db: Session):
+    """The earliest day that has any pick (graded record or served early/official pick), 'YYYY-MM-DD', else None.
+    The Games page's calendar starts there."""
+    try:
+        days = [d for d in (db.query(func.min(database.Prediction.game_date)).scalar(),
+                            db.query(func.min(database.ModelPrediction.game_date)).scalar()) if d]
+    except SQLAlchemyError as e:
+        db.rollback()
+        logger.warning(f"Picks tables unreadable: {e}")
+        return None
+    return min(days) if days else None
+
+
 # ---- pages (D27: Tonight · Record · How it works) ------------------------
 
 @router.get("/", response_class=HTMLResponse)
 async def tonight_page(request: Request, db: Session = Depends(database.get_db)):
-    return _render(request, "index.html", "tonight", record=site_record(db), backtested_through=backtested_through(db))
+    config = {**_CLIENT_CONFIG, "ahead_days": AHEAD_DAYS, "first_pick_date": first_pick_date(db),
+              "early_pick_tip": EARLY_PICK_TIP}
+    return _render(request, "index.html", "tonight", record=site_record(db), backtested_through=backtested_through(db),
+                   client_config=config)
 
 
 @router.get("/record", response_class=HTMLResponse)

@@ -58,7 +58,8 @@ Airflow 3 runs one task per pipeline step. Each step is a plain function in `src
 | 4 | `data_quality` | Freshness, duplicates, empty games, missing or new payload keys, and missing shot coordinates. A failure stops the DAG. | `marts.dq_results` |
 | 5 | `score_shots` | Rescores every shot out-of-fold with the selected xG recipe. Each season is scored by a model trained only on earlier seasons. | `marts.shot_xg`, `marts.team_game_xg` |
 | 6 | `forecast` | Predicts today's unplayed games and keeps the first prediction per game (the live forward test). | `marts.forward_predictions` |
-| 7 | `export_predictions` | Copies new predictions into the app database with the app's team names. | app `model_predictions` |
+| 6b | `forecast_ahead` (`yunopuck_daily`, after `score_shots`) | Early picks: predicts each unplayed game from today through 7 days ahead, one day per batch, from today's data. Provisional: replaced in full every run and never graded. The noon `forecast` stays the pick that counts. | `marts.early_predictions` |
+| 7 | `export_predictions` | Copies new predictions into the app database with the app's team names. Early picks go in as `provisional` rows, replaced by the official pick when it exists and never copied to the graded `predictions` table. | app `model_predictions` |
 | – | `land_moneypuck` | Separate branch: re-lands the current season's MoneyPuck shots zip and team CSV (MoneyPuck updates them nightly), validated before writing. Data courtesy of MoneyPuck.com. | lake files |
 | – | `land_snapshots` | Separate branch: today's standings, then every team's roster and club schedule (team list from the standings). Fails if any snapshot failed; never blocks the games. | lake files |
 

@@ -254,6 +254,14 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-04 · Games page (was Tonight): a pick for every calendar date; early picks are never graded (done; built by a T1 subagent, reviewed here)
+
+- Renamed Tonight to Games (nav, title, heading); note under the date picker: "Picks and percentages are subject to change until puck drop."
+- Calendar runs from the first date with a pick to today + 7 (`early_picks.AHEAD_DAYS`). Past dates: recorded picks (backtested, then live). Future dates and today before noon: early picks from `pipeline.forecast_ahead` (daily DAG, one batch per day, today's data) in `marts.early_predictions`, replaced each run; exported to `model_predictions` with `provisional = true` (Alembic 0006; the startup schema upgrade also adds the column). The official game-day pick replaces the early one in place; stale early picks are deleted. Cards show an "Early pick" badge.
+- Record integrity: early picks never reach `sync_app_picks`; `/api/analyze` returns an early pick read-only (no `store_prediction`, no cache). Tests prove the graded table is identical with and without early picks; checked in the local preview too (0 graded rows after opening an early pick).
+- Not verified: a lineup-aware model through `forecast_ahead` end to end (no warehouse on this machine; tests use fixtures). `forecast_ahead` makes 8 `/score` requests per daily run.
+- Evidence: bare `pytest` → `761 passed, 1 skipped`; ruff clean.
+
 ### 2026-12-04 · Trade Block shows a work-in-progress notice (user's call; full page kept behind a switch)
 
 - Research: no free, permitted source for per-player contracts. The NHL API has none; CapFriendly closed in 2024; scraping Spotrac/PuckPedia/CapWages is off the table; CapWages sells an API ($25/mo or $280/yr; cap hit, AAV, seasons, expiry status) whose terms for a free site weren't confirmed. User chose free parts only, then: don't worry about the page; show a work-in-progress notice.

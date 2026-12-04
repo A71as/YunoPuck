@@ -1,7 +1,7 @@
 """
 Daily YunoPuck pipeline: land new final games -> load DuckDB -> dbt build -> data-quality checks
--> score shots with the xG model (out-of-fold) -> export predictions to the app database (grades last
-night's picks). Today's picks are made later, in ``yunopuck_picks`` (noon ET) and ``yunopuck_game_time`` (D21). In parallel, ``land_snapshots`` lands today's
+-> score shots with the xG model (out-of-fold) -> early picks for the next week's games (provisional, never
+graded) -> export predictions to the app database (grades last night's picks). Today's picks are made later, in ``yunopuck_picks`` (noon ET) and ``yunopuck_game_time`` (D21). In parallel, ``land_snapshots`` lands today's
 standings and every team's roster and schedule, and ``land_moneypuck`` re-lands the current season's
 MoneyPuck files, shots, teams, skaters, goalies and lines (separate branches, so neither ever blocks the games).
 ``load_warehouse`` also loads whatever roster and MoneyPuck player files the lake holds, ``dbt_build`` seeds the
@@ -66,6 +66,10 @@ def yunopuck_daily():
         return pipeline.score()      # skipped until an xG model is trained
 
     @task
+    def forecast_ahead() -> str:
+        return pipeline.forecast_ahead()   # early picks, replaced each morning; the noon forecast stays the official pick
+
+    @task
     def export_predictions() -> int:
         return pipeline.export_predictions()   # into the app DB, where /api/analyze serves them
 
@@ -95,7 +99,7 @@ def yunopuck_daily():
 
     land_snapshots()
     land_moneypuck()
-    (land() >> load_warehouse() >> dbt_build() >> data_quality() >> score_shots()
+    (land() >> load_warehouse() >> dbt_build() >> data_quality() >> score_shots() >> forecast_ahead()
      >> export_predictions() >> export_model_summary() >> backup())
 
 

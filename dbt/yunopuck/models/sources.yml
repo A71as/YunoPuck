@@ -303,6 +303,28 @@ sources:
           - name: features
             description: JSON of the model inputs used (Elo gap, xG and goal-difference gaps, points %, last 10, rest, back-to-backs). Null for predictions made before inputs were stored.
 
+      - name: early_predictions
+        description: Early picks, provisional and never scored. One row per unplayed game from today through a week ahead, made from today's data and replaced in full by every run of the daily `forecast_ahead` task. The pick that counts is still the one in `forward_predictions`, made on game day.
+        columns:
+          - name: game_id
+            description: NHL game id.
+          - name: game_date
+            description: Date of the game.
+          - name: home_team
+            description: Home team abbreviation.
+          - name: away_team
+            description: Away team abbreviation.
+          - name: home_win_prob
+            description: Predicted probability the home team wins (including overtime and shootout), 0-1.
+          - name: features
+            description: JSON of the model inputs used, as of the day the early pick was made.
+          - name: context
+            description: JSON of the per-game facts behind the pick (shown in "Why this pick").
+          - name: model_version
+            description: Win-probability model artifact that made the prediction.
+          - name: predicted_at
+            description: When the early pick was made, UTC.
+
       - name: ml_metrics
         description: Append-only log of model evaluation metrics, one row per metric per training run.
         columns:

@@ -664,12 +664,19 @@ async def analyze_matchup(request: dict):
             "analysis_text": text, "analysis": text,
             "source": "yunopuck-model", "model_version": row.model_version, "features": features,
         }
+        if row.provisional:
+            # An early pick is read-only: it is never recorded for grading and never cached as a settled result,
+            # because the official game-day pick replaces it.
+            result.update(provisional=True, is_locked=False, game_status=None,
+                          live_home_score=None, live_away_score=None)
+            return result
         # record it for accuracy tracking (reconciled with the final score by the result scraper)
         stored = store_prediction(db, row.home_team, row.away_team, row.game_date,
                                   {"home_prob": home_prob, "away_prob": away_prob, "confidence": confidence,
                                    "analysis": text})
         result.update(is_locked=stored.is_locked, game_status=stored.game_status,
-                      live_home_score=stored.live_home_score, live_away_score=stored.live_away_score)
+                      live_home_score=stored.live_home_score, live_away_score=stored.live_away_score,
+                      provisional=False)
     finally:
         db.close()
 
@@ -681,7 +688,8 @@ def _pick(game_id, home_team: str, away_team: str, home_prob: int, analysis: str
     return {"game_id": game_id, "home_team": home_team, "away_team": away_team,
             "home_abbrev": team_abbrev(home_team), "away_abbrev": team_abbrev(away_team),
             "home_prob": home_prob, "away_prob": 100 - home_prob, "analysis": analysis,
-            "is_locked": False, "game_status": None, "live_home_score": None, "live_away_score": None, "result": None}
+            "is_locked": False, "game_status": None, "live_home_score": None, "live_away_score": None, "result": None,
+            "provisional": False}
 
 
 @app.get("/api/picks/{date}")
@@ -700,6 +708,7 @@ async def picks_for_date(date: str, db: Session = Depends(get_db)):
         picks[(team_abbrev(row.home_team), team_abbrev(row.away_team))] = _pick(
             row.game_id, row.home_team, row.away_team, home_prob,
             explain_prediction(row.home_team, row.away_team, home_prob, features, _load_json(row.context)))
+        picks[(team_abbrev(row.home_team), team_abbrev(row.away_team))]["provisional"] = bool(row.provisional)
     for rec in db.query(Prediction).filter(Prediction.game_date == day).all():
         key = (team_abbrev(rec.home_team), team_abbrev(rec.away_team))
         settled = rec.is_locked or rec.is_correct is not None
@@ -708,6 +717,8 @@ async def picks_for_date(date: str, db: Session = Depends(get_db)):
             game_id = int(rec.game_id) if rec.game_id and str(rec.game_id).isdigit() else (pick or {}).get("game_id")
             analysis = (pick or {}).get("analysis") or rec.analysis_text or ""
             pick = picks[key] = _pick(game_id, rec.home_team, rec.away_team, int(round(rec.home_prob)), analysis)
+        if settled:
+            pick["provisional"] = False     # a recorded pick is the one that counts, whatever the served row says
         pick.update(is_locked=bool(rec.is_locked), game_status=rec.game_status,
                     live_home_score=rec.live_home_score, live_away_score=rec.live_away_score)
         if rec.is_correct is not None:
