@@ -235,3 +235,10 @@ def test_tiny_months_are_flagged_so_the_chart_can_leave_them_out():
     assert months["2026-11"]["small"] is False and months["2026-12"]["small"] is True
     js = (REPO / "static" / "js" / "record.js").read_text(encoding="utf-8")
     assert "!m.small" in js
+
+
+def test_a_started_game_without_a_pick_never_promises_one():
+    """Live site, 2026-12-03: final games said "The pick posts at noon ET" because only the date was checked."""
+    js = (REPO / "static" / "js" / "index.js").read_text(encoding="utf-8")
+    block = js[js.index("function pickBlock"):js.index("function", js.index("function pickBlock") + 10)]
+    assert "game_state" in block and "noon ET" in block

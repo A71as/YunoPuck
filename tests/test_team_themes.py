@@ -66,23 +66,25 @@ def test_neutral_palette_is_the_one_in_tokens_css():
     assert t["link"].upper() == "#4DA3FF"
 
 
-def test_the_whole_page_takes_the_team_hue():
-    """A team changes the page and cards, not just the accents: Devils red, Stars green, Bruins gold."""
+def test_the_whole_page_takes_the_ground_color():
+    """A team changes the page and cards, not just the accents. Since D28 the page is a dark shade of the look's
+    ground color, which need not be the primary: Colorado's band is burgundy and its page blue, the Wild's page is
+    forest green under a wheat band, the Devils' page is black under a red band."""
     from team_themes import TEAM_COLORS, theme
 
     def rgb(c):
         return tuple(int(c[i:i + 2], 16) for i in (1, 3, 5))
 
-    r, g, b = rgb(theme("NJD")["boards"])
-    assert r > g and r > b
-    r, g, b = rgb(theme("DAL")["surface"])
+    r, g, b = rgb(theme("COL")["surface"])
+    assert b > r and b > g
+    r, g, b = rgb(theme("MIN")["surface"])
     assert g > r and g > b
-    r, g, b = rgb(theme("BOS")["surface"])
-    assert r > b and g > b
-    r, g, b = rgb(theme("SEA")["surface"])
-    assert g > r and b > r, "Seattle's sea-blue, not its near-black navy"
+    r, g, b = rgb(theme("CHI")["boards"])
+    assert r > g and r > b
+    r, g, b = rgb(theme("NJD")["surface"])
+    assert r == g == b, "Devils black: a neutral page under the red band"
     pages = {theme(a)["boards"] for a in TEAM_COLORS}
-    assert len(pages) >= 15 and theme(None)["boards"] not in {theme(a)["boards"] for a in ("NJD", "DAL", "BOS")}
+    assert len(pages) >= 15 and theme(None)["boards"] not in {theme(a)["boards"] for a in ("CHI", "COL", "MIN")}
 
 
 def test_dark_primaries_fall_back_to_a_visible_team_color():
@@ -118,3 +120,55 @@ def test_site_uses_the_themed_tokens():
     assert "var(--head-top)" in app_css
     assert "rgb(4 9 15" not in app_css, "modal backdrop follows the page color"
     assert 'meta[name="theme-color"]' in site_js
+
+
+# ---- color blocking (D28): each team is several of its own colors in fixed places, not one hue ------------------
+
+def test_every_look_uses_only_the_teams_own_colors():
+    """Nothing invented: band, stripes, ground and accent all come from the club's published palette."""
+    from team_themes import TEAM_LOOKS, TEAM_PALETTES
+    assert set(TEAM_LOOKS) == set(TEAM_PALETTES) == CURRENT
+    for abbrev, look in TEAM_LOOKS.items():
+        for part in ("band", "stripe_1", "stripe_2", "ground", "accent"):
+            assert look[part] in TEAM_PALETTES[abbrev], (abbrev, part, look[part])
+
+
+def test_a_look_is_more_than_one_hue():
+    """The complaint that started D28: one hue in light and dark shades is hard to tell apart."""
+    from team_themes import TEAM_LOOKS
+    for abbrev, look in TEAM_LOOKS.items():
+        assert len({look["band"], look["stripe_1"], look["ground"]}) >= 2, abbrev
+        assert look["stripe_1"] != look["band"], abbrev
+
+
+def test_no_two_teams_look_alike():
+    """Every pair differs clearly in at least one block (OKLab distance; ground counts triple since it is dark)."""
+    from itertools import combinations
+    from team_themes import TEAM_LOOKS, look_distance
+    closest = min((look_distance(a, b), a, b) for a, b in combinations(sorted(TEAM_LOOKS), 2))
+    assert closest[0] >= 0.15, closest
+
+
+@pytest.mark.parametrize("a, b", [("DAL", "MIN"), ("NJD", "CAR"), ("NJD", "CHI"), ("BUF", "STL"), ("TBL", "TOR")])
+def test_teams_that_share_brand_colors_still_look_different(a, b):
+    from team_themes import look_distance
+    assert look_distance(a, b) >= 0.25
+
+
+@pytest.mark.parametrize("abbrev", sorted(CURRENT) + [None])
+def test_the_nav_band_is_readable(abbrev):
+    from team_themes import contrast, theme
+    t = theme(abbrev)
+    assert contrast(t["band_ink"], t["band"]) >= 4.5, "nav text on the band"
+    assert contrast(t["band_muted"], t["band"]) >= 4.5, "inactive nav links on the band"
+    assert contrast(t["band_mark"], t["band"]) >= 3.0, "wordmark accent and active underline on the band"
+
+
+def test_theme_css_carries_the_blocks_and_the_nav_uses_them():
+    from team_themes import theme_css
+    for rule in theme_css().splitlines():
+        for var in ("--band:", "--band-ink:", "--band-muted:", "--band-mark:", "--stripe-1:", "--stripe-2:"):
+            assert var in rule, (var, rule[:40])
+    app_css = (REPO / "static" / "css" / "app.css").read_text(encoding="utf-8")
+    nav = re.search(r"\.site-nav \{[^}]*\}", app_css).group(0)
+    assert "var(--band)" in nav and "var(--stripe-1)" in nav and "var(--stripe-2)" in nav

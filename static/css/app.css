@@ -65,25 +65,30 @@ h3 { font-size: var(--text-xl); font-weight: 700; }
 main { flex: 1; padding-block-end: var(--s8); }
 
 /* ---- navigation ---------------------------------------------------- */
-/* solid, so text never shows through; pinned only where it fits on one row (on a phone it wraps to three rows) */
-.site-nav { position: relative; z-index: 50; background: var(--boards); border-block-end: 1px solid var(--line); }
+/* The nav is the team's color block (D28): a solid band in one team color with jersey-hem stripes under it in two
+   others. Solid, so text never shows through; pinned only where it fits on one row (a phone wraps it to three). */
+.site-nav { position: relative; z-index: 50; padding-block-end: 9px;
+  background: linear-gradient(to top, var(--stripe-2) 0 3px, var(--stripe-1) 3px 9px, var(--band) 9px); }
 @media (min-width: 48rem) { .site-nav { position: sticky; inset-block-start: 0; } }
 .site-nav .container { display: flex; align-items: center; gap: var(--s5); min-block-size: var(--nav-h); flex-wrap: wrap; }
-.wordmark { display: flex; align-items: center; gap: var(--s2); color: var(--ice); text-decoration: none; }
+.wordmark { display: flex; align-items: center; gap: var(--s2); color: var(--band-ink); text-decoration: none; }
 .wordmark svg { block-size: 30px; inline-size: auto; }
 .nav-links { display: flex; gap: var(--s1); list-style: none; margin-inline-end: auto; }
-.nav-links a { display: block; padding: var(--s3); color: var(--muted); text-decoration: none;
+.nav-links a { display: block; padding: var(--s3); color: var(--band-muted); text-decoration: none;
   font-family: var(--font-display); font-weight: 700; font-size: var(--text-md); letter-spacing: 0.06em;
   text-transform: uppercase; border-block-end: 3px solid transparent; transition: color var(--fast) var(--ease); }
-.nav-links a:active { color: var(--ice); }
-.nav-links a[aria-current="page"] { color: var(--ice); border-block-end-color: var(--accent); }
-.team-picker { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: var(--text-sm); }
-.team-picker select { background-color: var(--surface-2); color: var(--ice); border: 1px solid var(--line-strong);
-  border-radius: var(--radius); padding: var(--s2) var(--s3); font: inherit; min-block-size: 44px; cursor: pointer; }
+.nav-links a:active { color: var(--band-ink); }
+.nav-links a[aria-current="page"] { color: var(--band-ink); border-block-end-color: var(--band-mark); }
+.site-nav :focus-visible { outline-color: var(--band-ink); }
+.team-picker { display: flex; align-items: center; gap: var(--s2); color: var(--band-muted); font-size: var(--text-sm); }
+.team-picker select { background-color: color-mix(in oklch, var(--band-ink) 12%, var(--band)); color: var(--band-ink);
+  border: 1px solid color-mix(in oklch, var(--band-ink) 45%, var(--band)); border-radius: var(--radius);
+  padding: var(--s2) var(--s3); font: inherit; min-block-size: 44px; cursor: pointer; }
+.team-picker option { background-color: var(--surface-2); color: var(--ice); }
 @media (hover: hover) and (pointer: fine) {
-  .wordmark:hover { color: var(--ice); opacity: 0.9; }
-  .nav-links a:hover { color: var(--ice); }
-  .team-picker select:hover { border-color: var(--accent); }
+  .wordmark:hover { opacity: 0.9; }
+  .nav-links a:hover { color: var(--band-ink); }
+  .team-picker select:hover { border-color: var(--band-ink); }
 }
 
 /* ---- page header with rink lines -------------------------------------- */
@@ -324,4 +329,6 @@ details.deep .deep-body strong, details.deep .deep-body code { color: var(--ice)
 .season-strip strong { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 800; }
 .season-name, .season-strip li > span:last-child { color: var(--muted); font-size: var(--text-sm); }
 .record-links { color: var(--muted); font-size: var(--text-sm); }
+/* a short link never breaks across lines ("How / it works") */
+.lede a, .record-links a { white-space: nowrap; }
 .record-empty { display: grid; gap: var(--s3); padding-block: var(--s6) var(--s4); }

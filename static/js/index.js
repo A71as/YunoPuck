@@ -46,7 +46,8 @@
 
   function pickBlock(i, g, p, date) {
     if (!p) {
-      var future = date >= localDate(new Date());
+      var notStarted = !g.game_state || g.game_state === "FUT" || g.game_state === "PRE";
+      var future = notStarted && date >= localDate(new Date());
       return '<p class="pick-missing">' + (future
         ? "The pick posts at noon ET, before puck drop."
         : "No pick was made for this game.") + "</p>";

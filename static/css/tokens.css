@@ -9,6 +9,14 @@
   --line: rgba(244, 247, 250, 0.10);
   --line-strong: rgba(244, 247, 250, 0.22);
 
+  /* the nav band and its hem stripes: a team's color block once one is picked (D28); here the rink's red and blue lines */
+  --band: #0B1622;
+  --band-ink: #FFFFFF;
+  --band-muted: #CED0D3;
+  --band-mark: #E4002B;
+  --stripe-1: #E4002B;
+  --stripe-2: #4DA3FF;
+
   /* text */
   --ice: #F4F7FA;             /* 17:1 on boards */
   --muted: #9AA8BA;           /* 7.5:1 on boards, 6.4:1 on surface */
