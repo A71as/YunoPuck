@@ -1,0 +1,192 @@
+# PuckIQ's server (D25): one EC2 instance that runs infra/docker-compose.prod.yml. Create or update it with
+#
+#   aws cloudformation deploy --stack-name puckiq-server --template-file infra/aws/server.yml \
+#     --capabilities CAPABILITY_IAM --parameter-overrides LakeBucket=<bucket> --region us-east-2 --profile puckiq
+#
+# and remove all of it (the bucket is not part of the stack and stays) with
+#
+#   aws cloudformation delete-stack --stack-name puckiq-server --region us-east-2 --profile puckiq
+#
+# Plain YAML (Fn::Sub, Ref) without ! tags, so tests/test_compose_prod.py can read it with yaml.safe_load.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  PuckIQ server (D25): one EC2 instance running the Airflow + DuckDB + app stack, an IAM role for the S3 lake
+  (no access keys), Session Manager instead of SSH, HTTPS only, and a fixed Elastic IP.
+
+Parameters:
+  LakeBucket:
+    Type: String
+    Description: The S3 bucket that holds the lake (created separately; the stack never owns it).
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"
+  LakePrefix:
+    Type: String
+    Default: lake
+    Description: The lake's folder in the bucket. The server may list, read and write only under it.
+    AllowedPattern: "^[a-z0-9][a-z0-9-]*$"
+  InstanceType:
+    Type: String
+    Default: c7i-flex.large
+    Description: >-
+      2 vCPU / 4 GB at least. c7i-flex.large is the 4 GB type the free plan allows; on the paid plan t3.medium is
+      the same size for about half the price.
+    AllowedValues: [c7i-flex.large, m7i-flex.large, t3.medium, t3.large]
+  DiskGiB:
+    Type: Number
+    Default: 30
+    MinValue: 20
+    Description: Root disk (Docker images, the DuckDB warehouse, the databases, 4 GB of swap).
+  Branch:
+    Type: String
+    Default: puckiq-pipeline
+    Description: The git branch the server checks out.
+  RepoUrl:
+    Type: String
+    Default: https://github.com/A71as/SkateIQ.git
+    Description: The public repository the server clones at first launch.
+  ImageId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    Description: Canonical's current Ubuntu 24.04 image (it includes the Session Manager agent).
+
+Resources:
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: PuckIQ server - the S3 lake prefix (list, read, write; no delete) and Session Manager.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Policies:
+        - PolicyName: puckiq-lake
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListTheLakePrefix
+                Effect: Allow
+                Action: [s3:ListBucket]
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:s3:::${LakeBucket}"
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - Fn::Sub: "${LakePrefix}"
+                      - Fn::Sub: "${LakePrefix}/*"
+              - Sid: ReadWriteTheLakePrefix
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject]
+                Resource:
+                  Fn::Sub: "arn:${AWS::Partition}:s3:::${LakeBucket}/${LakePrefix}/*"
+      Tags:
+        - {Key: project, Value: puckiq}
+
+  ServerInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - Ref: ServerRole
+
+  ServerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: PuckIQ server - HTTPS (and HTTP for the certificate and the redirect) only. No SSH.
+      SecurityGroupIngress:
+        - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP (Caddy redirects)}
+        - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS}
+      Tags:
+        - {Key: project, Value: puckiq}
+
+  ServerLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId:
+          Ref: ImageId
+        InstanceType:
+          Ref: InstanceType
+        IamInstanceProfile:
+          Arn:
+            Fn::GetAtt: [ServerInstanceProfile, Arn]
+        SecurityGroupIds:
+          - Fn::GetAtt: [ServerSecurityGroup, GroupId]
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required
+          # Containers sit one network hop behind the host (the Docker bridge): with the default of 1 they get no
+          # role credentials.
+          HttpPutResponseHopLimit: 2
+        BlockDeviceMappings:
+          - DeviceName: /dev/sda1
+            Ebs:
+              VolumeSize:
+                Ref: DiskGiB
+              VolumeType: gp3
+              Encrypted: true
+              DeleteOnTermination: true
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - {Key: Name, Value: puckiq-server}
+              - {Key: project, Value: puckiq}
+          - ResourceType: volume
+            Tags:
+              - {Key: project, Value: puckiq}
+        UserData:
+          Fn::Base64:
+            Fn::Sub: |
+              #!/bin/bash
+              # First launch only: clone the repo and prepare the server. Starting the stack waits for a person
+              # (the domain goes in .env first). Log: /var/log/puckiq-bootstrap.log
+              set -euo pipefail
+              exec >> /var/log/puckiq-bootstrap.log 2>&1
+              apt-get update
+              apt-get install -y git
+              if [ ! -d /opt/puckiq/.git ]; then
+                git clone ${RepoUrl} /opt/puckiq
+              fi
+              cd /opt/puckiq
+              git checkout ${Branch}
+              PUCKIQ_LAKE_URL=s3://${LakeBucket}/${LakePrefix} bash infra/bootstrap-server.sh
+              echo "PuckIQ bootstrap finished"
+
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId:
+          Ref: ServerLaunchTemplate
+        Version:
+          Fn::GetAtt: [ServerLaunchTemplate, LatestVersionNumber]
+
+  ServerIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId:
+        Ref: Server
+      Tags:
+        - {Key: project, Value: puckiq}
+
+Outputs:
+  PublicIp:
+    Description: Point the domain's A record here.
+    Value:
+      Ref: ServerIp
+  InstanceId:
+    Value:
+      Ref: Server
+  Shell:
+    Description: A root-capable shell on the server through Session Manager (no SSH key, no open port).
+    Value:
+      Fn::Sub: "aws ssm start-session --target ${Server} --region ${AWS::Region} --profile puckiq"
+  AirflowUi:
+    Description: Forward the Airflow UI to http://localhost:8080 on this PC.
+    Value:
+      Fn::Sub: >-
+        aws ssm start-session --target ${Server} --region ${AWS::Region} --profile puckiq
+        --document-name AWS-StartPortForwardingSession --parameters portNumber=8080,localPortNumber=8080

@@ -1,5 +1,7 @@
-"""D24: the droplet stack (infra/docker-compose.prod.yml), checked without Docker. Static checks only: starting it
-needs `docker compose -f infra/docker-compose.prod.yml --env-file .env up` on the droplet."""
+"""D24/D25: the production stack (infra/docker-compose.prod.yml) and the AWS server that runs it
+(infra/aws/server.yml), checked without Docker or AWS. Static checks only: starting it needs the CloudFormation stack
+and `docker compose -f infra/docker-compose.prod.yml --env-file .env up` on the server."""
+import json
 import re
 from pathlib import Path
 
@@ -9,8 +11,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PROD = ROOT / "infra" / "docker-compose.prod.yml"
 SECRETS = {"PUCKIQ_DB_PASSWORD", "AIRFLOW_DB_PASSWORD", "AIRFLOW_FERNET_KEY", "AIRFLOW_JWT_SECRET", "JWT_SECRET_KEY",
-           "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "PUCKIQ_LAKE_URL", "PUCKIQ_DOMAIN"}
+           "PUCKIQ_LAKE_URL", "PUCKIQ_DOMAIN"}
 AIRFLOW = ["airflow-init", "airflow-apiserver", "airflow-scheduler", "airflow-dag-processor"]
+SHELL_PIPE = r"(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba)?sh"
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +56,7 @@ def test_pipeline_state_lives_in_the_data_volume(services):
 
 
 def test_dags_start_paused_until_the_cutover(services):
-    """Only one machine may write live picks (D24): the droplet's DAGs wait for someone to unpause them."""
+    """Only one machine may write live picks (D24): the server's DAGs wait for someone to unpause them."""
     assert services["airflow-scheduler"]["environment"]["AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION"] == "true"
 
 
@@ -74,23 +77,95 @@ def test_scheduler_waits_for_the_lake_and_the_app_db(services):
     assert deps["postgres"]["condition"] == "service_healthy"
 
 
-@pytest.mark.parametrize("script", ["bootstrap-droplet.sh", "first-boot.sh", "deploy.sh"])
-def test_droplet_scripts_stop_on_the_first_error_and_pipe_nothing_into_a_shell(script):
+@pytest.mark.parametrize("script", ["bootstrap-server.sh", "first-boot.sh", "deploy.sh"])
+def test_server_scripts_stop_on_the_first_error_and_pipe_nothing_into_a_shell(script):
     text = (ROOT / "infra" / script).read_text(encoding="utf-8")
     assert "set -euo pipefail" in text
-    assert not re.search(r"(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba)?sh", text)
+    assert not re.search(SHELL_PIPE, text)
 
 
 def test_first_boot_never_unpauses_the_dags():
-    """The droplet starts writing live picks only at the cutover (D24), by a person, in the Airflow UI."""
+    """The server starts writing live picks only at the cutover (D24), by a person, in the Airflow UI."""
     text = (ROOT / "infra" / "first-boot.sh").read_text(encoding="utf-8")
     assert "unpause" not in text.replace("unpause them", "")
 
 
-def test_lake_check_lists_only_what_the_pipeline_user_may_list(raw):
-    """infra/aws/pipeline-policy.json allows ListBucket under the prefix only; listing the bucket root would fail."""
-    import json
-    policy = json.loads((ROOT / "infra" / "aws" / "pipeline-policy.json").read_text(encoding="utf-8"))
-    actions = {a for s in policy["Statement"] for a in s["Action"]}
+def test_lake_credentials_come_from_the_server_role(raw, services):
+    """D25: no long-lived AWS key anywhere in the stack. boto, s3fs and DuckDB's credential chain read the EC2 role's
+    rotating credentials from the instance metadata service."""
+    assert "AWS_ACCESS_KEY_ID" not in raw and "AWS_SECRET_ACCESS_KEY" not in raw
+    for name in AIRFLOW + ["lake-check"]:
+        assert services[name]["environment"]["AWS_REGION"] == "${AWS_REGION:-us-east-2}", name
+
+
+# --- the server (D25): infra/aws/server.yml, written in plain YAML (Fn:: and Ref, no ! tags) so safe_load reads it
+
+@pytest.fixture(scope="module")
+def stack():
+    return yaml.safe_load((ROOT / "infra" / "aws" / "server.yml").read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def resources(stack):
+    return stack["Resources"]
+
+
+@pytest.fixture(scope="module")
+def lake_policy(resources):
+    (policy,) = [p for p in resources["ServerRole"]["Properties"]["Policies"] if p["PolicyName"] == "puckiq-lake"]
+    return policy["PolicyDocument"]
+
+
+@pytest.fixture(scope="module")
+def launch_data(resources):
+    return resources["ServerLaunchTemplate"]["Properties"]["LaunchTemplateData"]
+
+
+def test_lake_check_lists_only_what_the_server_role_may_list(raw, lake_policy):
+    """The role allows ListBucket under the prefix only; listing the bucket root would fail."""
+    actions = {a for s in lake_policy["Statement"] for a in s["Action"]}
     assert actions == {"s3:ListBucket", "s3:GetObject", "s3:PutObject"}          # no delete, no bucket admin
     assert "fs.ls(root)" in raw and 'fs.ls(root.split("/")[0])' not in raw
+
+
+def test_server_role_is_for_ec2_only_and_reaches_only_the_lake_prefix(resources, lake_policy):
+    role = resources["ServerRole"]["Properties"]
+    (stmt,) = role["AssumeRolePolicyDocument"]["Statement"]
+    assert stmt["Principal"] == {"Service": "ec2.amazonaws.com"} and stmt["Action"] == "sts:AssumeRole"
+    assert role.get("Path", "/") == "/"              # the project's policies protect roles under /managed/
+    managed = [m["Fn::Sub"] for m in role["ManagedPolicyArns"]]
+    assert managed == ["arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+    text = json.dumps(lake_policy)
+    assert "${LakeBucket}" in text and "${LakePrefix}" in text and '"*"' not in text
+
+
+def test_server_is_reachable_on_https_only(resources):
+    """No SSH port: a person gets a shell and the Airflow UI through Session Manager (IAM-authenticated)."""
+    (sg,) = [r for r in resources.values() if r["Type"] == "AWS::EC2::SecurityGroup"]
+    ports = sorted((rule["FromPort"], rule["ToPort"]) for rule in sg["Properties"]["SecurityGroupIngress"])
+    assert ports == [(80, 80), (443, 443)]
+
+
+def test_server_requires_imdsv2_and_lets_containers_reach_it(launch_data):
+    meta = launch_data["MetadataOptions"]
+    assert meta["HttpTokens"] == "required"          # IMDSv2 only
+    assert meta["HttpPutResponseHopLimit"] == 2      # one hop for the Docker bridge, or containers get no credentials
+
+
+def test_server_disk_is_encrypted(launch_data):
+    (disk,) = launch_data["BlockDeviceMappings"]
+    assert disk["Ebs"]["Encrypted"] is True and disk["Ebs"]["VolumeType"] == "gp3"
+
+
+def test_server_boot_script_sets_up_but_never_starts_the_stack(launch_data):
+    """User data clones the public repo and runs the bootstrap; first boot waits for a person (the domain and the
+    cutover are theirs)."""
+    data = launch_data["UserData"]["Fn::Base64"]["Fn::Sub"]
+    assert "set -euo pipefail" in data and "bash infra/bootstrap-server.sh" in data
+    assert "first-boot" not in data and "docker compose" not in data
+    assert not re.search(SHELL_PIPE, data)
+
+
+def test_default_server_size_runs_on_the_free_plan(stack):
+    """The free plan launches only free-tier-eligible types; c7i-flex.large is the eligible one with 4 GB."""
+    assert stack["Parameters"]["InstanceType"]["Default"] == "c7i-flex.large"

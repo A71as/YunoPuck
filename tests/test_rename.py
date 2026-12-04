@@ -30,6 +30,7 @@ KEEP_FILES = {
 # Identifiers bound to outside systems or existing data (renaming them orphans data or breaks links).
 ALLOWED = [
     r"A71as/SkateIQ",  # GitHub repo (rename is in the Human queue)
+    r"Coding\\SkateIQ",  # the clone's folder on the owner's PC (named after the repo; renamed with it)
     r"formerly SkateIQ",
     r"skateiq\.db",  # existing local SQLite database file
     r"skateiq_user",  # Postgres role in existing volumes

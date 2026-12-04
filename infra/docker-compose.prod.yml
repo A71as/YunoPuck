@@ -1,11 +1,12 @@
-# PuckIQ on one Digital Ocean droplet (D24): Airflow + DuckDB warehouse + Postgres + the app behind Caddy (HTTPS).
-# The raw lake is AWS S3. Run from the repo root on the droplet (see docs/runbook.md, "Run it on the droplet"):
+# PuckIQ on one AWS EC2 server (D24, D25: infra/aws/server.yml): Airflow + DuckDB warehouse + Postgres + the app behind Caddy (HTTPS).
+# The raw lake is AWS S3. Run from the repo root on the server (see docs/aws-setup-guide.md):
 #
 #   docker compose -f infra/docker-compose.prod.yml --env-file .env up -d --build
 #
-# Public: 80/443 (Caddy) only. Postgres and the Airflow UI listen on the droplet's 127.0.0.1; reach the UI with
-#   ssh -L 8080:127.0.0.1:8080 <user>@<droplet>
-# Every secret is ${VAR:?}: the stack refuses to start without it, and none has a default in the repo.
+# Public: 80/443 (Caddy) only. Postgres and the Airflow UI listen on the server's 127.0.0.1; reach the UI through
+#   a Session Manager port forward (docs/aws-setup-guide.md). No SSH port is open.
+# Every secret is ${VAR:?}: the stack refuses to start without it, and none has a default in the repo. There is no AWS
+# key: boto, s3fs and DuckDB take the server role's rotating credentials from the instance metadata service (D25).
 name: puckiq
 
 x-airflow-common: &airflow-common
@@ -25,11 +26,9 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     # The UI is only reachable through an SSH tunnel (bound to the droplet's 127.0.0.1), so no separate login.
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
-    # Lake: AWS S3 through the pipeline's least-privilege IAM user (PUCKIQ_S3_ENDPOINT empty = real AWS).
+    # Lake: AWS S3 through the server's least-privilege IAM role (PUCKIQ_S3_ENDPOINT empty = real AWS).
     PUCKIQ_LAKE_URL: ${PUCKIQ_LAKE_URL:?set it in .env (s3://bucket/prefix)}
     PUCKIQ_S3_ENDPOINT: ""
-    AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?set it in .env}
-    AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set it in .env}
     AWS_REGION: ${AWS_REGION:-us-east-2}
     # Everything the pipeline writes lives in the puckiq_data volume; the repo is mounted read-only.
     PUCKIQ_WAREHOUSE: /opt/puckiq-data/warehouse/puckiq.duckdb
@@ -72,8 +71,8 @@ services:
       timeout: 5s
       retries: 5
 
-  # One-shot preflight: the S3 lake bucket is reachable with the pipeline's credentials. It never creates the
-  # bucket: on AWS that is the account owner's job, and the pipeline user has no permission to.
+  # One-shot preflight: the S3 lake bucket is reachable with the server role. It never creates the
+  # bucket: that is the project owner's job, and the role has no permission to.
   lake-check:
     image: puckiq-airflow:prod
     build:
@@ -88,14 +87,12 @@ services:
         fs = s3fs.S3FileSystem()
         root = url.removeprefix("s3://").rstrip("/")
         try:
-            fs.ls(root)        # the prefix: the pipeline user may list nothing else (infra/aws/pipeline-policy.json)
+            fs.ls(root)        # the prefix: the server role may list nothing else (infra/aws/server.yml)
         except Exception as e:
             sys.exit(f"lake not reachable at {url}: {e}")
         print("lake reachable:", url)
     environment:
       PUCKIQ_LAKE_URL: ${PUCKIQ_LAKE_URL:?set it in .env (s3://bucket/prefix)}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?set it in .env}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set it in .env}
       AWS_REGION: ${AWS_REGION:-us-east-2}
     restart: "no"
 

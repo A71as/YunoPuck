@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# First start of the droplet stack (D24): build, rebuild the warehouse from the S3 lake, restore the latest backup
+# First start of the server stack (D24, D25): build, rebuild the warehouse from the S3 lake, restore the latest backup
 # (live picks, models, app picks), score shots, and publish. Safe to re-run: every step is idempotent.
 # The DAGs stay paused; unpause them in the Airflow UI only after the cutover (runbook).
 set -euo pipefail

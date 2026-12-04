@@ -73,4 +73,4 @@ model artifacts and the test run. Nothing here is estimated; missing numbers say
 
 ## Tests
 
-- Passing tests: 490
+- Passing tests: 501 (plus 1 skipped), `pytest` on 2026-12-03

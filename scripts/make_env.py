@@ -22,7 +22,7 @@ GENERATORS = {
     "AIRFLOW_DB_PASSWORD": lambda: secrets.token_urlsafe(32),
     "RUSTFS_ACCESS_KEY": lambda: secrets.token_urlsafe(24),
     "RUSTFS_SECRET_KEY": lambda: secrets.token_urlsafe(40),
-    # what cryptography.fernet.Fernet.generate_key() returns, without the dependency (runs on a bare droplet)
+    # what cryptography.fernet.Fernet.generate_key() returns, without the dependency (runs on a bare server)
     "AIRFLOW_FERNET_KEY": lambda: base64.urlsafe_b64encode(os.urandom(32)).decode(),
     "AIRFLOW_JWT_SECRET": lambda: secrets.token_urlsafe(48),
     "JWT_SECRET_KEY": lambda: secrets.token_urlsafe(48),

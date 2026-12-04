@@ -17,11 +17,17 @@ import fsspec
 
 def s3_storage_options(url: str) -> dict:
     """fsspec options for an s3:// lake. Credentials come from the standard AWS chain (env vars, ~/.aws,
-    instance role); PUCKIQ_S3_ENDPOINT points at MinIO or a local mock instead of AWS."""
-    endpoint = os.getenv("PUCKIQ_S3_ENDPOINT")
-    if not url.startswith("s3://") or not endpoint:
+    instance role); PUCKIQ_S3_ENDPOINT points at MinIO or a local mock instead of AWS. The region is passed on
+    because botocore reads only AWS_DEFAULT_REGION: signed for the wrong Region, the redirected request fails."""
+    if not url.startswith("s3://"):
         return {}
-    return {"client_kwargs": {"endpoint_url": endpoint}}
+    client_kwargs = {}
+    if os.getenv("PUCKIQ_S3_ENDPOINT"):
+        client_kwargs["endpoint_url"] = os.environ["PUCKIQ_S3_ENDPOINT"]
+    region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
+    if region:
+        client_kwargs["region_name"] = region
+    return {"client_kwargs": client_kwargs} if client_kwargs else {}
 
 
 class Lake:
