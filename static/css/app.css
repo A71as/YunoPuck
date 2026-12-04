@@ -332,3 +332,8 @@ details.deep .deep-body strong, details.deep .deep-body code { color: var(--ice)
 /* a short link never breaks across lines ("How / it works") */
 .lede a, .record-links a { white-space: nowrap; }
 .record-empty { display: grid; gap: var(--s3); padding-block: var(--s6) var(--s4); }
+.inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: var(--s3); margin-block: var(--s4); }
+.inputs > div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--s4); }
+.inputs dt { font-weight: 700; color: var(--ice); }
+.inputs dd { margin: var(--s1) 0 0; color: var(--muted); max-inline-size: 60ch; }
+.section-lede, .section-note { color: var(--muted); max-inline-size: 75ch; }

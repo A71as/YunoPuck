@@ -20,9 +20,8 @@
 <header class="page-head">
   <div class="container">
     <h1>How YunoPuck picks games</h1>
-    <p class="lede">It collects every NHL game since {{ d.first_season | season_start if d and d.first_season else "2005" }},
-      checks the data automatically, learns what makes a shot dangerous, and picks each game before it starts. Then
-      every pick is graded against the final score, in public.</p>
+    <p class="lede">YunoPuck picks every NHL game before it starts, then grades each pick against the final score,
+      in public. It learns from every game since {{ d.first_season | season_start if d and d.first_season else "2005" }}.</p>
   </div>
 </header>
 
@@ -31,28 +30,46 @@
   <div class="section"><div class="notice"><strong>Model numbers aren’t published yet.</strong>
     The daily pipeline writes them after its first run.</div></div>
 {% else %}
-  <section class="section" aria-labelledby="how">
-    <div class="section-head"><h2 id="how">How it works</h2></div>
-    <ol class="steps">
-      <li><h3>Collect every game</h3><p>Every shot, goal and penalty from the NHL’s own play-by-play feed:
-        {{ d.games | thousands }} games and {{ d.shot_attempts | thousands }} shots over {{ d.seasons }} seasons, stored
-        exactly as received.</p></li>
-      <li><h3>Check the data</h3><p>{% if checks %}Data validated through {{ checks.total }} automated checks daily.
+  <section class="section" aria-labelledby="method">
+    <div class="section-head"><h2 id="method">Methodology</h2></div>
+    <ol class="steps method" aria-label="Methodology steps">
+      <li><h3>Collect Every Game</h3><p>Every shot, goal and penalty comes from the NHL’s play-by-play feed, stored
+        exactly as received.</p><p>That is {{ d.games | thousands }} games and {{ d.shot_attempts | thousands }}
+        shots over {{ d.seasons }} seasons.</p></li>
+      <li><h3>Check the Data</h3><p>{% if checks %}Data validated through {{ checks.total }} automated checks daily.
         {%- else %}Data validated by automated checks daily.{% endif %}</p></li>
-      <li><h3>Learn what makes a shot dangerous</h3><p>An expected-goals model rates every shot by where it came from,
-        the angle, the shot type and the game situation.{% if xg %} On a season it never saw, it predicts goals
-        {{ xg.improvement_pct }}% better than giving every shot the league-average chance.{% endif %}</p></li>
-      <li><h3>Predict, then grade</h3><p>At noon ET the model predicts the day’s games, using each team’s projected
-        starting goalie and lineup. The pick is scored against the final result; if tonight’s roster changes before
-        puck drop, the site shows an update, but the noon pick is the one that counts.</p></li>
+      <li><h3>Rate Every Shot</h3><p>An expected-goals model scores each shot by where it came from, the angle, the
+        shot type and the game situation.</p>{% if xg %}<p>On a season it never saw, it predicts goals
+        {{ xg.improvement_pct }}% better than giving every shot the league-average chance.</p>{% endif %}</li>
+      <li><h3>Predict at Noon ET</h3><p>The win model picks each day’s games using the projected starting goalie and
+        lineup for both teams.</p></li>
+      <li><h3>Grade in Public</h3><p>Each pick is scored against the final result. If a roster changes before puck
+        drop, the site shows an update, but the noon pick is the one that counts.</p></li>
     </ol>
+  </section>
+
+  <section class="section" aria-labelledby="inputs">
+    <div class="section-head"><h2 id="inputs">Model Inputs</h2></div>
+    <p class="section-lede">Everything the models see before a game. Nothing from the game itself, and nothing from the future.</p>
+    <dl class="inputs">
+      <div><dt>Shot location</dt><dd>Distance and angle to the net. Used by the shot model.</dd></div>
+      <div><dt>Shot type</dt><dd>Wrist shot, slap shot, tip-in and so on. Used by the shot model.</dd></div>
+      <div><dt>Game situation</dt><dd>Even strength, power play, empty net and rebounds. Used by the shot model.</dd></div>
+      <div><dt>Team strength</dt><dd>A rating of each team that updates after every game. Used by the win model.</dd></div>
+      <div><dt>Shot quality allowed</dt><dd>How dangerous the shots a team gives up have been. Used by the win model.</dd></div>
+      <div><dt>Starting goalie</dt><dd>The projected starter’s goals saved above expected. Used by the win model.</dd></div>
+      <div><dt>Projected lineup</dt><dd>How the projected skaters compare with each team’s usual lineup. Used by the win model.</dd></div>
+    </dl>
+    <p class="section-note">The model assumes each team’s last starting goalie and skaters play again, and drops anyone no
+      longer on tonight’s roster. The NHL doesn’t confirm starters or healthy scratches before puck drop, so the model
+      can’t see those.</p>
   </section>
 
   <section class="section" aria-labelledby="meaning">
     <div class="callout">
-      <h2 id="meaning" class="h2-small">What the numbers mean</h2>
-      <p>A single hockey game is close to a coin flip: one bounce can change it. So the honest test is whether the
-        model beats simple rules on games it never saw.</p>
+      <h2 id="meaning" class="h2-small">What the Numbers Mean</h2>
+      <p>One hockey game is close to a coin flip. The honest test is whether the model beats simple rules on games it
+        never saw.</p>
       {% if record %}<p><strong>The record.</strong> {{ record.headline.label | capitalize }}, the picks were right
         <strong>{{ record.headline.accuracy | pct }}</strong> of the time ({{ record.headline.games | thousands }} games),
         against <strong>{{ record.headline.home_rate | pct }}</strong> for picking the home team every game.
@@ -60,20 +77,18 @@
       {% if win %}<p><strong>The test before launch.</strong> The {{ win.test_season | season }} season was held out
         of training. On it the model called <strong>{{ win.accuracy | pct }}</strong> of {{ win.n_test | thousands }}
         games right, against <strong>{{ win.always_home_accuracy | pct }}</strong> for the home team and
-        <strong>{{ win.baseline_heuristic_accuracy | pct }}</strong> for the site’s old record-based formula, and its
-        probabilities scored better (log loss {{ "%.3f" | format(win.log_loss) }} vs
+        <strong>{{ win.baseline_heuristic_accuracy | pct }}</strong> for the site’s old record-based formula.</p>
+      <p>Its probabilities scored better too (log loss {{ "%.3f" | format(win.log_loss) }} vs
         {{ "%.3f" | format(win.baseline_home_log_loss) }}). The record’s number for that season differs slightly: it
         replays the picks with the live forecast’s inputs, such as projected lineups.</p>{% endif %}
       {% if ft %}<p><strong>Live picks.</strong> {% if ft.graded %}Live record since {{ ft.first_date }}:
         {{ ft.correct }}/{{ ft.graded }}.{% else %}{{ ft.predicted }} picks are locked before puck drop;
         first results after tonight’s games.{% endif %}</p>{% endif %}
-      <p>It assumes each team’s last starting goalie and skaters play again, and drops anyone no longer on tonight’s
-        roster. The NHL doesn’t confirm starting goalies or healthy scratches before puck drop, so the model can’t see those.</p>
     </div>
   </section>
 
   <section class="section" aria-labelledby="pictures">
-    <div class="section-head"><h2 id="pictures">The pipeline and the results</h2></div>
+    <div class="section-head"><h2 id="pictures">Pipeline and Results</h2></div>
     <div class="chart-card">
       <h3>From the NHL feed to a prediction</h3>
       <ol class="pipeline" aria-label="Pipeline steps">
@@ -112,7 +127,7 @@
   </section>
 
   <section class="section" aria-labelledby="deep">
-    <div class="section-head"><h2 id="deep">Technical deep dive</h2></div>
+    <div class="section-head"><h2 id="deep">Technical Deep Dive</h2></div>
     <div>
       <details class="deep">
         <summary>Data</summary>
@@ -124,8 +139,7 @@
             S3-compatible) under deterministic keys. DuckDB loads it idempotently by file fingerprint. dbt builds staging,
             intermediate and mart layers, including an incremental shot-feature mart and player identity resolution.</p>
           <p><strong>Quality:</strong> checks on every run for freshness, duplicates, empty games, schema drift and
-            missing coordinates{% if checks %} ({{ checks.quality }} checks, plus {{ checks.dbt_tests }} dbt tests){% endif %}.
-            A failed check stops the run before anything is published.</p>
+            missing coordinates{% if checks %} ({{ checks.quality }} checks, plus {{ checks.dbt_tests }} dbt tests){% endif %}.</p>
         </div>
       </details>
       <details class="deep">

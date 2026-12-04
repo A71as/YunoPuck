@@ -15,7 +15,7 @@
 <header class="page-head">
   <div class="container">
     <h1>Record</h1>
-    <p class="lede">Every pick graded against the final score, season by season, next to the simplest rule there is:
+    <p class="lede">Every pick, graded against the final score. The benchmark is the simplest rule there is:
       pick the home team every game.</p>
   </div>
 </header>
@@ -23,10 +23,10 @@
 <div class="container">
 {% if not record %}
   <div class="section"><div class="notice"><strong>No graded picks yet.</strong>
-    The record starts once the first picked games are final.</div></div>
+    The record starts when the first picked games finish.</div></div>
 {% else %}
   <section class="section" aria-labelledby="seasons">
-    <h2 id="seasons" class="h2-small">By season</h2>
+    <h2 id="seasons" class="h2-small">By Season</h2>
     <div class="table-scroll">
       <table class="data-table season-table">
         <thead><tr><th>Season</th><th class="right">Games</th><th class="right">Called right</th>
@@ -52,31 +52,54 @@
   </section>
 
   <section class="section charts-grid" aria-label="Charts">
-    <div class="chart-card">
-      <h2 class="chart-title">By month</h2>
-      <div class="chart-container"><canvas id="monthChart" role="img"
-        aria-label="Share of games called right in each month; the table below has the numbers."></canvas></div>
-      <p class="chart-note">One bar per month. A single month can swing several points on luck alone; months with fewer
-        than 30 games are only in the table.</p>
-      {% call numbers(["Month", "Games", "Called right"]) %}{% for m in record.months %}<tr><td>{{ m.month }}</td>
-        <td class="right">{{ m.games | thousands }}{% if m.small %} (not charted){% endif %}</td><td class="right">{{ m.accuracy | pct }}</td></tr>{% endfor %}{% endcall %}
+    {% if record.rolling %}
+    <div class="chart-card chart-card-wide">
+      <div class="chart-head">
+        <h2 class="chart-title">Accuracy Over Time</h2>
+        <div class="range-toggle" role="group" aria-label="Time range">
+          <button type="button" class="range-btn" data-range="7" aria-pressed="false">7 days</button>
+          <button type="button" class="range-btn" data-range="30" aria-pressed="false">30 days</button>
+          <button type="button" class="range-btn" data-range="season" aria-pressed="true">Season</button>
+        </div>
+      </div>
+      <div class="chart-container"><canvas id="rollingChart" role="img"
+        aria-label="Share of the last {{ record.rolling.window }} games called right over time, against always picking the home team; the table below has the numbers."></canvas></div>
+      <p class="chart-note">The solid line is the share of the last {{ record.rolling.window }} games called right.
+        The dashed line is the home team every game, over the same games. {{ record.headline.label | capitalize }}.</p>
+      {% call numbers(["Date", "Called right", "Home team every game"]) %}{% for p in record.rolling.points %}<tr><td>{{ p.date }}</td>
+        <td class="right">{{ p.accuracy | pct }}</td><td class="right">{{ p.home_rate | pct }}</td></tr>{% endfor %}{% endcall %}
     </div>
-    <div class="chart-card">
+    {% endif %}
+    <div class="chart-card chart-card-wide">
       <h2 class="chart-title">Performance by Confidence Level</h2>
-      <div class="chart-container"><canvas id="calibrationChart" role="img"
-        aria-label="For each band of the picked team's win chance, how often the pick actually won; the table below has the numbers."></canvas></div>
-      <p class="chart-note">Picks grouped by the model’s win chance for the team it picked. If the chances are honest,
-        the bars rise with them.</p>
+      <p class="chart-note chart-lede">Picks grouped by the model’s win chance for the team it picked. Left: how often each
+        group won. Right: the model’s chance against what happened; the closer to the dashed line, the more honest the chances.</p>
+      <div class="chart-pair">
+        <div class="chart-container"><canvas id="tierChart" role="img"
+          aria-label="Share of picks that won in each band of the picked team's win chance, with the number of games per band."></canvas></div>
+        <div class="chart-container"><canvas id="calibrationChart" role="img"
+          aria-label="The model's win chance against how often the pick won, with a diagonal for perfect calibration."></canvas></div>
+      </div>
       {% call numbers(["Win chance", "Games", "Model said", "Pick won"]) %}{% for b in record.calibration %}<tr>
         <td>{{ b.label }}</td><td class="right">{{ b.n | thousands }}</td><td class="right">{{ b.predicted | pct }}</td>
         <td class="right">{{ b.observed | pct }}</td></tr>{% endfor %}{% endcall %}
     </div>
+    <div class="chart-card">
+      <h2 class="chart-title">By Month</h2>
+      <div class="chart-container"><canvas id="monthChart" role="img"
+        aria-label="Share of games called right in each month, next to the home team every game; the table below has the numbers."></canvas></div>
+      <p class="chart-note">Bars are picks called right; the dashed line is the home team every game. A single month can
+        swing several points on luck alone, so months under 30 games are only in the table.</p>
+      {% call numbers(["Month", "Games", "Called right", "Home team every game"]) %}{% for m in record.months %}<tr><td>{{ m.month }}</td>
+        <td class="right">{{ m.games | thousands }}{% if m.small %} (not charted){% endif %}</td><td class="right">{{ m.accuracy | pct }}</td>
+        <td class="right">{{ m.home_rate | pct }}</td></tr>{% endfor %}{% endcall %}
+    </div>
     {% if record.teams %}
-    <div class="chart-card chart-card-wide">
-      <h2 class="chart-title">By team</h2>
+    <div class="chart-card">
+      <h2 class="chart-title">By Team</h2>
       <div class="chart-container chart-tall" style="--bars: {{ record.teams | length }}"><canvas id="teamChart" role="img"
         aria-label="Share of each team's games called right; the table below has the numbers."></canvas></div>
-      <p class="chart-note">Games involving each team (at least 5).</p>
+      <p class="chart-note">Games involving each team, for teams with at least 5 games.</p>
       {% call numbers(["Team", "Games", "Called right"]) %}{% for t in record.teams %}<tr><td>{{ t.team }}</td>
         <td class="right">{{ t.games | thousands }}</td><td class="right">{{ t.accuracy | pct }}</td></tr>{% endfor %}{% endcall %}
     </div>
@@ -84,7 +107,7 @@
   </section>
 
   <section class="section" aria-labelledby="latest">
-    <h2 id="latest" class="h2-small">Latest results</h2>
+    <h2 id="latest" class="h2-small">Latest Results</h2>
     <div class="table-scroll">
       <table class="data-table">
         <thead><tr><th>Date</th><th>Game</th><th>Pick</th><th class="right">Win chance</th><th>Result</th></tr></thead>
@@ -103,7 +126,7 @@
 </div>
 
 {% if record %}<script type="application/json" id="recordData">{{ {"months": record.months, "calibration": record.calibration,
-  "teams": record.teams} | tojson }}</script>{% endif %}
+  "teams": record.teams, "rolling": record.rolling, "overall": record.overall.accuracy} | tojson }}</script>{% endif %}
 {% endblock %}
 {% block scripts %}
 {% if record %}

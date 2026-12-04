@@ -8,3 +8,15 @@
 .chart-tall { block-size: calc(var(--bars, 10) * 26px + 48px); }   /* one readable row per team */
 .chart-note { margin-block: var(--s3); color: var(--muted); font-size: var(--text-sm); max-inline-size: 75ch; }
 .chart-card-wide { grid-column: 1 / -1; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
+.range-toggle { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius-lg); overflow: hidden; }
+.range-btn { background: transparent; color: var(--muted); border: 0; padding: var(--s2) var(--s4); font: inherit;
+  font-size: var(--text-sm); cursor: pointer; min-block-size: 40px; }
+.range-btn + .range-btn { border-inline-start: 1px solid var(--line-strong); }
+.range-btn[aria-pressed="true"] { background: var(--surface-2); color: var(--ice); font-weight: 600; }
+.range-btn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.range-btn[hidden] { display: none; }
+.chart-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: var(--s4); }
+.chart-pair .chart-container { block-size: 340px; }
+.chart-lede { margin-block-start: 0; }
+.chart-data .table-scroll { max-block-size: 360px; overflow-y: auto; }

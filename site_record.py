@@ -10,6 +10,8 @@ from typing import Dict, Iterable, List, Optional
 CALIBRATION_BANDS = [(0.50, 0.55, "50–55%"), (0.55, 0.60, "55–60%"), (0.60, 0.65, "60–65%"),
                      (0.65, 0.70, "65–70%"), (0.70, 1.01, "70%+")]
 MIN_TEAM_GAMES = 5
+ROLLING_WINDOW = 50    # the rolling line is the share called right over the last 50 games
+MIN_ROLLING_GAMES = 20  # no point is drawn before this many games: a handful of games is luck
 MIN_MONTH_GAMES = 30   # below this a month is mostly luck: listed in the table, left out of the chart
 
 
@@ -42,6 +44,24 @@ def _favorite_prob(r: dict) -> float:
     return float(p) / 100
 
 
+def _rolling(rows: List[dict]) -> Optional[dict]:
+    """Trailing ROLLING_WINDOW-game share called right, and the share the home team won, one point per game day
+    (the value after that day's last game). None until there are MIN_ROLLING_GAMES games."""
+    ordered = sorted(rows, key=lambda r: r["game_date"])        # stable: same-day games keep their order
+    if len(ordered) < MIN_ROLLING_GAMES:
+        return None
+    points = []
+    for i in range(MIN_ROLLING_GAMES - 1, len(ordered)):
+        if i + 1 < len(ordered) and ordered[i + 1]["game_date"] == ordered[i]["game_date"]:
+            continue
+        window = ordered[max(0, i + 1 - ROLLING_WINDOW):i + 1]
+        n = len(window)
+        points.append({"date": ordered[i]["game_date"], "n": n,
+                       "accuracy": sum(1 for r in window if r["is_correct"]) / n,
+                       "home_rate": sum(1 for r in window if r["actual_winner"] == "home") / n})
+    return {"window": ROLLING_WINDOW, "points": points}
+
+
 def build_record(rows: Iterable[dict], today: date, min_team_games: int = MIN_TEAM_GAMES) -> Optional[Dict]:
     graded = [r for r in rows if r.get("is_correct") is not None and r.get("actual_winner")]
     if not graded:
@@ -63,6 +83,7 @@ def build_record(rows: Iterable[dict], today: date, min_team_games: int = MIN_TE
         by_month[r["game_date"][:7]].append(r)
     months = [{"month": m, "games": len(by_month[m]), "correct": sum(1 for r in by_month[m] if r["is_correct"]),
                "accuracy": sum(1 for r in by_month[m] if r["is_correct"]) / len(by_month[m]),
+               "home_rate": sum(1 for r in by_month[m] if r["actual_winner"] == "home") / len(by_month[m]),
                "small": len(by_month[m]) < MIN_MONTH_GAMES}
               for m in sorted(by_month)]
 
@@ -70,7 +91,7 @@ def build_record(rows: Iterable[dict], today: date, min_team_games: int = MIN_TE
     for low, high, label in CALIBRATION_BANDS:
         band = [r for r in graded if low <= _favorite_prob(r) < high]
         if band:
-            calibration.append({"label": label, "n": len(band),
+            calibration.append({"label": label, "n": len(band), "correct": sum(1 for r in band if r["is_correct"]),
                                 "predicted": sum(_favorite_prob(r) for r in band) / len(band),
                                 "observed": sum(1 for r in band if r["is_correct"]) / len(band)})
 
@@ -89,5 +110,6 @@ def build_record(rows: Iterable[dict], today: date, min_team_games: int = MIN_TE
                "home_score": r.get("actual_home_score"), "away_score": r.get("actual_away_score")}
               for r in sorted(graded, key=lambda r: r["game_date"], reverse=True)[:10]]
 
-    return {"overall": overall, "headline": headline, "seasons": seasons, "months": months,
+    scope = by_season[headline["season"]] if headline["season"] else graded
+    return {"overall": overall, "rolling": _rolling(scope), "headline": headline, "seasons": seasons, "months": months,
             "calibration": calibration, "teams": teams, "recent": recent}
