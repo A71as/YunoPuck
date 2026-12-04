@@ -254,6 +254,13 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-04 · Site review, parts 2, 4, 5: Tonight reasons, Record charts, How it works (done; built by T1 subagents in worktrees, reviewed and merged here)
+
+- **Tonight "Why this pick"** (d20c276): at forecast time each pick stores a `context` JSON (new column on `marts.forward_predictions` and `model_predictions`, Alembic 0003) of pre-game facts: last-10 record and goals, xGF% over the last 10, rest/back-to-back, head-to-head this season and last, projected starter's SV% over his last 15 starts, and each factor's impact (coefficient × standardized input). `pick_explanation.py` writes a lead sentence on the biggest factor plus up to 3 labeled bullets with both teams' numbers; no model citation. Skipped, no honest source: special teams (no power-play data in the marts), injuries. Older picks have no context and fall back to Elo/xG/rest bullets. Caveat: game-time re-picks keep the first pick's context.
+- **Record** (a0951cb): rolling 50-game accuracy with a 7/30/season toggle and a dashed home-team line; Performance by Confidence Level = tier bars with counts + calibration curve with a diagonal; month and team charts with axis titles, tooltips with counts, ≥12px text, token colors, reduced motion respected; tables kept.
+- **How it works** (a0951cb, a4d6fcb): title-case sections, numbered methodology, a labeled list of every model input.
+- Evidence: bare `pytest` → `637 passed, 1 skipped, 6 warnings`; `ruff check .` clean. Not yet checked in a browser with real picks (this device's app DB has none).
+
 ### 2026-12-04 · Site review, part 1: copy fixes and the "0 automated checks" bug (done)
 
 User's site review (6 parts; order chosen: copy first, then Tonight explanations, team view, Record charts, How it works, Trade Block). Cap data: hand-kept contracts CSV. Impact metrics: both on-ice xG +/- per 60 and MoneyPuck Game Score, each labeled.
