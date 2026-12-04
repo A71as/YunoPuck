@@ -30,6 +30,7 @@ x-airflow-common: &airflow-common
     YUNOPUCK_LAKE_URL: ${YUNOPUCK_LAKE_URL:?set it in .env (s3://bucket/prefix)}
     YUNOPUCK_S3_ENDPOINT: ""
     AWS_REGION: ${AWS_REGION:-us-east-2}
+    AWS_DEFAULT_REGION: ${AWS_REGION:-us-east-2}     # what botocore reads; without it clients sign for us-east-1
     # Everything the pipeline writes lives in the yunopuck_data volume; the repo is mounted read-only.
     YUNOPUCK_WAREHOUSE: /opt/yunopuck-data/warehouse/yunopuck.duckdb
     YUNOPUCK_ARTIFACTS: /opt/yunopuck-data/artifacts
@@ -84,7 +85,7 @@ services:
       - |
         import os, sys, s3fs
         url = os.environ["YUNOPUCK_LAKE_URL"]
-        fs = s3fs.S3FileSystem()
+        fs = s3fs.S3FileSystem(client_kwargs={"region_name": os.environ["AWS_REGION"]})
         root = url.removeprefix("s3://").rstrip("/")
         try:
             fs.ls(root)        # the prefix: the server role may list nothing else (infra/aws/server.yml)
@@ -94,6 +95,7 @@ services:
     environment:
       YUNOPUCK_LAKE_URL: ${YUNOPUCK_LAKE_URL:?set it in .env (s3://bucket/prefix)}
       AWS_REGION: ${AWS_REGION:-us-east-2}
+      AWS_DEFAULT_REGION: ${AWS_REGION:-us-east-2}
     restart: "no"
 
   airflow-db:

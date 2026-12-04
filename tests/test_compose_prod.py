@@ -182,3 +182,13 @@ def test_each_image_is_built_by_one_build_config(services):
     assert all(len(configs) == 1 for configs in builders.values()), builders
     assert "build" not in services["lake-check"]
     assert services["lake-check"]["pull_policy"] == "never"
+
+
+def test_every_s3_client_knows_the_bucket_region(raw, services):
+    """botocore reads AWS_DEFAULT_REGION, not AWS_REGION: without it a client signs for us-east-1 and S3 refuses the
+    redirected request ("No AWSAccessKey was presented"; lake-check on the server's first boot, 2026-12-04)."""
+    for name in AIRFLOW + ["lake-check"]:
+        env = services[name]["environment"]
+        assert env["AWS_DEFAULT_REGION"] == "${AWS_REGION:-us-east-2}", name
+    script = " ".join(services["lake-check"]["entrypoint"])
+    assert 'client_kwargs={"region_name"' in script
