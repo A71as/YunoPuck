@@ -56,14 +56,15 @@ portNumber=8080,localPortNumber=8080`, then http://localhost:8080.
 **No access keys.** The server's IAM role (in `infra/aws/server.yml`) may list, read and write `BUCKET/PREFIX/` only:
 no delete, no bucket admin, so the lake is append-only. boto, s3fs and DuckDB take its rotating credentials from the
 instance metadata service (IMDSv2, hop limit 2 so containers reach it). This machine uses the owner's `aws login`
-session, exported into one shell with `aws configure export-credentials --profile puckiq --format powershell`.
+session, exported into one shell with `aws configure export-credentials --profile puckiq --format powershell`
+(those credentials last about 15 minutes, so long copies go through the AWS CLI, which renews the session itself).
 
 **What exists (created by the project owner):** the bucket (versioned, lifecycle rule expiring `PREFIX/backups/`
 after 30 days), and a DNS A record for the domain pointing at the stack's Elastic IP.
 
 **From this machine, once (with the exported sign-in in the environment):**
 ```bash
-python -m puckiq.ops sync-lake --to s3://BUCKET/PREFIX        # copies the 2.8 GB lake; re-run to resume
+aws s3 sync lake s3://BUCKET/PREFIX --profile puckiq            # copies the 2.8 GB lake; re-run to resume
 PUCKIQ_LAKE_URL=s3://BUCKET/PREFIX python -m puckiq.ops backup  # live picks, models, app picks -> S3
 ```
 

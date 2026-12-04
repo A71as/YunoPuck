@@ -61,24 +61,28 @@ name.
 
 ## Step 3: Copy the data up from this PC
 
-Run these in PowerShell on this PC. The first command turns your `puckiq` sign-in into temporary credentials for this
-window only (they expire within hours and are never written to disk):
+Run these in PowerShell on this PC:
 
 ```powershell
 cd C:\Users\Atlas\Coding\SkateIQ
 ```
 
+Copy the 2.8 GB lake with the AWS CLI, which renews your sign-in by itself (if it stops halfway, run it again and it
+skips what is already there):
+
+```powershell
+aws s3 sync lake s3://BUCKET/lake --profile puckiq --region us-east-2 --only-show-errors
+```
+
+Then turn your sign-in into temporary credentials for this window only. They last about **15 minutes** and are never
+written to disk, so run the next command right after (rerun this line if it says the credentials expired):
+
 ```powershell
 aws configure export-credentials --profile puckiq --format powershell | ForEach-Object { Invoke-Expression $_ }; $env:AWS_REGION = "us-east-2"; $env:PYTHONPATH = "src;."
 ```
 
-Copy the 2.8 GB lake (if it stops halfway, run it again and it continues):
-
-```powershell
-.venv\Scripts\python -m puckiq.ops sync-lake --to s3://BUCKET/lake
-```
-
-Back up the things that can't be re-downloaded (live picks, trained models, the app's picks and grades):
+Back up the things that can't be re-downloaded (live picks, trained models, the app's picks and grades; a minute or
+two):
 
 ```powershell
 $env:PUCKIQ_LAKE_URL = "s3://BUCKET/lake"; .venv\Scripts\python -m puckiq.ops backup
