@@ -268,6 +268,14 @@ User: "the entire site palette should change". Test-first (tests/test_team_theme
 - Neutral theme (no team picked) is exactly tokens.css, pinned by a test. New tokens `--link` (links + focus ring) and `--head-top` (header gradient). The modal backdrop and the mobile `theme-color` follow the page color.
 - Evidence: full suite 440 passed, 1 skipped; ruff clean. Rebuilt the app container and checked NJD, DAL, BOS (Predictions) and SEA (Our Model) in the browser; meta theme-color = `#0A1C1C` = `--boards` on SEA; no console errors.
 
+### 2026-12-03 · D24 · AWS project checked: S3 lake in us-east-2, pipeline IAM user allowed
+
+User set up the AWS Agent Toolkit (AWS CLI profile `puckiq`, new AWS experience project, free plan, Region us-east-2).
+- Free plan: $100 credit, ends 2027-06-03 (`aws freetier get-account-plan-state`). The project must move to the paid plan before then or it is closed with the lake in it. Recorded in the droplet guide, step 2a.
+- `aws iam simulate-principal-policy` on the signed-in role, with `aws:RequestedRegion` set: in us-east-2, s3 CreateBucket / PutBucketPolicy / PutBucketVersioning / PutLifecycleConfiguration / PutObject / GetObject / ListBucket and iam CreateUser / CreateAccessKey / PutUserPolicy are all `allowed`; iam CreateGroup is `explicitDeny`. In us-east-1 every S3 action is `explicitDeny`. So the guide's plan (bucket, lifecycle, least-privilege IAM user with an access key, no console, no group) works, and only in us-east-2.
+- AWS's managed policies for projects (docs page scps-and-rcps-for-projects) also deny IAM login profiles and identity providers, and Glacier storage classes on the free plan. None is used.
+- Region switched to us-east-2 in `.env.example`, `infra/docker-compose.prod.yml` and the guide (commit 94004e0). Nothing was created in AWS.
+
 ### 2026-12-03 · D24 · Ready to move off this machine: backups, droplet stack, scripts (no accounts yet)
 
 User: "Let's assume the 1 droplet plan, continue with development". Docker isn't installed in this environment, so the stack is checked statically. It hasn't been started.

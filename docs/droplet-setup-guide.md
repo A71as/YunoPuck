@@ -37,11 +37,16 @@ pushes `puckiq-pipeline` to GitHub. That does **not** deploy anything: the old d
 
 ## Step 2: AWS (the S3 lake)
 
-### 2a. The account
-- [ ] Create an AWS account at aws.amazon.com, or sign in.
-- [ ] Turn on MFA for the root user (top right menu → Security credentials → Assign MFA device).
-- [ ] Set a budget alarm: Billing → Budgets → Create budget → "Zero spend" or a $5 monthly budget, alert to your email.
-- [ ] Use region **US East (Ohio), us-east-2** throughout (top right of the console). It is your AWS project's Region, and a new-experience project only allows resources there.
+### 2a. The project
+Your AWS project (new AWS experience, free plan) already exists and the AWS CLI is signed in to it as profile
+`puckiq`. Sign-in goes through your social provider, so protect that provider account with 2-step verification.
+- [ ] Confirm the Region in AWS Settings (settings.aws.com) → View all projects → Overview → Additional Info →
+      Region: it should say **US East (Ohio), us-east-2**. Use it throughout (top right of the console). The
+      project refuses S3 in any other Region (checked with the IAM policy simulator on 2026-12-03).
+- [ ] **The free plan ends on 2027-06-03, or sooner once its $100 credit is used up.** Before then, upgrade to the
+      paid plan in AWS Settings → Billing, or the project (and the lake in it) is closed. On the paid plan, set a
+      spend limit there (for example $5 a month). The lake is about 3 GB, so it costs cents a month.
+- [ ] Optional: Billing and Cost Management console → Budgets → a $5 monthly budget with an email alert.
 
 ### 2b. The bucket
 S3 → Create bucket:
@@ -66,7 +71,9 @@ IAM → Policies → Create policy → JSON tab:
       (3 places) with yours. Name it `puckiq-pipeline-lake`.
       It allows listing, reading and writing in that one folder only: no deleting, no other buckets.
 
-IAM → Users → Create user:
+IAM → Users → Create user. This is a machine identity for the droplet, not a person: people join a project as
+invited team members, and the project allows IAM users only without console access and outside groups (both are
+blocked by its managed policies), which is exactly what the pipeline needs.
 - [ ] Name `puckiq-pipeline`. Leave **"Provide user access to the AWS Management Console" unchecked**.
 - [ ] Permissions: "Attach policies directly" → `puckiq-pipeline-lake` only.
 - [ ] Open the user → Security credentials → Create access key → use case "Application running outside AWS".
