@@ -1,5 +1,5 @@
 """
-Database configuration and models for PuckIQ
+Database configuration and models for YunoPuck
 PostgreSQL + SQLAlchemy ORM
 """
 from sqlalchemy import create_engine, Column, Integer, String, Float, Boolean, DateTime, ForeignKey, Text
@@ -113,7 +113,7 @@ class Prediction(Base):
 
 
 class ModelPrediction(Base):
-    """Pre-game win probability from the trained PuckIQ model, exported by the pipeline
+    """Pre-game win probability from the trained YunoPuck model, exported by the pipeline
     (marts.forward_predictions). The web app serves these instead of LLM-generated numbers."""
     __tablename__ = "model_predictions"
 
@@ -133,7 +133,7 @@ class ModelSummary(Base):
     __tablename__ = "model_summary"
 
     id = Column(Integer, primary_key=True)
-    payload = Column(Text, nullable=False)              # JSON from puckiq.site_summary.build_summary
+    payload = Column(Text, nullable=False)              # JSON from yunopuck.site_summary.build_summary
     generated_at = Column(String(40), nullable=False)   # ISO timestamp from the payload
     exported_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -366,6 +366,6 @@ def update_accuracy_stats(db, user_id=None):
 
 
 if __name__ == "__main__":
-    print("🗄️  Initializing PuckIQ Database...")
+    print("🗄️  Initializing YunoPuck Database...")
     init_db()
     print("✅ Done!")

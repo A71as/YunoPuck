@@ -4,7 +4,7 @@ from pathlib import Path
 import duckdb
 import pytest
 
-REPO_DBT = Path(__file__).resolve().parent.parent / "dbt" / "puckiq"
+REPO_DBT = Path(__file__).resolve().parent.parent / "dbt" / "yunopuck"
 
 
 @pytest.fixture
@@ -57,7 +57,7 @@ def con():
 
 
 def test_descriptions_come_from_models_sources_and_seeds(dbt_dir):
-    from puckiq.docs import load_descriptions
+    from yunopuck.docs import load_descriptions
     d = load_descriptions(dbt_dir)
 
     assert d["fct_games"]["description"] == "One row per game."
@@ -67,19 +67,19 @@ def test_descriptions_come_from_models_sources_and_seeds(dbt_dir):
 
 
 def test_undocumented_lists_columns_without_a_description(dbt_dir, con):
-    from puckiq.docs import load_descriptions, undocumented
+    from yunopuck.docs import load_descriptions, undocumented
     assert undocumented(con, load_descriptions(dbt_dir)) == [
         "marts.fct_games.winner", "raw.play_by_play.game_id"]
 
 
 def test_undocumented_reports_a_table_missing_from_yaml(dbt_dir, con):
-    from puckiq.docs import load_descriptions, undocumented
+    from yunopuck.docs import load_descriptions, undocumented
     con.execute("create table marts.mystery (x int)")
     assert "marts.mystery.x" in undocumented(con, load_descriptions(dbt_dir))
 
 
 def test_render_has_every_table_column_type_and_description(dbt_dir, con):
-    from puckiq.docs import load_descriptions, render
+    from yunopuck.docs import load_descriptions, render
     md = render(con, load_descriptions(dbt_dir))
 
     assert "## raw" in md and "## marts" in md
@@ -91,6 +91,6 @@ def test_render_has_every_table_column_type_and_description(dbt_dir, con):
 
 def test_repo_yaml_documents_every_column_it_declares():
     """Every column listed in the project's dbt YAML has a description (the dictionary has no blanks)."""
-    from puckiq.docs import load_descriptions
+    from yunopuck.docs import load_descriptions
     blank = [f"{t}.{c}" for t, d in load_descriptions(REPO_DBT).items() for c, text in d["columns"].items() if not text]
     assert blank == []

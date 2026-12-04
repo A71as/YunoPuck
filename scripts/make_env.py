@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PLACEHOLDERS = {"", "your-jwt-secret-key-here"}
 GENERATORS = {
-    "PUCKIQ_DB_PASSWORD": lambda: secrets.token_urlsafe(32),
+    "YUNOPUCK_DB_PASSWORD": lambda: secrets.token_urlsafe(32),
     "AIRFLOW_DB_PASSWORD": lambda: secrets.token_urlsafe(32),
     "RUSTFS_ACCESS_KEY": lambda: secrets.token_urlsafe(24),
     "RUSTFS_SECRET_KEY": lambda: secrets.token_urlsafe(40),

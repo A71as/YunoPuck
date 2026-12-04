@@ -14,7 +14,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from puckiq.ml.winprob import LINEUP_FEATURES, game_table, model_features
+from yunopuck.ml.winprob import LINEUP_FEATURES, game_table, model_features
 
 
 def _season_of(day: pd.Timestamp) -> int:
@@ -27,7 +27,7 @@ def predict_upcoming(history: pd.DataFrame, upcoming: pd.DataFrame, model,
     """Home-win probabilities for upcoming games (one batch, each team at most once).
 
     A lineup-aware model (D21) also needs ``lineups``: tonight's (game_id, team, goalie_gsax, lineup_delta),
-    from ``puckiq.ml.lineup.projected_lineup_features``."""
+    from ``yunopuck.ml.lineup.projected_lineup_features``."""
     features = model_features(model)
     if set(LINEUP_FEATURES) & set(features) and lineups is None:
         raise ValueError("this model uses lineup features; pass tonight's projected lineups")

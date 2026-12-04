@@ -33,7 +33,7 @@ def synthetic_shots(n_per_season=4000, seasons=(20222023, 20232024, 20242025), s
 
 
 def test_train_and_evaluate_on_a_held_out_season():
-    from puckiq.ml.xg import train_and_evaluate
+    from yunopuck.ml.xg import train_and_evaluate
     shots = synthetic_shots()
 
     report = train_and_evaluate(shots, train_seasons=[20222023, 20232024], test_season=20242025)
@@ -47,7 +47,7 @@ def test_train_and_evaluate_on_a_held_out_season():
 
 
 def test_empty_net_shots_are_excluded():
-    from puckiq.ml.xg import train_and_evaluate
+    from yunopuck.ml.xg import train_and_evaluate
     shots = synthetic_shots()
 
     report = train_and_evaluate(shots, train_seasons=[20222023, 20232024], test_season=20242025)
@@ -56,13 +56,13 @@ def test_empty_net_shots_are_excluded():
 
 
 def test_test_season_never_leaks_into_training():
-    from puckiq.ml.xg import train_and_evaluate
+    from yunopuck.ml.xg import train_and_evaluate
     with pytest.raises(ValueError, match="test season"):
         train_and_evaluate(synthetic_shots(), train_seasons=[20232024, 20242025], test_season=20242025)
 
 
 def test_calibration_table_bins_predictions():
-    from puckiq.ml.xg import train_and_evaluate
+    from yunopuck.ml.xg import train_and_evaluate
     cal = train_and_evaluate(synthetic_shots(), [20222023, 20232024], 20242025)["calibration"]
 
     assert list(cal.columns) == ["bin", "n", "mean_predicted", "observed_rate"]
@@ -71,7 +71,7 @@ def test_calibration_table_bins_predictions():
 
 
 def test_metrics_by_strength_state():
-    from puckiq.ml.xg import train_and_evaluate
+    from yunopuck.ml.xg import train_and_evaluate
     by_strength = train_and_evaluate(synthetic_shots(), [20222023, 20232024], 20242025)["by_strength"]
     assert set(by_strength["strength_state"]) == {"5v5", "5v4", "4v5"}
     assert {"n", "goals", "xg"} <= set(by_strength.columns)
@@ -79,7 +79,7 @@ def test_metrics_by_strength_state():
 
 def test_save_report_writes_files_and_table(tmp_path):
     import duckdb
-    from puckiq.ml.xg import save_report, train_and_evaluate
+    from yunopuck.ml.xg import save_report, train_and_evaluate
     report = train_and_evaluate(synthetic_shots(), [20222023, 20232024], 20242025)
     con = duckdb.connect(str(tmp_path / "wh.duckdb"))
 
@@ -92,7 +92,7 @@ def test_save_report_writes_files_and_table(tmp_path):
 
 def test_features_load_from_the_mart(tmp_path):
     import duckdb
-    from puckiq.ml.xg import load_shots
+    from yunopuck.ml.xg import load_shots
     con = duckdb.connect(str(tmp_path / "wh.duckdb"))
     con.execute("create schema marts")
     con.execute("""create table marts.fct_shot_attempts as select * from (values

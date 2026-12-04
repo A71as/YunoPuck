@@ -1,9 +1,9 @@
-/* PuckIQ shared browser code: team theme picker and team logos.
-   window.PUCKIQ (set by base.html) = { teams: {abbrev: name}, themes: {abbrev: {bar, accent, ink}} } */
+/* YunoPuck shared browser code: team theme picker and team logos.
+   window.YUNOPUCK (set by base.html) = { teams: {abbrev: name}, themes: {abbrev: {bar, accent, ink}} } */
 (function () {
   "use strict";
-  var cfg = window.PUCKIQ || { teams: {}, themes: {} };
-  var KEY = "puckiq-team";
+  var cfg = window.YUNOPUCK || { teams: {}, themes: {} };
+  var KEY = "yunopuck-team";
 
   /* ---- team theme ---------------------------------------------------- */
   function applyTeam(abbrev) {
@@ -11,7 +11,7 @@
     else delete document.documentElement.dataset.team;
     try { abbrev ? localStorage.setItem(KEY, abbrev) : localStorage.removeItem(KEY); } catch (e) {}
     syncThemeColor();
-    document.dispatchEvent(new CustomEvent("puckiq:team", { detail: abbrev || null }));
+    document.dispatchEvent(new CustomEvent("yunopuck:team", { detail: abbrev || null }));
   }
 
   /* the browser's toolbar color (mobile) follows the team's page color */
@@ -54,7 +54,7 @@
     var px = size === 48 ? 56 : size;
     return '<span class="logo logo-' + size + '" data-abbrev="' + abbrev + '">' +
       '<img src="https://assets.nhle.com/logos/nhl/svg/' + abbrev + '_dark.svg" alt="' + alt + '" width="' + px +
-      '" height="' + px + '" loading="lazy" decoding="async" onerror="PuckIQ.logoFailed(this)"></span>';
+      '" height="' + px + '" loading="lazy" decoding="async" onerror="YunoPuck.logoFailed(this)"></span>';
   }
 
   function logoFailed(img) {
@@ -62,6 +62,6 @@
     if (box) box.innerHTML = badgeHtml(box.getAttribute("data-abbrev"));
   }
 
-  window.PuckIQ = { teamLogo: teamLogo, logoFailed: logoFailed, escapeHtml: escapeHtml, applyTeam: applyTeam,
+  window.YunoPuck = { teamLogo: teamLogo, logoFailed: logoFailed, escapeHtml: escapeHtml, applyTeam: applyTeam,
                     themes: cfg.themes, teams: cfg.teams };
 })();

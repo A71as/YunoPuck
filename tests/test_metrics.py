@@ -19,7 +19,7 @@ def make_warehouse(tmp_path):
 
 
 def test_metrics_markdown_contains_measured_counts(tmp_path):
-    from puckiq.metrics import collect, render
+    from yunopuck.metrics import collect, render
     con = make_warehouse(tmp_path)
     art = tmp_path / "artifacts" / "xg_test_20252026"
     art.mkdir(parents=True)
@@ -37,7 +37,7 @@ def test_metrics_markdown_contains_measured_counts(tmp_path):
 
 
 def test_missing_tables_are_reported_not_invented(tmp_path):
-    from puckiq.metrics import collect, render
+    from yunopuck.metrics import collect, render
     con = duckdb.connect(str(tmp_path / "empty.duckdb"))
 
     md = render(collect(con, tmp_path / "nothing", tests_passed=None))

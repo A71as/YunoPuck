@@ -1,13 +1,13 @@
-# Airflow image for the PuckIQ DAGs. Build context is the repo root (see infra/docker-compose.yml).
-# The repo itself is not copied in: Compose mounts it read-only at /opt/puckiq, so DAG and
+# Airflow image for the YunoPuck DAGs. Build context is the repo root (see infra/docker-compose.yml).
+# The repo itself is not copied in: Compose mounts it read-only at /opt/yunopuck, so DAG and
 # pipeline edits show up without a rebuild.
 FROM apache/airflow:3.4.0-python3.12
 
 USER root
-# dbt gets its own venv; /opt/puckiq-data is where the named data volume mounts. Creating it here,
+# dbt gets its own venv; /opt/yunopuck-data is where the named data volume mounts. Creating it here,
 # owned by the airflow user, makes a new volume start out writable by the tasks.
-RUN mkdir -p /opt/dbt-venv /opt/puckiq-data/warehouse /opt/puckiq-data/dbt \
-    && chown -R airflow:0 /opt/dbt-venv /opt/puckiq-data
+RUN mkdir -p /opt/dbt-venv /opt/yunopuck-data/warehouse /opt/yunopuck-data/dbt \
+    && chown -R airflow:0 /opt/dbt-venv /opt/yunopuck-data
 USER airflow
 
 COPY infra/airflow/requirements-dbt.txt infra/airflow/requirements-pipeline.txt /tmp/

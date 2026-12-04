@@ -47,7 +47,7 @@ load_dotenv()
 
 # Structured logging: one JSON object per line (LOG_FORMAT=text for colored console output)
 setup_logging(log_level=os.getenv("LOG_LEVEL", "INFO"))
-logger = logging.getLogger("puckiq.app")
+logger = logging.getLogger("yunopuck.app")
 
 # Configuration
 NHL_API_BASE = "https://api-web.nhle.com/v1"  # For schedules and live scores
@@ -387,7 +387,7 @@ def heuristic_probabilities(home_stats: Dict, away_stats: Dict) -> tuple:
 
 class MatchupAnalyzer:
     """Builds the narrative prompt for a matchup (planned Claude Haiku previews, T5.5).
-    Win probabilities never come from text: they come from the trained PuckIQ model (model_predictions)."""
+    Win probabilities never come from text: they come from the trained YunoPuck model (model_predictions)."""
 
     def __init__(self):
         self.fetcher = NHLDataFetcher()
@@ -541,7 +541,7 @@ def explain_prediction(home_team: str, away_team: str, home_prob: int, features:
     """Plain-language summary of the model inputs behind a prediction."""
     away_prob = 100 - home_prob
     lines = [
-        "**PuckIQ model**: logistic regression on pre-game Elo, team expected goals for and against, "
+        "**YunoPuck model**: logistic regression on pre-game Elo, team expected goals for and against, "
         "goal differential, form and rest. Trained on 2009-10 to 2024-25 and tested on 2025-26; "
         "see metrics.md for its accuracy.",
         "",
@@ -569,7 +569,7 @@ def explain_prediction(home_team: str, away_team: str, home_prob: int, features:
 
 @app.post("/api/analyze")
 async def analyze_matchup(request: dict):
-    """Serve the trained PuckIQ model's pre-game win probability for a game.
+    """Serve the trained YunoPuck model's pre-game win probability for a game.
 
     Predictions are made each morning by the pipeline (forecast step) and exported to model_predictions;
     this endpoint looks the game up by NHL game id, or by date and team names."""
@@ -605,7 +605,7 @@ async def analyze_matchup(request: dict):
             ).first()
         if row is None:
             raise HTTPException(status_code=404, detail=(
-                f"No PuckIQ prediction for {away_team} @ {home_team} on {game_date} yet. "
+                f"No YunoPuck prediction for {away_team} @ {home_team} on {game_date} yet. "
                 "The model predicts each day's games every morning (10:00 UTC)."))
 
         home_prob = int(round(row.home_win_prob * 100))
@@ -618,7 +618,7 @@ async def analyze_matchup(request: dict):
             "home_team": row.home_team, "away_team": row.away_team,
             "home_prob": home_prob, "away_prob": away_prob, "confidence": confidence,
             "analysis_text": text, "analysis": text,
-            "source": "puckiq-model", "model_version": row.model_version, "features": features,
+            "source": "yunopuck-model", "model_version": row.model_version, "features": features,
         }
         # record it for accuracy tracking (reconciled with the final score by the result scraper)
         stored = store_prediction(db, row.home_team, row.away_team, row.game_date,

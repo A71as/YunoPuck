@@ -6,9 +6,9 @@ Pipeline steps, as plain functions the Airflow DAGs call (and tests call directl
 Paths come from environment variables so the same code runs on Windows, in
 WSL under Airflow, and later on a server:
 
-    PUCKIQ_LAKE_URL      lake root (default: <repo>/lake; s3://... later)
-    PUCKIQ_WAREHOUSE     DuckDB file (default: <repo>/warehouse/puckiq.duckdb)
-    PUCKIQ_DBT           dbt executable (default: dbt)
+    YUNOPUCK_LAKE_URL      lake root (default: <repo>/lake; s3://... later)
+    YUNOPUCK_WAREHOUSE     DuckDB file (default: <repo>/warehouse/yunopuck.duckdb)
+    YUNOPUCK_DBT           dbt executable (default: dbt)
     DISCORD_WEBHOOK_URL  where failures are posted (optional)
 """
 import logging
@@ -21,12 +21,12 @@ from typing import Callable, Dict, Optional
 import duckdb
 import requests
 
-from puckiq.ingest import backfill_season
-from puckiq.ingest import land_snapshots as land_snapshots_into
-from puckiq.lake import Lake
-from puckiq.nhl import NHLClient
-from puckiq import quality as dq
-from puckiq.warehouse import Warehouse, tune
+from yunopuck.ingest import backfill_season
+from yunopuck.ingest import land_snapshots as land_snapshots_into
+from yunopuck.lake import Lake
+from yunopuck.nhl import NHLClient
+from yunopuck import quality as dq
+from yunopuck.warehouse import Warehouse, tune
 
 logger = logging.getLogger(__name__)
 
@@ -38,16 +38,16 @@ class DataQualityFailed(Exception):
 
 
 def lake_url() -> str:
-    return os.getenv("PUCKIQ_LAKE_URL", str(REPO / "lake"))
+    return os.getenv("YUNOPUCK_LAKE_URL", str(REPO / "lake"))
 
 
 def artifacts_dir() -> str:
-    """Trained models: PUCKIQ_ARTIFACTS (a data volume on the server, D24), else ml/artifacts in the repo."""
-    return os.getenv("PUCKIQ_ARTIFACTS", str(REPO / "ml" / "artifacts"))
+    """Trained models: YUNOPUCK_ARTIFACTS (a data volume on the server, D24), else ml/artifacts in the repo."""
+    return os.getenv("YUNOPUCK_ARTIFACTS", str(REPO / "ml" / "artifacts"))
 
 
 def warehouse_path() -> str:
-    return os.getenv("PUCKIQ_WAREHOUSE", str(REPO / "warehouse" / "puckiq.duckdb"))
+    return os.getenv("YUNOPUCK_WAREHOUSE", str(REPO / "warehouse" / "yunopuck.duckdb"))
 
 
 def current_season(today: Optional[date] = None) -> str:
@@ -86,7 +86,7 @@ class MoneyPuckIncomplete(Exception):
 
 def land_moneypuck(client=None, lake: Optional[Lake] = None, today: Optional[date] = None) -> Dict[str, int]:
     """Re-land the current season's MoneyPuck shots and team files (updated nightly); fail the task on errors."""
-    from puckiq.moneypuck import MoneyPuckClient, land_moneypuck as land_files
+    from yunopuck.moneypuck import MoneyPuckClient, land_moneypuck as land_files
     season = current_season(today)
     stats = land_files(client or MoneyPuckClient(), lake or Lake(lake_url()), [season], current=season)
     if stats["failed"]:
@@ -106,9 +106,9 @@ def load(warehouse: Optional[str] = None, lake: Optional[Lake] = None) -> Dict[s
 def dbt_build(run: Callable = subprocess.run, dbt: Optional[str] = None, project_dir: Optional[str] = None,
               warehouse: Optional[str] = None) -> None:
     """`dbt build` (models + tests) against the warehouse; raises if any model or test fails."""
-    project_dir = project_dir or str(REPO / "dbt" / "puckiq")
-    env = dict(os.environ, PUCKIQ_WAREHOUSE=warehouse or warehouse_path())
-    run([dbt or os.getenv("PUCKIQ_DBT", "dbt"), "build", "--project-dir", project_dir, "--profiles-dir", project_dir],
+    project_dir = project_dir or str(REPO / "dbt" / "yunopuck")
+    env = dict(os.environ, YUNOPUCK_WAREHOUSE=warehouse or warehouse_path())
+    run([dbt or os.getenv("YUNOPUCK_DBT", "dbt"), "build", "--project-dir", project_dir, "--profiles-dir", project_dir],
         env=env, check=True, cwd=project_dir)
 
 
@@ -134,16 +134,16 @@ def _latest(artifacts: str, pattern: str) -> Optional[Path]:
 
 def score(warehouse: Optional[str] = None, artifacts: Optional[str] = None) -> str:
     """Rescore every shot out-of-fold with the selected xG recipe (each season by a model trained only on
-    the seasons before it), into marts.shot_xg and marts.team_game_xg. XGBoost runs on PUCKIQ_XGB_DEVICE
+    the seasons before it), into marts.shot_xg and marts.team_game_xg. XGBoost runs on YUNOPUCK_XGB_DEVICE
     (default cpu; cuda where a GPU is available)."""
     import json
-    from puckiq.ml.score import recipe_from_metrics, score_out_of_fold
+    from yunopuck.ml.score import recipe_from_metrics, score_out_of_fold
     model_path = _latest(artifacts or artifacts_dir(), "xg_test_*/model.pkl")
     if model_path is None:
         logger.warning("No trained xG model yet; skipping shot scoring")
         return "skipped: no xG model"
     metrics = json.loads((model_path.parent / "metrics.json").read_text())
-    factory, window, version = recipe_from_metrics(metrics, device=os.getenv("PUCKIQ_XGB_DEVICE", "cpu"))
+    factory, window, version = recipe_from_metrics(metrics, device=os.getenv("YUNOPUCK_XGB_DEVICE", "cpu"))
     con = tune(duckdb.connect(warehouse or warehouse_path()))
     try:
         plan = score_out_of_fold(con, factory, window=window, model_version=version)
@@ -172,8 +172,8 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
              client: Optional[NHLClient] = None, today: Optional[date] = None) -> str:
     """Predict today's unplayed games with the latest win model and keep the first prediction (forward test)."""
     import joblib
-    from puckiq.ml.forward import predict_upcoming, record_predictions
-    from puckiq.ml.winprob import load_team_games
+    from yunopuck.ml.forward import predict_upcoming, record_predictions
+    from yunopuck.ml.winprob import load_team_games
     model_path = _latest(artifacts or artifacts_dir(), "winprob_test_*/model.pkl")
     if model_path is None:
         logger.warning("No trained win-probability model yet; skipping forecast")
@@ -186,7 +186,7 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     try:
         tonight = None
         if mode:   # D21: the early-afternoon pick assumes each team's last starter and lineup repeat
-            from puckiq.ml.lineup import load_inputs, tonights_lineups
+            from yunopuck.ml.lineup import load_inputs, tonights_lineups
             tonight = tonights_lineups(*load_inputs(con), upcoming)
         preds = predict_upcoming(load_team_games(con, lineups=mode), upcoming, joblib.load(model_path), lineups=tonight)
         new = record_predictions(con, preds, model_version=_model_version(model_path))
@@ -203,9 +203,9 @@ def repick(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     the update goes to marts.pick_updates. The forward test keeps scoring the early-afternoon pick."""
     import joblib
     import pandas as pd
-    from puckiq.ml.forward import game_time_updates, predict_upcoming, record_pick_updates
-    from puckiq.ml.lineup import load_inputs, tonights_lineups
-    from puckiq.ml.winprob import load_team_games
+    from yunopuck.ml.forward import game_time_updates, predict_upcoming, record_pick_updates
+    from yunopuck.ml.lineup import load_inputs, tonights_lineups
+    from yunopuck.ml.winprob import load_team_games
     model_path = _latest(artifacts or artifacts_dir(), "winprob_test_*/model.pkl")
     mode = _lineup_mode(model_path) if model_path else None
     if not mode:
@@ -239,8 +239,8 @@ def backtest(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
     import json
     import joblib
     import pandas as pd
-    from puckiq.ml.backtest import backtest_predictions, record_backtest
-    from puckiq.ml.winprob import load_team_games
+    from yunopuck.ml.backtest import backtest_predictions, record_backtest
+    from yunopuck.ml.winprob import load_team_games
     model_path = _latest(artifacts or artifacts_dir(), "winprob_test_*/model.pkl")
     if model_path is None:
         logger.warning("No trained win-probability model yet; skipping backtest")
@@ -263,7 +263,7 @@ def backtest(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
 def backup() -> str:
     """D24: copy what the lake can't rebuild (live picks, models, the app's picks) into the lake's backups/."""
     import sys
-    from puckiq import ops
+    from yunopuck import ops
     if str(REPO) not in sys.path:
         sys.path.append(str(REPO))
     import database
@@ -273,8 +273,8 @@ def backup() -> str:
 
 
 def model_summary_path() -> str:
-    """PUCKIQ_MODEL_SUMMARY, else next to the warehouse file (in Compose the repo is read-only)."""
-    return os.getenv("PUCKIQ_MODEL_SUMMARY") or str(Path(warehouse_path()).parent / "model_summary.json")
+    """YUNOPUCK_MODEL_SUMMARY, else next to the warehouse file (in Compose the repo is read-only)."""
+    return os.getenv("YUNOPUCK_MODEL_SUMMARY") or str(Path(warehouse_path()).parent / "model_summary.json")
 
 
 def export_model_summary(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
@@ -283,7 +283,7 @@ def export_model_summary(warehouse: Optional[str] = None, artifacts: Optional[st
     database's model_summary table (replaced on every run), plus the JSON file as a fallback."""
     import json
     import sys
-    from puckiq.site_summary import build_summary, write_summary
+    from yunopuck.site_summary import build_summary, write_summary
     con = duckdb.connect(warehouse or warehouse_path(), read_only=True)
     try:
         summary = build_summary(con, artifacts or artifacts_dir())
@@ -401,7 +401,7 @@ def notify_failure(context: dict, webhook: Optional[str] = None, post: Callable 
         return False
     ti = context.get("task_instance")
     lines = [
-        f"**PuckIQ pipeline failure**: `{context['dag'].dag_id}` / `{getattr(ti, 'task_id', '?')}`",
+        f"**YunoPuck pipeline failure**: `{context['dag'].dag_id}` / `{getattr(ti, 'task_id', '?')}`",
         f"run: {context.get('logical_date', '?')}, try {getattr(ti, 'try_number', '?')}",
         f"error: {context.get('exception', 'unknown')}",
     ]

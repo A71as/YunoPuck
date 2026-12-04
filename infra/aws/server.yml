@@ -1,4 +1,4 @@
-# PuckIQ's server (D25): one EC2 instance that runs infra/docker-compose.prod.yml. Create or update it with
+# YunoPuck's server (D25): one EC2 instance that runs infra/docker-compose.prod.yml. Create or update it with
 #
 #   aws cloudformation deploy --stack-name puckiq-server --template-file infra/aws/server.yml \
 #     --capabilities CAPABILITY_IAM --parameter-overrides LakeBucket=<bucket> --region us-east-2 --profile puckiq
@@ -10,7 +10,7 @@
 # Plain YAML (Fn::Sub, Ref) without ! tags, so tests/test_compose_prod.py can read it with yaml.safe_load.
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  PuckIQ server (D25): one EC2 instance running the Airflow + DuckDB + app stack, an IAM role for the S3 lake
+  YunoPuck server (D25): one EC2 instance running the Airflow + DuckDB + app stack, an IAM role for the S3 lake
   (no access keys), Session Manager instead of SSH, HTTPS only, and a fixed Elastic IP.
 
 Parameters:
@@ -52,7 +52,7 @@ Resources:
   ServerRole:
     Type: AWS::IAM::Role
     Properties:
-      Description: PuckIQ server - the S3 lake prefix (list, read, write; no delete) and Session Manager.
+      Description: YunoPuck server - the S3 lake prefix (list, read, write; no delete) and Session Manager.
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -83,7 +83,7 @@ Resources:
                 Resource:
                   Fn::Sub: "arn:${AWS::Partition}:s3:::${LakeBucket}/${LakePrefix}/*"
       Tags:
-        - {Key: project, Value: puckiq}
+        - {Key: project, Value: yunopuck}
 
   ServerInstanceProfile:
     Type: AWS::IAM::InstanceProfile
@@ -94,12 +94,12 @@ Resources:
   ServerSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: PuckIQ server - HTTPS (and HTTP for the certificate and the redirect) only. No SSH.
+      GroupDescription: YunoPuck server - HTTPS (and HTTP for the certificate and the redirect) only. No SSH.
       SecurityGroupIngress:
         - {IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP (Caddy redirects)}
         - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS}
       Tags:
-        - {Key: project, Value: puckiq}
+        - {Key: project, Value: yunopuck}
 
   ServerLaunchTemplate:
     Type: AWS::EC2::LaunchTemplate
@@ -132,27 +132,27 @@ Resources:
           - ResourceType: instance
             Tags:
               - {Key: Name, Value: puckiq-server}
-              - {Key: project, Value: puckiq}
+              - {Key: project, Value: yunopuck}
           - ResourceType: volume
             Tags:
-              - {Key: project, Value: puckiq}
+              - {Key: project, Value: yunopuck}
         UserData:
           Fn::Base64:
             Fn::Sub: |
               #!/bin/bash
               # First launch only: clone the repo and prepare the server. Starting the stack waits for a person
-              # (the domain goes in .env first). Log: /var/log/puckiq-bootstrap.log
+              # (the domain goes in .env first). Log: /var/log/yunopuck-bootstrap.log
               set -euo pipefail
-              exec >> /var/log/puckiq-bootstrap.log 2>&1
+              exec >> /var/log/yunopuck-bootstrap.log 2>&1
               apt-get update
               apt-get install -y git
-              if [ ! -d /opt/puckiq/.git ]; then
-                git clone ${RepoUrl} /opt/puckiq
+              if [ ! -d /opt/yunopuck/.git ]; then
+                git clone ${RepoUrl} /opt/yunopuck
               fi
-              cd /opt/puckiq
+              cd /opt/yunopuck
               git checkout ${Branch}
-              PUCKIQ_LAKE_URL=s3://${LakeBucket}/${LakePrefix} bash infra/bootstrap-server.sh
-              echo "PuckIQ bootstrap finished"
+              YUNOPUCK_LAKE_URL=s3://${LakeBucket}/${LakePrefix} bash infra/bootstrap-server.sh
+              echo "YunoPuck bootstrap finished"
 
   Server:
     Type: AWS::EC2::Instance
@@ -170,7 +170,7 @@ Resources:
       InstanceId:
         Ref: Server
       Tags:
-        - {Key: project, Value: puckiq}
+        - {Key: project, Value: yunopuck}
 
 Outputs:
   PublicIp:

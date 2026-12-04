@@ -57,7 +57,7 @@ def warehouse(tmp_path):
 
 
 def build(warehouse, artifacts):
-    from puckiq.site_summary import build_summary
+    from yunopuck.site_summary import build_summary
     con = duckdb.connect(warehouse, read_only=True)
     try:
         return build_summary(con, artifacts)
@@ -111,9 +111,9 @@ def test_missing_artifacts_leave_the_model_sections_empty(warehouse, tmp_path):
 
 
 def test_pipeline_step_writes_the_summary_file(warehouse, artifacts, tmp_path, monkeypatch):
-    from puckiq import pipeline
+    from yunopuck import pipeline
     out = tmp_path / "site" / "model_summary.json"
-    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(out))
+    monkeypatch.setenv("YUNOPUCK_MODEL_SUMMARY", str(out))
     pipeline.export_model_summary(warehouse=warehouse, artifacts=str(artifacts))
     written = json.loads(out.read_text(encoding="utf-8"))
     assert written["xg"]["log_loss"] == XG["log_loss"] and "generated_at" in written
@@ -126,19 +126,19 @@ def test_always_home_baseline_is_measured_on_the_test_season(warehouse, artifact
 
 
 def test_summary_defaults_next_to_the_warehouse(tmp_path, monkeypatch):
-    """The Compose stack mounts the repo read-only and keeps the warehouse in a volume (PUCKIQ_WAREHOUSE),
+    """The Compose stack mounts the repo read-only and keeps the warehouse in a volume (YUNOPUCK_WAREHOUSE),
     so the summary must default to the warehouse's folder, not <repo>/warehouse."""
     import site_pages
-    from puckiq import pipeline
+    from yunopuck import pipeline
 
-    monkeypatch.delenv("PUCKIQ_MODEL_SUMMARY", raising=False)
-    monkeypatch.setenv("PUCKIQ_WAREHOUSE", str(tmp_path / "data" / "puckiq.duckdb"))
+    monkeypatch.delenv("YUNOPUCK_MODEL_SUMMARY", raising=False)
+    monkeypatch.setenv("YUNOPUCK_WAREHOUSE", str(tmp_path / "data" / "yunopuck.duckdb"))
     expected = str(tmp_path / "data" / "model_summary.json")
     assert pipeline.model_summary_path() == expected
     assert str(site_pages.summary_path()) == expected
-    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", "")          # an empty line copied from .env.example
+    monkeypatch.setenv("YUNOPUCK_MODEL_SUMMARY", "")          # an empty line copied from .env.example
     assert pipeline.model_summary_path() == expected
-    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(tmp_path / "elsewhere.json"))
+    monkeypatch.setenv("YUNOPUCK_MODEL_SUMMARY", str(tmp_path / "elsewhere.json"))
     assert pipeline.model_summary_path() == str(tmp_path / "elsewhere.json")
     assert str(site_pages.summary_path()) == str(tmp_path / "elsewhere.json")
 
@@ -156,8 +156,8 @@ def test_pipeline_step_also_serves_the_summary_in_the_app_database(warehouse, ar
     """T4.5 / decision Q6: the app reads a served table, not a file the Docker image doesn't contain.
     Re-running the step replaces the one row (idempotent)."""
     import database
-    from puckiq import pipeline
-    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(tmp_path / "model_summary.json"))
+    from yunopuck import pipeline
+    monkeypatch.setenv("YUNOPUCK_MODEL_SUMMARY", str(tmp_path / "model_summary.json"))
     Session = _app_db(tmp_path)
     pipeline.export_model_summary(warehouse=warehouse, artifacts=str(artifacts), session_factory=Session)
     pipeline.export_model_summary(warehouse=warehouse, artifacts=str(artifacts), session_factory=Session)

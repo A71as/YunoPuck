@@ -9,7 +9,7 @@ from test_winprob import synthetic_games
 
 @pytest.fixture
 def setup(tmp_path):
-    from puckiq.ml.winprob import train_and_evaluate
+    from yunopuck.ml.winprob import train_and_evaluate
     history = synthetic_games(seasons=(20232024, 20242025, 20252026))
     model = train_and_evaluate(history, [20232024, 20242025], 20252026)["model"]
     con = duckdb.connect(str(tmp_path / "wh.duckdb"))
@@ -24,7 +24,7 @@ def setup(tmp_path):
 
 
 def test_predicts_upcoming_games_from_history_only(setup):
-    from puckiq.ml.forward import predict_upcoming
+    from yunopuck.ml.forward import predict_upcoming
     con, model, history, upcoming = setup
 
     preds = predict_upcoming(history, upcoming, model)
@@ -34,7 +34,7 @@ def test_predicts_upcoming_games_from_history_only(setup):
 
 
 def test_first_prediction_is_kept(setup):
-    from puckiq.ml.forward import predict_upcoming, record_predictions
+    from yunopuck.ml.forward import predict_upcoming, record_predictions
     con, model, history, upcoming = setup
     preds = predict_upcoming(history, upcoming, model)
 
@@ -48,7 +48,7 @@ def test_first_prediction_is_kept(setup):
 
 def test_recorded_predictions_keep_the_model_inputs(setup):
     import json
-    from puckiq.ml.forward import predict_upcoming, record_predictions
+    from yunopuck.ml.forward import predict_upcoming, record_predictions
     con, model, history, upcoming = setup
     record_predictions(con, predict_upcoming(history, upcoming, model), model_version="v1")
 
@@ -57,7 +57,7 @@ def test_recorded_predictions_keep_the_model_inputs(setup):
 
 
 def test_forward_scorecard_uses_final_results(setup):
-    from puckiq.ml.forward import forward_scorecard, record_predictions
+    from yunopuck.ml.forward import forward_scorecard, record_predictions
     con, model, history, upcoming = setup
     preds = upcoming.assign(home_win_prob=[0.7, 0.4])
     record_predictions(con, preds, model_version="v1")
@@ -71,7 +71,7 @@ def test_forward_scorecard_uses_final_results(setup):
 
 
 def test_scorecard_with_nothing_final_yet(setup):
-    from puckiq.ml.forward import forward_scorecard, record_predictions
+    from yunopuck.ml.forward import forward_scorecard, record_predictions
     con, model, history, upcoming = setup
     record_predictions(con, upcoming.assign(home_win_prob=[0.6, 0.5]), model_version="v1")
     con.execute("create table marts.fct_games (game_id bigint, winner varchar)")
@@ -84,8 +84,8 @@ def test_a_lineup_model_predicts_with_tonights_projected_lineup(setup):
     import json
 
     import numpy as np
-    from puckiq.ml.forward import predict_upcoming
-    from puckiq.ml.winprob import FEATURES, LINEUP_FEATURES, train_and_evaluate
+    from yunopuck.ml.forward import predict_upcoming
+    from yunopuck.ml.winprob import FEATURES, LINEUP_FEATURES, train_and_evaluate
     con, _, history, upcoming = setup
     rng = np.random.default_rng(0)
     history = history.assign(goalie_gsax=rng.normal(0, 1, len(history)), lineup_delta=rng.normal(0, .1, len(history)))
@@ -104,7 +104,7 @@ def test_a_lineup_model_predicts_with_tonights_projected_lineup(setup):
 
 
 def test_a_game_time_update_is_kept_only_when_the_pick_moves():
-    from puckiq.ml.forward import pick_updates
+    from yunopuck.ml.forward import pick_updates
     first = pd.DataFrame({"game_id": [1, 2, 3], "home_win_prob": [0.55, 0.60, 0.51]})
     new = pd.DataFrame({"game_id": [1, 2, 3], "home_win_prob": [0.56, 0.52, 0.49], "features": ["{}"] * 3})
     up = pick_updates(first, new, min_change=0.02).set_index("game_id")
@@ -114,7 +114,7 @@ def test_a_game_time_update_is_kept_only_when_the_pick_moves():
 
 def test_only_roster_changes_trigger_a_game_time_update():
     """A pick made by an older model differs from today's model anyway; that is not a game-time decision."""
-    from puckiq.ml.forward import game_time_updates
+    from yunopuck.ml.forward import game_time_updates
     first = pd.DataFrame({"game_id": [1, 2], "home_win_prob": [0.70, 0.55]})              # stored early-afternoon picks
     projected = pd.DataFrame({"game_id": [1, 2], "home_win_prob": [0.60, 0.55], "features": ["{}"] * 2})
     roster = pd.DataFrame({"game_id": [1, 2], "home_win_prob": [0.60, 0.47], "features": ["{}"] * 2})

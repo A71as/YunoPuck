@@ -1,8 +1,8 @@
 """
 Score every shot attempt with an xG model and total it per team per game.
 
-    python -m puckiq.ml.score --model ml/artifacts/xg_test_20252026/model.pkl   # one model for every shot
-    python -m puckiq.ml.score --out-of-fold                                     # season-forward (no leakage)
+    python -m yunopuck.ml.score --model ml/artifacts/xg_test_20252026/model.pkl   # one model for every shot
+    python -m yunopuck.ml.score --out-of-fold                                     # season-forward (no leakage)
 
 Writes ``marts.shot_xg`` (one row per non-empty-net attempt) and
 ``marts.team_game_xg`` (two mirrored rows per game: xG for and against).
@@ -18,7 +18,7 @@ from typing import Dict, List
 import duckdb
 import pandas as pd
 
-from puckiq.ml.xg import ALL_FEATURES, Factory, _prepare, recent
+from yunopuck.ml.xg import ALL_FEATURES, Factory, _prepare, recent
 
 FEATURES = ALL_FEATURES
 XG_FIRST_SEASON = 20092010  # shot coordinates exist from here on (D18)
@@ -90,7 +90,7 @@ def score_out_of_fold(con: duckdb.DuckDBPyConnection, factory: Factory, window: 
 def recipe_from_metrics(metrics: dict, device: str = "cpu"):
     """(factory, window, version) for the xG model described by a saved metrics.json."""
     import re
-    from puckiq.ml.xg import logistic_factory, xgb_factory
+    from yunopuck.ml.xg import logistic_factory, xgb_factory
     hit = re.match(r"xgb_d(\d+)_lr([\d.]+)_n(\d+)", metrics["model_type"])
     factory = xgb_factory(int(hit[1]), float(hit[2]), int(hit[3]), device=device) if hit else logistic_factory()
     window = metrics.get("train_window") or 3
@@ -100,13 +100,13 @@ def recipe_from_metrics(metrics: dict, device: str = "cpu"):
 def main(argv=None):
     import joblib
     parser = argparse.ArgumentParser(description="Score shots with an xG model")
-    parser.add_argument("--model", help="path to model.pkl from python -m puckiq.ml.xg")
+    parser.add_argument("--model", help="path to model.pkl from python -m yunopuck.ml.xg")
     parser.add_argument("--out-of-fold", action="store_true",
                         help="season-forward scoring with the selected xG recipe (no leakage into win-model features)")
     parser.add_argument("--metrics", default="ml/artifacts/xg_test_20252026/metrics.json",
                         help="xG metrics.json whose selected model type and window define the out-of-fold recipe")
     parser.add_argument("--device", default="cuda")
-    parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
+    parser.add_argument("--warehouse", default=os.getenv("YUNOPUCK_WAREHOUSE", "warehouse/yunopuck.duckdb"))
     args = parser.parse_args(argv)
     con = duckdb.connect(args.warehouse)
     try:

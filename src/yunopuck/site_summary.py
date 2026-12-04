@@ -15,7 +15,7 @@ from typing import Optional
 
 import duckdb
 
-from puckiq.metrics import collect
+from yunopuck.metrics import collect
 
 
 def _calibration(artifact_dir: Path) -> list:

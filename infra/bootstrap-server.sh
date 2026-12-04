@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# One-time setup of a fresh Ubuntu 24.04 server for PuckIQ (D24, D25). The EC2 server's user data runs it at first
+# One-time setup of a fresh Ubuntu 24.04 server for YunoPuck (D24, D25). The EC2 server's user data runs it at first
 # launch (infra/aws/server.yml); by hand it is, as root:
 #
-#   git clone https://github.com/A71as/SkateIQ.git /opt/puckiq && cd /opt/puckiq && git checkout <branch>
-#   PUCKIQ_LAKE_URL=s3://bucket/prefix bash infra/bootstrap-server.sh
+#   git clone https://github.com/A71as/SkateIQ.git /opt/yunopuck && cd /opt/yunopuck && git checkout <branch>
+#   YUNOPUCK_LAKE_URL=s3://bucket/prefix bash infra/bootstrap-server.sh
 #
 # Installs Docker and Compose from Ubuntu's own packages, opens 80/443 in the host firewall, adds swap on small
 # servers and creates .env with random internal secrets (and the lake URL, when given). It does not start anything:
@@ -32,8 +32,8 @@ if [ ! -f .env ]; then
   python3 scripts/make_env.py      # random internal secrets, written to .env and never printed
   chmod 600 .env
 fi
-if [ -n "${PUCKIQ_LAKE_URL:-}" ]; then
-  sed -i "s|^PUCKIQ_LAKE_URL=.*|PUCKIQ_LAKE_URL=${PUCKIQ_LAKE_URL}|" .env
+if [ -n "${YUNOPUCK_LAKE_URL:-}" ]; then
+  sed -i "s|^YUNOPUCK_LAKE_URL=.*|YUNOPUCK_LAKE_URL=${YUNOPUCK_LAKE_URL}|" .env
 fi
-echo "Now edit .env: PUCKIQ_DOMAIN (and DISCORD_WEBHOOK_URL), and PUCKIQ_LAKE_URL if it is still empty."
+echo "Now edit .env: YUNOPUCK_DOMAIN (and DISCORD_WEBHOOK_URL), and YUNOPUCK_LAKE_URL if it is still empty."
 echo "Then: bash infra/first-boot.sh"

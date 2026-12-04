@@ -2,7 +2,7 @@
 Early-afternoon picks (D21): at noon ET, before the first puck drop, predict today's games with the
 live win model and keep the first prediction per game (the forward test), then put them in the app database.
 The lineup-aware model assumes each team's last starting goalie and dressed skaters repeat (projected lineup);
-``puckiq_game_time`` updates a pick if tonight's roster says otherwise.
+``yunopuck_game_time`` updates a pick if tonight's roster says otherwise.
 """
 import sys
 
@@ -18,10 +18,10 @@ try:  # Airflow 3
 except ImportError:  # Airflow 2
     from airflow.decorators import dag, task
 
-from puckiq import pipeline  # noqa: E402
+from yunopuck import pipeline  # noqa: E402
 
 DEFAULT_ARGS = {
-    "owner": "puckiq",
+    "owner": "yunopuck",
     "retries": 1,
     "retry_delay": timedelta(minutes=10),
     "on_failure_callback": pipeline.notify_failure,
@@ -29,16 +29,16 @@ DEFAULT_ARGS = {
 
 
 @dag(
-    dag_id="puckiq_picks",
+    dag_id="yunopuck_picks",
     description="Early-afternoon picks from the projected starter and lineup (forward test)",
     schedule="0 12 * * *",            # noon ET all year (17:00 UTC in winter, 16:00 in summer)
     start_date=pendulum.datetime(2026, 12, 1, tz="America/New_York"),   # cron runs on Eastern wall-clock time
     catchup=False,
     max_active_runs=1,                # DuckDB has one writer
     default_args=DEFAULT_ARGS,
-    tags=["puckiq"],
+    tags=["yunopuck"],
 )
-def puckiq_picks():
+def yunopuck_picks():
     @task
     def forecast() -> str:
         return pipeline.forecast()   # first prediction per upcoming game is kept
@@ -54,4 +54,4 @@ def puckiq_picks():
     forecast() >> export_predictions() >> backup()
 
 
-puckiq_picks()
+yunopuck_picks()

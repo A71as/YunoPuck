@@ -1,4 +1,4 @@
-/* PuckIQ: shared layout and components. Tokens live in tokens.css.
+/* YunoPuck: shared layout and components. Tokens live in tokens.css.
    Rules (good-css + web interface guidelines, pinned in tests/test_site_frontend_rules.py):
    - every :hover sits in @media (hover: hover) and (pointer: fine); every pressable thing has :active
    - anything that moves animates only inside @media (prefers-reduced-motion: no-preference)

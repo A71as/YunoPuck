@@ -12,7 +12,7 @@ def land(lake, game_id, **overrides):
 
 
 def warehouse(tmp_path, lake, name="wh.duckdb"):
-    from puckiq.warehouse import Warehouse
+    from yunopuck.warehouse import Warehouse
     wh = Warehouse(str(tmp_path / name), lake)
     wh.setup()
     return wh
@@ -110,7 +110,7 @@ def test_rebuild_reloads_the_lake_but_keeps_the_forward_test(tmp_path, lake):
     """`rebuild` recreates everything derivable from the lake, but forward predictions (made before the
     games, so they can't be regenerated) and the model-metrics log survive it."""
     import duckdb
-    from puckiq.warehouse import rebuild
+    from yunopuck.warehouse import rebuild
     for i in IDS:
         land(lake, i)
     path = str(tmp_path / "wh.duckdb")
@@ -131,7 +131,7 @@ def test_rebuild_reloads_the_lake_but_keeps_the_forward_test(tmp_path, lake):
 
 
 def test_rebuild_without_an_existing_warehouse(tmp_path, lake):
-    from puckiq.warehouse import rebuild
+    from yunopuck.warehouse import rebuild
     land(lake, IDS[0])
     assert rebuild(str(tmp_path / "new.duckdb"), lake) == {"loaded": 1, "skipped": 0, "kept": {}}
 
@@ -139,7 +139,7 @@ def test_rebuild_without_an_existing_warehouse(tmp_path, lake):
 def test_a_failed_rebuild_leaves_the_old_warehouse_intact(tmp_path, lake):
     import duckdb
     import pytest
-    from puckiq.warehouse import rebuild
+    from yunopuck.warehouse import rebuild
     land(lake, IDS[0])
     path = str(tmp_path / "wh.duckdb")
     wh = warehouse(tmp_path, lake)

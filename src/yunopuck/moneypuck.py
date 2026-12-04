@@ -1,8 +1,8 @@
 """
 Land MoneyPuck's season files in the lake, validated, then check their player ids against ``dim_players``.
 
-    python -m puckiq.moneypuck land [--first 20072008] [--last 20252026] [--current 20262027] [--force]
-    python -m puckiq.moneypuck check-ids [--first 20072008] [--last 20262027]
+    python -m yunopuck.moneypuck land [--first 20072008] [--last 20252026] [--current 20262027] [--force]
+    python -m yunopuck.moneypuck check-ids [--first 20072008] [--last 20262027]
 
 Data from MoneyPuck.com (https://moneypuck.com/data.htm): free for non-commercial use, and MoneyPuck.com
 must be credited wherever anything built from it is shown. Only files listed on that page are downloaded,
@@ -26,8 +26,8 @@ from datetime import datetime, timezone
 from typing import Callable, Dict, Iterable, List
 
 from api_utils import fetch_bytes
-from puckiq.ingest import history_seasons
-from puckiq.lake import Lake
+from yunopuck.ingest import history_seasons
+from yunopuck.lake import Lake
 
 logger = logging.getLogger(__name__)
 
@@ -213,9 +213,9 @@ def check_player_ids(lake: Lake, warehouse: str, seasons: List[str]) -> Dict[str
 # ---- CLI ----------------------------------------------------------------
 
 def main(argv=None):
-    from puckiq.pipeline import current_season, warehouse_path
+    from yunopuck.pipeline import current_season, warehouse_path
     parser = argparse.ArgumentParser(description="Land MoneyPuck files (data from MoneyPuck.com)")
-    parser.add_argument("--lake", default=os.getenv("PUCKIQ_LAKE_URL", "lake"))
+    parser.add_argument("--lake", default=os.getenv("YUNOPUCK_LAKE_URL", "lake"))
     sub = parser.add_subparsers(dest="command", required=True)
     land = sub.add_parser("land", help="land shots and team files for a range of seasons")
     land.add_argument("--first", default=SHOTS_FIRST_SEASON)

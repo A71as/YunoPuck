@@ -10,13 +10,13 @@ IDS = [2024020001, 2024020002, 2024020003]
 
 
 def client_for(games, fail=None):
-    from puckiq.nhl import NHLClient
+    from yunopuck.nhl import NHLClient
     fake = FakeNHL(games, fail)
     return NHLClient(fetch=fake, min_interval=0), fake
 
 
 def test_history_seasons_from_2005_skipping_2020_21():
-    from puckiq.ingest import history_seasons
+    from yunopuck.ingest import history_seasons
     seasons = history_seasons("20052006", "20252026", skip=["20202021"])
 
     assert seasons[0] == "20052006" and seasons[-1] == "20252026"
@@ -54,7 +54,7 @@ def test_key_layout_is_deterministic(lake):
 
 
 def test_land_game_writes_raw_json_once(lake):
-    from puckiq.ingest import land_game
+    from yunopuck.ingest import land_game
     client, fake = client_for({IDS[0]: pbp_for(IDS[0], season=20242025)})
 
     assert land_game(client, lake, SEASON, IDS[0]) == "landed"
@@ -66,7 +66,7 @@ def test_land_game_writes_raw_json_once(lake):
 
 
 def test_force_overwrites_the_same_key(lake):
-    from puckiq.ingest import land_game
+    from yunopuck.ingest import land_game
     client, _ = client_for({IDS[0]: pbp_for(IDS[0], season=20242025, gameState="FINAL")})
     land_game(client, lake, SEASON, IDS[0])
 
@@ -75,7 +75,7 @@ def test_force_overwrites_the_same_key(lake):
 
 
 def test_malformed_payload_is_not_landed(lake):
-    from puckiq.ingest import land_game
+    from yunopuck.ingest import land_game
     client, _ = client_for({IDS[0]: pbp_for(IDS[0], plays=None)})
 
     with pytest.raises(Exception):
@@ -84,7 +84,7 @@ def test_malformed_payload_is_not_landed(lake):
 
 
 def test_backfill_lands_a_season_and_stops_after_missing_games(lake):
-    from puckiq.ingest import backfill_season
+    from yunopuck.ingest import backfill_season
     client, _ = client_for({i: pbp_for(i, season=20242025) for i in IDS})
 
     stats = backfill_season(client, lake, SEASON, stop_after_missing=2)
@@ -94,7 +94,7 @@ def test_backfill_lands_a_season_and_stops_after_missing_games(lake):
 
 
 def test_backfill_resumes_without_refetching(lake):
-    from puckiq.ingest import backfill_season
+    from yunopuck.ingest import backfill_season
     client, fake = client_for({i: pbp_for(i, season=20242025) for i in IDS})
     backfill_season(client, lake, SEASON, stop_after_missing=2)
     calls_first_run = len(fake.calls)
@@ -106,7 +106,7 @@ def test_backfill_resumes_without_refetching(lake):
 
 
 def test_unfinished_games_are_not_landed(lake):
-    from puckiq.ingest import land_game
+    from yunopuck.ingest import land_game
     client, _ = client_for({IDS[0]: pbp_for(IDS[0], season=20242025, gameState="FUT", plays=[])})
 
     assert land_game(client, lake, SEASON, IDS[0]) == "not_final"
@@ -114,7 +114,7 @@ def test_unfinished_games_are_not_landed(lake):
 
 
 def test_backfill_stops_after_a_run_of_unplayed_games(lake):
-    from puckiq.ingest import backfill_season
+    from yunopuck.ingest import backfill_season
     games = {i: pbp_for(i, season=20242025) for i in IDS}                       # played
     games.update({2024020000 + n: pbp_for(2024020000 + n, season=20242025, gameState="FUT", plays=[])
                   for n in range(4, 30)})                                      # scheduled, not played
@@ -127,7 +127,7 @@ def test_backfill_stops_after_a_run_of_unplayed_games(lake):
 
 
 def test_backfill_journals_failures_and_keeps_going(lake):
-    from puckiq.ingest import backfill_season
+    from yunopuck.ingest import backfill_season
     client, _ = client_for({i: pbp_for(i, season=20242025) for i in IDS}, fail={IDS[1]: http_error(500)})
 
     stats = backfill_season(client, lake, SEASON, stop_after_missing=2)

@@ -43,7 +43,7 @@ class FakeNHL:
 
 @pytest.fixture
 def lake(tmp_path):
-    from puckiq.lake import Lake
+    from yunopuck.lake import Lake
     return Lake(str(tmp_path / "lake"))
 
 

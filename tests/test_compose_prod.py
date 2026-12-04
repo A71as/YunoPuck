@@ -10,8 +10,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PROD = ROOT / "infra" / "docker-compose.prod.yml"
-SECRETS = {"PUCKIQ_DB_PASSWORD", "AIRFLOW_DB_PASSWORD", "AIRFLOW_FERNET_KEY", "AIRFLOW_JWT_SECRET", "JWT_SECRET_KEY",
-           "PUCKIQ_LAKE_URL", "PUCKIQ_DOMAIN"}
+SECRETS = {"YUNOPUCK_DB_PASSWORD", "AIRFLOW_DB_PASSWORD", "AIRFLOW_FERNET_KEY", "AIRFLOW_JWT_SECRET", "JWT_SECRET_KEY",
+           "YUNOPUCK_LAKE_URL", "YUNOPUCK_DOMAIN"}
 AIRFLOW = ["airflow-init", "airflow-apiserver", "airflow-scheduler", "airflow-dag-processor"]
 SHELL_PIPE = r"(curl|wget)[^\n|]*\|\s*(sudo\s+)?(ba)?sh"
 
@@ -45,14 +45,14 @@ def test_no_local_object_store_in_production(services):
     """The lake is AWS S3 (D24): no RustFS, and an empty endpoint so boto talks to AWS."""
     assert "rustfs" not in services and "lake-bucket" not in services
     for name in AIRFLOW:
-        assert services[name]["environment"]["PUCKIQ_S3_ENDPOINT"] == ""
+        assert services[name]["environment"]["YUNOPUCK_S3_ENDPOINT"] == ""
 
 
 def test_pipeline_state_lives_in_the_data_volume(services):
     env = services["airflow-scheduler"]["environment"]
-    for key in ("PUCKIQ_WAREHOUSE", "PUCKIQ_ARTIFACTS", "PUCKIQ_MODEL_SUMMARY"):
-        assert env[key].startswith("/opt/puckiq-data/"), key
-    assert "..:/opt/puckiq:ro" in services["airflow-scheduler"]["volumes"]
+    for key in ("YUNOPUCK_WAREHOUSE", "YUNOPUCK_ARTIFACTS", "YUNOPUCK_MODEL_SUMMARY"):
+        assert env[key].startswith("/opt/yunopuck-data/"), key
+    assert "..:/opt/yunopuck:ro" in services["airflow-scheduler"]["volumes"]
 
 
 def test_dags_start_paused_until_the_cutover(services):
@@ -68,7 +68,7 @@ def test_app_migrates_before_it_serves(services):
 
 def test_caddy_proxies_the_domain_to_the_app():
     caddy = (ROOT / "infra" / "caddy" / "Caddyfile").read_text(encoding="utf-8")
-    assert "{$PUCKIQ_DOMAIN}" in caddy and "reverse_proxy app:8001" in caddy
+    assert "{$YUNOPUCK_DOMAIN}" in caddy and "reverse_proxy app:8001" in caddy
 
 
 def test_scheduler_waits_for_the_lake_and_the_app_db(services):
@@ -169,3 +169,16 @@ def test_server_boot_script_sets_up_but_never_starts_the_stack(launch_data):
 def test_default_server_size_runs_on_the_free_plan(stack):
     """The free plan launches only free-tier-eligible types; c7i-flex.large is the eligible one with 4 GB."""
     assert stack["Parameters"]["InstanceType"]["Default"] == "c7i-flex.large"
+
+
+def test_each_image_is_built_by_one_build_config(services):
+    """Two services building the same image tag race: on the first server boot (2026-12-03) lake-check and the
+    Airflow services built yunopuck-airflow:prod in parallel and the second export failed with "already exists".
+    lake-check reuses the Airflow image instead of building it, and never pulls it from a registry."""
+    builders = {}
+    for name, svc in services.items():
+        if "build" in svc:
+            builders.setdefault(svc["image"], set()).add(json.dumps(svc["build"], sort_keys=True))
+    assert all(len(configs) == 1 for configs in builders.values()), builders
+    assert "build" not in services["lake-check"]
+    assert services["lake-check"]["pull_policy"] == "never"

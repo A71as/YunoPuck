@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}PuckIQ{% endblock %}</title>
-  <meta name="description" content="{% block description %}PuckIQ: an NHL data pipeline and prediction model, from raw play-by-play to pre-game win probabilities.{% endblock %}">
+  <title>{% block title %}YunoPuck{% endblock %}</title>
+  <meta name="description" content="{% block description %}YunoPuck: an NHL data pipeline and prediction model, from raw play-by-play to pre-game win probabilities.{% endblock %}">
   <meta name="theme-color" content="#0B1622">
   <script>
     /* apply the saved team before first paint, so colors don't flash */
-    try { var t = localStorage.getItem("puckiq-team"); if (t) document.documentElement.dataset.team = t; } catch (e) {}
+    try { var t = localStorage.getItem("yunopuck-team"); if (t) document.documentElement.dataset.team = t; } catch (e) {}
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,7 +23,7 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <nav class="site-nav" aria-label="Main">
     <div class="container">
-      <a class="wordmark" href="/" aria-label="PuckIQ home" translate="no">
+      <a class="wordmark" href="/" aria-label="YunoPuck home" translate="no">
         <svg viewBox="0 0 168 40" role="img" aria-hidden="true">
           <ellipse cx="20" cy="27" rx="17" ry="7" fill="var(--accent)"/>
           <rect x="3" y="15" width="34" height="12" fill="var(--accent)"/>
@@ -59,13 +59,13 @@
         <a href="https://www.linkedin.com/in/ahmed-oualialami" rel="noopener">LinkedIn</a>
       </div>
       <p class="fine-print">NHL and team names and logos are trademarks of the National Hockey League and its teams.
-        PuckIQ is an independent, non-commercial project and is not affiliated with or endorsed by the NHL or any team.
+        YunoPuck is an independent, non-commercial project and is not affiliated with or endorsed by the NHL or any team.
         Game data from the NHL’s public API. Shot and team analytics courtesy of
         <a href="https://moneypuck.com" rel="noopener">MoneyPuck.com</a>.</p>
     </div>
   </footer>
 
-  <script>window.PUCKIQ = {{ client_config | tojson }};</script>
+  <script>window.YUNOPUCK = {{ client_config | tojson }};</script>
   <script src="/static/js/site.js" defer></script>
   {% block scripts %}{% endblock %}
 </body>

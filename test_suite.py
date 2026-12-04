@@ -1,5 +1,5 @@
 """
-Comprehensive Unit Tests for PuckIQ
+Comprehensive Unit Tests for YunoPuck
 Tests for validators, caching, API utilities, and core logic
 """
 import pytest

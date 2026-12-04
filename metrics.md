@@ -1,6 +1,6 @@
-# PuckIQ metrics
+# YunoPuck metrics
 
-Generated 2026-12-03T22:49:10+00:00 by `python -m puckiq.metrics` from the warehouse, data-quality results,
+Generated 2026-12-03T22:49:10+00:00 by `python -m yunopuck.metrics` from the warehouse, data-quality results,
 model artifacts and the test run. Nothing here is estimated; missing numbers say so.
 
 ## Data
@@ -73,4 +73,4 @@ model artifacts and the test run. Nothing here is estimated; missing numbers say
 
 ## Tests
 
-- Passing tests: 501 (plus 1 skipped), `pytest` on 2026-12-03
+- Passing tests: 504 (plus 1 skipped), `pytest` on 2026-12-03

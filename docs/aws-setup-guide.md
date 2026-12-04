@@ -1,4 +1,4 @@
-# Moving PuckIQ off this PC onto AWS: what you do yourself
+# Moving YunoPuck off this PC onto AWS: what you do yourself
 
 This guide covers every step that needs your accounts, money or approval (decisions D24 and D25 in `plan.md`): one
 AWS EC2 server runs the whole stack, and the raw data lives in an S3 bucket in the same AWS project. Claude built and
@@ -22,7 +22,7 @@ $7/month. A domain is $10–15/year if you don't own one.
 
 ## Step 0: Have these ready
 
-- [ ] A domain you control, or a subdomain of one (for example `puckiq.yourname.com`). Caddy needs it to get the HTTPS
+- [ ] A domain you control, or a subdomain of one (for example `yunopuck.yourname.com`). Caddy needs it to get the HTTPS
       certificate. Any registrar works (Cloudflare, Namecheap, Porkbun…).
 - [ ] **The Session Manager plugin** for the AWS CLI on this PC. It gives you a shell on the server and the Airflow UI
       without SSH keys or an open port. Install it from AWS's official page ("Install the Session Manager plugin on
@@ -38,7 +38,7 @@ on `main`. The repo is public, so the server needs no GitHub token.
 
 ### 2a. The project
 Your AWS project (new AWS experience, free plan) already exists and the AWS CLI is signed in to it as profile
-`puckiq`. Sign-in goes through your social provider, so protect that provider account with 2-step verification.
+`yunopuck`. Sign-in goes through your social provider, so protect that provider account with 2-step verification.
 - [ ] Confirm the Region in AWS Settings (settings.aws.com) → View all projects → Overview → Additional Info →
       Region: it should say **US East (Ohio), us-east-2**. Everything lives there. The project refuses S3 in any other
       Region (checked with the IAM policy simulator on 2026-12-03).
@@ -85,7 +85,7 @@ Back up the things that can't be re-downloaded (live picks, trained models, the 
 two):
 
 ```powershell
-$env:PUCKIQ_LAKE_URL = "s3://BUCKET/lake"; .venv\Scripts\python -m puckiq.ops backup
+$env:YUNOPUCK_LAKE_URL = "s3://BUCKET/lake"; .venv\Scripts\python -m yunopuck.ops backup
 ```
 
 - [ ] Check in the S3 console that `lake/nhl/`, `lake/moneypuck/` and `lake/backups/LATEST.json` exist.
@@ -118,12 +118,12 @@ puckiq-server --region us-east-2 --profile puckiq`.
 ## Step 5: Point your domain at the server
 
 At your domain's DNS provider:
-- [ ] Add an **A record**. Name: the subdomain (for example `puckiq`, or `@` for the bare domain). Value: the
+- [ ] Add an **A record**. Name: the subdomain (for example `yunopuck`, or `@` for the bare domain). Value: the
       **PublicIp** from step 4. TTL: 300 (5 minutes).
 - [ ] Wait until it resolves. This usually takes minutes, sometimes an hour:
 
 ```powershell
-Resolve-DnsName puckiq.yourname.com
+Resolve-DnsName yunopuck.yourname.com
 ```
 
 If you use Cloudflare, set the record to **DNS only** (grey cloud) at first, so Caddy can get its certificate.
@@ -140,23 +140,23 @@ Everything below runs **on the server**. Become root and check that the first-la
 
 ```bash
 sudo -i
-tail -n 3 /var/log/puckiq-bootstrap.log
+tail -n 3 /var/log/yunopuck-bootstrap.log
 ```
 
-The last line should be `PuckIQ bootstrap finished`. Then set your domain:
+The last line should be `YunoPuck bootstrap finished`. Then set your domain:
 
 ```bash
-cd /opt/puckiq && nano .env
+cd /opt/yunopuck && nano .env
 ```
 
 Set these lines (`Ctrl+O`, Enter to save, `Ctrl+X` to exit):
 
 | Line | Value |
 |---|---|
-| `PUCKIQ_DOMAIN=` | your domain from step 5, without `https://` (for example `puckiq.yourname.com`) |
+| `YUNOPUCK_DOMAIN=` | your domain from step 5, without `https://` (for example `yunopuck.yourname.com`) |
 | `DISCORD_WEBHOOK_URL=` | optional: a Discord channel webhook for failure alerts (Channel → Edit → Integrations → Webhooks) |
 
-`PUCKIQ_LAKE_URL` and `AWS_REGION` are already filled in. Leave the generated ones alone (`PUCKIQ_DB_PASSWORD`,
+`YUNOPUCK_LAKE_URL` and `AWS_REGION` are already filled in. Leave the generated ones alone (`YUNOPUCK_DB_PASSWORD`,
 `AIRFLOW_*`, `JWT_SECRET_KEY`).
 
 Start everything. This builds the images, rebuilds the warehouse from S3, restores your backup, re-scores the shots
@@ -178,7 +178,7 @@ It's safe to run again if it stops partway. The DAGs stay **paused**: nothing wr
 aws ssm start-session --target INSTANCE_ID --region us-east-2 --profile puckiq --document-name AWS-StartPortForwardingSession --parameters portNumber=8080,localPortNumber=8080
 ```
 
-Open http://localhost:8080 and check that `puckiq_daily`, `puckiq_picks`, `puckiq_game_time` and `puckiq_backfill`
+Open http://localhost:8080 and check that `yunopuck_daily`, `yunopuck_picks`, `yunopuck_game_time` and `yunopuck_backfill`
 are listed with no import errors, all **paused**.
 
 If anything looks wrong, tell Claude what you see (an error message or a screenshot, with no passwords in it).
@@ -186,22 +186,22 @@ If anything looks wrong, tell Claude what you see (an error message or a screens
 ## Step 7: Cutover (do this on a morning, before noon ET)
 
 1. [ ] **Pause the DAGs on this PC.** In the local Airflow UI (`bash scripts/airflow_wsl.sh standalone` in WSL,
-       http://localhost:8080), switch off `puckiq_daily`, `puckiq_picks` and `puckiq_game_time`.
+       http://localhost:8080), switch off `yunopuck_daily`, `yunopuck_picks` and `yunopuck_game_time`.
 2. [ ] **Last backup from this PC** (same PowerShell setup as step 3):
 
 ```powershell
-$env:PUCKIQ_LAKE_URL = "s3://BUCKET/lake"; .venv\Scripts\python -m puckiq.ops backup
+$env:YUNOPUCK_LAKE_URL = "s3://BUCKET/lake"; .venv\Scripts\python -m yunopuck.ops backup
 ```
 
-3. [ ] **Pull it onto the server** (Session Manager shell, as root, in `/opt/puckiq`):
+3. [ ] **Pull it onto the server** (Session Manager shell, as root, in `/opt/yunopuck`):
 
 ```bash
-docker compose -f infra/docker-compose.prod.yml --env-file .env exec -T airflow-scheduler bash -c "cd /opt/puckiq && PYTHONPATH=src:. python -m puckiq.ops restore"
+docker compose -f infra/docker-compose.prod.yml --env-file .env exec -T airflow-scheduler bash -c "cd /opt/yunopuck && PYTHONPATH=src:. python -m yunopuck.ops restore"
 ```
 
-4. [ ] **Unpause on the server:** in its Airflow UI (the port forward from step 6), switch on `puckiq_daily`,
-       `puckiq_picks` and `puckiq_game_time`.
-5. [ ] **Next day:** check that `puckiq_daily` ran at 10:00 UTC and `puckiq_picks` at noon ET (green), that each ended
+4. [ ] **Unpause on the server:** in its Airflow UI (the port forward from step 6), switch on `yunopuck_daily`,
+       `yunopuck_picks` and `yunopuck_game_time`.
+5. [ ] **Next day:** check that `yunopuck_daily` ran at 10:00 UTC and `yunopuck_picks` at noon ET (green), that each ended
        with a green `backup` task, and that today's picks appear on the site.
 
 From then on every run ends with a backup to S3. Leave this PC's Airflow off. Don't delete anything local: the
@@ -212,7 +212,7 @@ From then on every run ends with a backup to S3. Leave this PC's Airflow off. Do
 - [ ] **Deploy workflow:** `.github/workflows/deploy.yml` still deploys to Digital Ocean over SSH. Pointing it at the
       server (for example `aws ssm send-command` running `infra/deploy.sh`, with GitHub's OIDC sign-in to AWS) changes
       how deploys happen. Say the word when the server works. Until then, update by hand in a Session Manager shell:
-      `cd /opt/puckiq && bash infra/deploy.sh`.
+      `cd /opt/yunopuck && bash infra/deploy.sh`.
 - [ ] **Merging to `main`:** that triggers the deploy workflow.
 - [ ] **The unused IAM user:** `puckiq-pipeline` and its policy `puckiq-pipeline-lake` were made for the access-key
       plan. Nothing uses them now (it has no key); Claude can delete them.
@@ -235,7 +235,7 @@ aws cloudformation deploy --stack-name puckiq-server --template-file infra/aws/s
 | A command says the session expired, or "Unable to locate credentials" | your 12-hour sign-in ran out | `aws login --region us-east-2 --profile puckiq`, then rerun (in step 3, rerun the export line too) |
 | `aws cloudformation deploy` fails with an instance type error | the free plan refused the type | keep the default `c7i-flex.large`; tell Claude the error |
 | `start-session` says the target isn't connected | the server is still booting, or the plugin is missing | wait 2–3 minutes; check `session-manager-plugin --version` |
-| `first-boot.sh` stops at "lake not reachable" | wrong `PUCKIQ_LAKE_URL`, or the stack was created with a different `LakeBucket` | check `.env`; `describe-stacks` shows the parameters |
+| `first-boot.sh` stops at "lake not reachable" | wrong `YUNOPUCK_LAKE_URL`, or the stack was created with a different `LakeBucket` | check `.env`; `describe-stacks` shows the parameters |
 | The browser says the site isn't secure, or there's no response | DNS doesn't point at the server yet | `Resolve-DnsName` your domain; `docker compose -f infra/docker-compose.prod.yml logs caddy` |
 | A build or a step dies with "Killed" | out of memory | redeploy the stack with `InstanceType=m7i-flex.large` (8 GB), then re-run `first-boot.sh` |
 | `/model` says numbers aren't published | the summary step didn't run | re-run `bash infra/first-boot.sh` (it's idempotent) |

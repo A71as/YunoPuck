@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "puckiq"
+name = "yunopuck"
 version = "0.1.0"
 description = "NHL data pipeline: ingestion, S3-style landing, DuckDB warehouse, dbt, Airflow, data-quality alerts"
 readme = "README.md"

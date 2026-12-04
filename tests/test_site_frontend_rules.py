@@ -32,7 +32,7 @@ def _strip_media_blocks(css, query):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(tmp_path / "missing.json"))
+    monkeypatch.setenv("YUNOPUCK_MODEL_SUMMARY", str(tmp_path / "missing.json"))
     import nhl_daily_predictions as app
     return TestClient(app.app)
 
@@ -91,7 +91,7 @@ def test_no_two_slice_donut():
 
 def test_team_bars_use_one_color():
     """dataviz: one series -> one color; coloring nominal bars per team burns the color channel."""
-    assert "PuckIQ.themes[" not in (REPO / "static" / "js" / "analytics.js").read_text(encoding="utf-8")
+    assert "YunoPuck.themes[" not in (REPO / "static" / "js" / "analytics.js").read_text(encoding="utf-8")
 
 
 def test_model_charts_have_a_table_view(client, monkeypatch, tmp_path):

@@ -3,7 +3,7 @@ version: 2
 sources:
   - name: raw
     schema: raw
-    description: Raw files loaded unchanged from the lake by `python -m puckiq.warehouse load`.
+    description: Raw files loaded unchanged from the lake by `python -m yunopuck.warehouse load`.
     tables:
       - name: play_by_play
         description: One row per finished game; `payload` is the NHL API play-by-play JSON exactly as received.

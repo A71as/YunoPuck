@@ -18,23 +18,23 @@ except ImportError:  # Airflow 2
     from airflow.decorators import dag, task
     from airflow.models.param import Param
 
-from puckiq import pipeline  # noqa: E402
+from yunopuck import pipeline  # noqa: E402
 
 
 @dag(
-    dag_id="puckiq_backfill",
+    dag_id="yunopuck_backfill",
     description="Backfill one season of NHL play-by-play through the whole pipeline",
     schedule=None,
     start_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
     catchup=False,
     max_active_runs=1,
-    default_args={"owner": "puckiq", "retries": 1, "retry_delay": timedelta(minutes=10),
+    default_args={"owner": "yunopuck", "retries": 1, "retry_delay": timedelta(minutes=10),
                   "on_failure_callback": pipeline.notify_failure},
     params={"season": Param("20252026", type="string", pattern=r"^\d{8}$",
                             description="Season as eight digits, e.g. 20232024")},
-    tags=["puckiq"],
+    tags=["yunopuck"],
 )
-def puckiq_backfill():
+def yunopuck_backfill():
     @task
     def land_season(params: dict = None) -> dict:
         return pipeline.land(season=params["season"])
@@ -54,4 +54,4 @@ def puckiq_backfill():
     land_season() >> load_warehouse() >> dbt_build() >> data_quality()
 
 
-puckiq_backfill()
+yunopuck_backfill()

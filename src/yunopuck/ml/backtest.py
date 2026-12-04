@@ -1,7 +1,7 @@
 """
 Backtest: replay seasons the saved win model never trained on, one pick per game.
 
-    python -m puckiq.ml.backtest                 # 2025-26 and 2026-27 up to the live forward test
+    python -m yunopuck.ml.backtest                 # 2025-26 and 2026-27 up to the live forward test
 
 Each pick uses the same pre-game features as the live forecast (built only from earlier games), so it is
 what the model would have said before puck drop. The picks are made after the fact, though, so they are
@@ -15,7 +15,7 @@ from typing import Iterable, Optional
 import duckdb
 import pandas as pd
 
-from puckiq.ml.winprob import game_table, model_features
+from yunopuck.ml.winprob import game_table, model_features
 
 DEFAULT_SEASONS = (20252026, 20262027)
 
@@ -59,7 +59,7 @@ def record_backtest(con: duckdb.DuckDBPyConnection, preds: pd.DataFrame, model_v
 
 
 def main(argv: Optional[list] = None) -> None:
-    from puckiq.pipeline import backtest, export_predictions
+    from yunopuck.pipeline import backtest, export_predictions
     parser = argparse.ArgumentParser(description="Backtest the saved win model and put the picks on the site")
     parser.add_argument("--seasons", type=int, nargs="+", default=list(DEFAULT_SEASONS))
     parser.add_argument("--no-export", action="store_true", help="only write marts.backtest_predictions")

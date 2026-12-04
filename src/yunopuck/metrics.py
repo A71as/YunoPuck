@@ -1,7 +1,7 @@
 """
 Generate metrics.md from measured numbers only (warehouse, data-quality results, model artifacts, tests).
 
-    python -m puckiq.metrics [--tests-passed N]
+    python -m yunopuck.metrics [--tests-passed N]
 
 Anything that can't be measured is written as "not measured yet", never estimated.
 """
@@ -57,8 +57,8 @@ def _fmt(v, nd=3):
 
 
 def render(d: dict) -> str:
-    lines = ["# PuckIQ metrics", "",
-             f"Generated {d['generated_at']} by `python -m puckiq.metrics` from the warehouse, data-quality results,",
+    lines = ["# YunoPuck metrics", "",
+             f"Generated {d['generated_at']} by `python -m yunopuck.metrics` from the warehouse, data-quality results,",
              "model artifacts and the test run. Nothing here is estimated; missing numbers say so.", "",
              "## Data", "",
              f"- Games in the warehouse: {_fmt(d['games'])} across {_fmt(d['seasons'])} seasons",
@@ -91,8 +91,8 @@ def render(d: dict) -> str:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Write metrics.md from measured numbers")
-    parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
-    parser.add_argument("--artifacts", default=os.getenv("PUCKIQ_ARTIFACTS", "ml/artifacts"))
+    parser.add_argument("--warehouse", default=os.getenv("YUNOPUCK_WAREHOUSE", "warehouse/yunopuck.duckdb"))
+    parser.add_argument("--artifacts", default=os.getenv("YUNOPUCK_ARTIFACTS", "ml/artifacts"))
     parser.add_argument("--tests-passed", type=int)
     parser.add_argument("--out", default="metrics.md")
     args = parser.parse_args(argv)

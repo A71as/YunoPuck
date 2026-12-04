@@ -1,7 +1,7 @@
 """
 Game win probability for the home team, from pre-game features only.
 
-    python -m puckiq.ml.winprob --train 20232024 20242025 --test 20252026
+    python -m yunopuck.ml.winprob --train 20232024 20242025 --test 20252026
 
 Every feature for a game is computed from that team's earlier games (shifted
 rolling windows), so a game's own result never leaks into its prediction:
@@ -32,7 +32,7 @@ from sklearn.preprocessing import StandardScaler
 ROLL = 20
 FEATURES = ["diff_xg_for", "diff_xg_against", "diff_goal_diff", "diff_points_pct", "diff_last10",
             "home_rest", "away_rest", "home_b2b", "away_b2b", "min_games_played", "elo_diff"]
-# D21: starting goalie and dressed lineup (puckiq.ml.lineup); used only when load_team_games(lineups=...)
+# D21: starting goalie and dressed lineup (yunopuck.ml.lineup); used only when load_team_games(lineups=...)
 LINEUP_FEATURES = ["diff_goalie_gsax", "diff_lineup_delta"]
 
 
@@ -98,7 +98,7 @@ def team_pregame_features(tg: pd.DataFrame) -> pd.DataFrame:
     out["goal_diff_season"] = by_team_season["goal_diff"].transform(lambda s: s.shift(1).cumsum()).fillna(0)
     out["rest_days"] = by_team["game_date"].transform(lambda s: s.diff().dt.days)
     out["back_to_back"] = out["rest_days"].eq(1)
-    for col in ("goalie_gsax", "lineup_delta"):      # already pre-game values (puckiq.ml.lineup)
+    for col in ("goalie_gsax", "lineup_delta"):      # already pre-game values (yunopuck.ml.lineup)
         if col in df.columns:
             out[col] = df[col].to_numpy()
     return out.reset_index(drop=True)
@@ -159,12 +159,12 @@ def game_table(tg: pd.DataFrame) -> pd.DataFrame:
 
 
 def logistic_factory():
-    from puckiq.ml.xg import Factory
+    from yunopuck.ml.xg import Factory
     return Factory("logistic", lambda: Pipeline([("scale", StandardScaler()), ("clf", LogisticRegression(max_iter=1000))]))
 
 
 def xgb_factory(max_depth: int = 3, learning_rate: float = 0.05, n_estimators: int = 300, device: str = "cpu"):
-    from puckiq.ml.xg import Factory
+    from yunopuck.ml.xg import Factory
 
     def make():
         from xgboost import XGBClassifier
@@ -225,7 +225,7 @@ def train_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test_
 def select_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test_season: int,
                         n_folds: int = 3, device: str = "cpu", features: Optional[List[str]] = None) -> dict:
     """Pick logistic vs small XGBoost configs by season-forward validation, refit the winner, test once."""
-    from puckiq.ml.select import select_model
+    from yunopuck.ml.select import select_model
     if test_season in train_seasons:
         raise ValueError("test season must not be in the training seasons")
     features = list(features or FEATURES)
@@ -248,7 +248,7 @@ def select_and_evaluate(team_games: pd.DataFrame, train_seasons: List[int], test
 
 def load_team_games(con: duckdb.DuckDBPyConnection, game_types=(2,), lineups: Optional[str] = None) -> pd.DataFrame:
     """fct_team_games joined with per-game team xG (marts.team_game_xg). ``lineups`` adds the starter's GSAx and the
-    lineup delta (puckiq.ml.lineup): "projected" = what the early-afternoon pick knows (last game's starter and
+    lineup delta (yunopuck.ml.lineup): "projected" = what the early-afternoon pick knows (last game's starter and
     skaters; works for unplayed games), "actual" = tonight's real starter and lineup (played games only)."""
     if lineups not in (None, "actual", "projected"):
         raise ValueError(f"lineups must be None, 'actual' or 'projected', not {lineups!r}")
@@ -261,7 +261,7 @@ def load_team_games(con: duckdb.DuckDBPyConnection, game_types=(2,), lineups: Op
         order by t.game_id, t.team
     """).df()
     if lineups:
-        from puckiq.ml.lineup import load_inputs, projected_lineup_features, team_lineup_features
+        from yunopuck.ml.lineup import load_inputs, projected_lineup_features, team_lineup_features
         shots, player_games = load_inputs(con, game_types)
         feats = (projected_lineup_features(shots, player_games, tg) if lineups == "projected"
                  else team_lineup_features(shots, player_games))
@@ -295,8 +295,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Train and evaluate the game win-probability model")
     parser.add_argument("--train", nargs="+", type=int, required=True)
     parser.add_argument("--test", type=int, required=True)
-    parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
-    parser.add_argument("--out", default=os.getenv("PUCKIQ_ARTIFACTS", "ml/artifacts"))
+    parser.add_argument("--warehouse", default=os.getenv("YUNOPUCK_WAREHOUSE", "warehouse/yunopuck.duckdb"))
+    parser.add_argument("--out", default=os.getenv("YUNOPUCK_ARTIFACTS", "ml/artifacts"))
     parser.add_argument("--select", action="store_true", help="choose logistic vs XGBoost by season-forward validation")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--folds", type=int, default=3)

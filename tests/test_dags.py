@@ -32,7 +32,7 @@ def chain(dag, start=None):
 
 
 def test_daily_dag_runs_the_steps_in_order(dagbag):
-    dag = dagbag.dags["puckiq_daily"]
+    dag = dagbag.dags["yunopuck_daily"]
     assert chain(dag, "land") == ["land", "load_warehouse", "dbt_build", "data_quality", "score_shots",
                                   "export_predictions", "export_model_summary", "backup"]   # grades last night's picks
     assert dag.max_active_runs == 1 and dag.catchup is False
@@ -49,7 +49,7 @@ def next_run_utc(dag, day):
 
 def test_picks_are_made_in_the_early_afternoon(dagbag):
     """D21: one pick per game at noon ET all year, from the projected starter and lineup."""
-    dag = dagbag.dags["puckiq_picks"]
+    dag = dagbag.dags["yunopuck_picks"]
     assert chain(dag) == ["forecast", "export_predictions", "backup"]
     assert next_run_utc(dag, "2027-01-15") == "2027-01-15T17:00"    # noon EST
     assert next_run_utc(dag, "2027-07-15") == "2027-07-15T16:00"    # noon EDT: still before any matinee
@@ -58,7 +58,7 @@ def test_picks_are_made_in_the_early_afternoon(dagbag):
 
 def test_game_time_check_updates_picks_before_puck_drop(dagbag):
     """D21: before the 7 pm ET games, re-pick where tonight's roster changed the projection."""
-    dag = dagbag.dags["puckiq_game_time"]
+    dag = dagbag.dags["yunopuck_game_time"]
     assert chain(dag) == ["repick", "export_predictions", "backup"]
     assert next_run_utc(dag, "2027-01-15") == "2027-01-15T23:00"    # 6 pm EST, an hour before 7 pm games
     assert next_run_utc(dag, "2027-07-15") == "2027-07-15T22:00"    # 6 pm EDT, not puck drop
@@ -66,34 +66,34 @@ def test_game_time_check_updates_picks_before_puck_drop(dagbag):
 
 def test_daily_snapshots_are_a_separate_branch(dagbag):
     """A failed roster or schedule snapshot alerts, but never blocks the game pipeline."""
-    snap = dagbag.dags["puckiq_daily"].get_task("land_snapshots")
+    snap = dagbag.dags["yunopuck_daily"].get_task("land_snapshots")
     assert snap.upstream_list == [] and snap.downstream_list == []
-    roots = sorted(t.task_id for t in dagbag.dags["puckiq_daily"].tasks if not t.upstream_list)
+    roots = sorted(t.task_id for t in dagbag.dags["yunopuck_daily"].tasks if not t.upstream_list)
     assert roots == ["land", "land_moneypuck", "land_snapshots"]
 
 
 def test_daily_moneypuck_is_a_separate_branch(dagbag):
     """MoneyPuck being down or changing its files must not block our own NHL pipeline."""
-    mp = dagbag.dags["puckiq_daily"].get_task("land_moneypuck")
+    mp = dagbag.dags["yunopuck_daily"].get_task("land_moneypuck")
     assert mp.upstream_list == [] and mp.downstream_list == []
 
 
 def test_backfill_dag_takes_a_validated_season(dagbag):
-    dag = dagbag.dags["puckiq_backfill"]
+    dag = dagbag.dags["yunopuck_backfill"]
     assert chain(dag) == ["land_season", "load_warehouse", "dbt_build", "data_quality"]
     assert dag.params["season"] == "20252026"
 
 
-@pytest.mark.parametrize("dag_id", ["puckiq_daily", "puckiq_backfill", "puckiq_picks", "puckiq_game_time"])
+@pytest.mark.parametrize("dag_id", ["yunopuck_daily", "yunopuck_backfill", "yunopuck_picks", "yunopuck_game_time"])
 def test_every_task_alerts_on_failure(dagbag, dag_id):
-    from puckiq.pipeline import notify_failure
+    from yunopuck.pipeline import notify_failure
     for t in dagbag.dags[dag_id].tasks:
         callbacks = t.on_failure_callback if isinstance(t.on_failure_callback, list) else [t.on_failure_callback]
         assert notify_failure in callbacks, t.task_id
 
 
-@pytest.mark.parametrize("module", ["xgboost", "sklearn", "joblib", "duckdb", "fsspec", "puckiq.ml.lineup",
-                                    "puckiq.ml.forward", "puckiq.ml.backtest"])
+@pytest.mark.parametrize("module", ["xgboost", "sklearn", "joblib", "duckdb", "fsspec", "yunopuck.ml.lineup",
+                                    "yunopuck.ml.forward", "yunopuck.ml.backtest"])
 def test_model_step_dependencies_import_in_the_airflow_env(module):
     """score_shots/forecast load pickled sklearn/XGBoost pipelines; a missing package fails the task at run time."""
     import importlib

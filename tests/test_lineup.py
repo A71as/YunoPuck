@@ -3,7 +3,7 @@ from games before it (no leakage)."""
 import pandas as pd
 import pytest
 
-from puckiq.ml import lineup
+from yunopuck.ml import lineup
 
 
 def _shots():
@@ -48,7 +48,7 @@ def test_missing_a_strong_skater_lowers_the_lineup():
 
 
 def test_game_table_adds_home_minus_away_lineup_features():
-    from puckiq.ml.winprob import LINEUP_FEATURES
+    from yunopuck.ml.winprob import LINEUP_FEATURES
     assert LINEUP_FEATURES == ["diff_goalie_gsax", "diff_lineup_delta"]
 
 
@@ -91,7 +91,7 @@ def test_projected_lineup_ignores_tonights_posted_lineup():
 
 def test_load_team_games_rejects_an_unknown_lineup_mode():
     import duckdb
-    from puckiq.ml.winprob import load_team_games
+    from yunopuck.ml.winprob import load_team_games
     with pytest.raises(ValueError, match="lineups"):
         load_team_games(duckdb.connect(), lineups="guess")
 

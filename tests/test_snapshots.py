@@ -49,7 +49,7 @@ def routes(standings=STANDINGS, season=SEASON, day=DAY):
 
 
 def client_for(router):
-    from puckiq.nhl import NHLClient
+    from yunopuck.nhl import NHLClient
     return NHLClient(fetch=router, min_interval=0)
 
 
@@ -75,7 +75,7 @@ def test_client_validates_each_snapshot_payload():
 
 
 def test_land_snapshots_stores_raw_payloads_for_every_team_in_the_standings(lake):
-    from puckiq.ingest import land_snapshots
+    from yunopuck.ingest import land_snapshots
     stats = land_snapshots(client_for(Router(routes())), lake, SEASON, DAY)
 
     assert stats == {"standings": 1, "rosters": 3, "schedules": 3, "failed": 0}
@@ -86,7 +86,7 @@ def test_land_snapshots_stores_raw_payloads_for_every_team_in_the_standings(lake
 
 
 def test_rerun_overwrites_the_same_objects(lake):
-    from puckiq.ingest import land_snapshots
+    from yunopuck.ingest import land_snapshots
     land_snapshots(client_for(Router(routes())), lake, SEASON, DAY)
     before = lake.list("nhl/")
 
@@ -101,21 +101,21 @@ def test_rerun_overwrites_the_same_objects(lake):
 
 
 def test_standings_from_another_season_are_rejected_before_writing(lake):
-    from puckiq.ingest import SeasonMismatch, land_snapshots
+    from yunopuck.ingest import SeasonMismatch, land_snapshots
     with pytest.raises(SeasonMismatch):
         land_snapshots(client_for(Router(routes(season="20262027"))), lake, "20262027", DAY)
     assert lake.list("nhl/") == []
 
 
 def test_empty_standings_are_an_error(lake):
-    from puckiq.ingest import land_snapshots
+    from yunopuck.ingest import land_snapshots
     with pytest.raises(ValueError, match="no teams"):
         land_snapshots(client_for(Router(routes(standings={"standings": []}))), lake, SEASON, DAY)
     assert lake.list("nhl/") == []
 
 
 def test_one_team_failing_does_not_stop_the_others_and_is_journaled(lake):
-    from puckiq.ingest import land_snapshots
+    from yunopuck.ingest import land_snapshots
     router = Router(routes(), fail={f"/roster/NYR/{SEASON}": http_error(503)})
     stats = land_snapshots(client_for(router), lake, SEASON, DAY)
 
@@ -128,7 +128,7 @@ def test_one_team_failing_does_not_stop_the_others_and_is_journaled(lake):
 
 
 def test_pipeline_step_fails_the_task_when_a_snapshot_failed(lake):
-    from puckiq import pipeline
+    from yunopuck import pipeline
     router = Router(routes(), fail={f"/club-schedule-season/UTA/{SEASON}": http_error(500)})
     with pytest.raises(pipeline.SnapshotsIncomplete, match="1 of 7"):
         pipeline.land_snapshots(client=client_for(router), lake=lake, today=DAY)
@@ -136,13 +136,13 @@ def test_pipeline_step_fails_the_task_when_a_snapshot_failed(lake):
 
 
 def test_pipeline_step_defaults_to_today_and_the_current_season(lake):
-    from puckiq import pipeline
+    from yunopuck import pipeline
     stats = pipeline.land_snapshots(client=client_for(Router(routes())), lake=lake, today=DAY)
     assert stats["failed"] == 0 and lake.exists(lake.standings_key(SEASON, DAY))
 
 
 def test_cli_lands_snapshots_for_a_date(lake, monkeypatch, capsys):
-    from puckiq import ingest
+    from yunopuck import ingest
     router = Router(routes())
     monkeypatch.setattr(ingest, "NHLClient", lambda: client_for(router))
     ingest.main(["--lake", lake.url, "snapshots", "--season", SEASON, "--date", DAY.isoformat()])

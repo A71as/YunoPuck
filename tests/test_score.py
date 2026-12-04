@@ -24,12 +24,12 @@ def con(tmp_path):
 
 @pytest.fixture
 def model():
-    from puckiq.ml.xg import train_and_evaluate
+    from yunopuck.ml.xg import train_and_evaluate
     return train_and_evaluate(synthetic_shots(), [20222023, 20232024], 20242025)["model"]
 
 
 def test_every_non_empty_net_shot_is_scored(con, model):
-    from puckiq.ml.score import score_shots
+    from yunopuck.ml.score import score_shots
     n = score_shots(con, model, model_version="test")
 
     expected = con.execute("select count(*) from marts.fct_shot_attempts where not is_empty_net").fetchone()[0]
@@ -38,7 +38,7 @@ def test_every_non_empty_net_shot_is_scored(con, model):
 
 
 def test_team_game_xg_has_two_mirrored_rows_per_game(con, model):
-    from puckiq.ml.score import score_shots
+    from yunopuck.ml.score import score_shots
     score_shots(con, model, model_version="test")
 
     games = con.execute("select count(distinct game_id) from marts.fct_games").fetchone()[0]
@@ -60,8 +60,8 @@ def test_team_game_xg_has_two_mirrored_rows_per_game(con, model):
 def test_out_of_fold_scoring_never_uses_a_seasons_own_shots(tmp_path):
     """Each season is scored by a model trained only on the seasons before it (first season: the ones after)."""
     import duckdb
-    from puckiq.ml.score import score_out_of_fold
-    from puckiq.ml.xg import Factory, build_model
+    from yunopuck.ml.score import score_out_of_fold
+    from yunopuck.ml.xg import Factory, build_model
     seasons = (20202021, 20212022, 20222023, 20232024)
     shots = synthetic_shots(n_per_season=200, seasons=seasons)
     shots["game_id"] = shots["season"] * 1000 + (shots.index % 200) // 40
@@ -95,7 +95,7 @@ def test_out_of_fold_scoring_never_uses_a_seasons_own_shots(tmp_path):
 
 
 def test_rescoring_replaces_instead_of_appending(con, model):
-    from puckiq.ml.score import score_shots
+    from yunopuck.ml.score import score_shots
     first = score_shots(con, model, model_version="v1")
     score_shots(con, model, model_version="v2")
 

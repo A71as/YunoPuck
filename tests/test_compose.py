@@ -17,7 +17,7 @@ AIRFLOW_SERVICES = {"airflow-init", "airflow-apiserver", "airflow-scheduler", "a
 EXPECTED = {"postgres", "rustfs", "lake-bucket", "airflow-db", "app"} | AIRFLOW_SERVICES
 # Values that must come from the user's .env, with no default in the repo.
 SECRETS = {
-    "PUCKIQ_DB_PASSWORD", "AIRFLOW_DB_PASSWORD", "RUSTFS_ACCESS_KEY", "RUSTFS_SECRET_KEY",
+    "YUNOPUCK_DB_PASSWORD", "AIRFLOW_DB_PASSWORD", "RUSTFS_ACCESS_KEY", "RUSTFS_SECRET_KEY",
     "AIRFLOW_FERNET_KEY", "AIRFLOW_JWT_SECRET", "JWT_SECRET_KEY",
 }
 
@@ -101,13 +101,13 @@ def test_airflow_runs_the_pipeline_against_the_local_s3_lake(services):
         e = env(services[name])
         assert e["AIRFLOW__CORE__EXECUTOR"] == "LocalExecutor"
         assert "@airflow-db:5432/" in e["AIRFLOW__DATABASE__SQL_ALCHEMY_CONN"]
-        assert e["AIRFLOW__CORE__DAGS_FOLDER"] == "/opt/puckiq/dags"
+        assert e["AIRFLOW__CORE__DAGS_FOLDER"] == "/opt/yunopuck/dags"
         assert e["AIRFLOW__CORE__LOAD_EXAMPLES"] in ("false", "False", False)
-        assert e["PUCKIQ_LAKE_URL"].startswith("s3://")
-        assert e["PUCKIQ_S3_ENDPOINT"] == "http://rustfs:9000"
-        assert e["PUCKIQ_WAREHOUSE"].startswith("/opt/puckiq-data/")
-        assert e["PUCKIQ_DBT"] == "/opt/dbt-venv/bin/dbt"
-        assert e["DBT_TARGET_PATH"].startswith("/opt/puckiq-data/")  # the repo mount is read-only
+        assert e["YUNOPUCK_LAKE_URL"].startswith("s3://")
+        assert e["YUNOPUCK_S3_ENDPOINT"] == "http://rustfs:9000"
+        assert e["YUNOPUCK_WAREHOUSE"].startswith("/opt/yunopuck-data/")
+        assert e["YUNOPUCK_DBT"] == "/opt/dbt-venv/bin/dbt"
+        assert e["DBT_TARGET_PATH"].startswith("/opt/yunopuck-data/")  # the repo mount is read-only
         assert "@postgres:5432/" in e["DATABASE_URL"]  # export_predictions writes the app's served table
         assert "${RUSTFS_ACCESS_KEY" in e["AWS_ACCESS_KEY_ID"]
 
@@ -115,9 +115,9 @@ def test_airflow_runs_the_pipeline_against_the_local_s3_lake(services):
 def test_repo_is_mounted_read_only_and_data_lives_in_a_volume(stack, services):
     for name in AIRFLOW_SERVICES:
         vols = services[name]["volumes"]
-        assert "..:/opt/puckiq:ro" in vols, f"{name} must see the repo read-only"
-        assert any(v.startswith("puckiq_data:/opt/puckiq-data") for v in vols)
-    assert {"puckiq_data", "postgres_data", "airflow_db_data", "rustfs_data"} <= set(stack["volumes"])
+        assert "..:/opt/yunopuck:ro" in vols, f"{name} must see the repo read-only"
+        assert any(v.startswith("yunopuck_data:/opt/yunopuck-data") for v in vols)
+    assert {"yunopuck_data", "postgres_data", "airflow_db_data", "rustfs_data"} <= set(stack["volumes"])
 
 
 def test_airflow_image_matches_and_pins_one_duckdb(services):

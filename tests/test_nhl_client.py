@@ -6,7 +6,7 @@ from conftest import PBP, FakeNHL, pbp_for
 
 
 def test_play_by_play_returns_the_validated_payload():
-    from puckiq.nhl import NHLClient
+    from yunopuck.nhl import NHLClient
     client = NHLClient(fetch=FakeNHL({2026020437: PBP}), min_interval=0)
 
     data = client.play_by_play(2026020437)
@@ -21,7 +21,7 @@ def test_play_by_play_returns_the_validated_payload():
     {"season": "not-a-season"},
 ])
 def test_malformed_payload_is_rejected(broken):
-    from puckiq.nhl import NHLClient
+    from yunopuck.nhl import NHLClient
     client = NHLClient(fetch=FakeNHL({1: pbp_for(1, **broken)}), min_interval=0)
 
     with pytest.raises(ValidationError):
@@ -29,7 +29,7 @@ def test_malformed_payload_is_rejected(broken):
 
 
 def test_missing_game_raises_game_not_found():
-    from puckiq.nhl import GameNotFound, NHLClient
+    from yunopuck.nhl import GameNotFound, NHLClient
     client = NHLClient(fetch=FakeNHL({}), min_interval=0)
 
     with pytest.raises(GameNotFound):
@@ -37,7 +37,7 @@ def test_missing_game_raises_game_not_found():
 
 
 def test_requests_are_spaced_by_min_interval():
-    from puckiq.nhl import NHLClient
+    from yunopuck.nhl import NHLClient
     now, slept = [100.0], []
 
     def clock():
@@ -56,14 +56,14 @@ def test_requests_are_spaced_by_min_interval():
 
 
 def test_game_ids_for_a_season():
-    from puckiq.nhl import season_game_ids
+    from yunopuck.nhl import season_game_ids
     ids = season_game_ids("20242025", game_type=2)
     assert [next(ids) for _ in range(3)] == [2024020001, 2024020002, 2024020003]
 
 
 def test_game_roster_lists_each_teams_active_players():
     """Pre-game, rosterSpots is tonight's active roster: who could play (D21 game-time decisions)."""
-    from puckiq.nhl import NHLClient
+    from yunopuck.nhl import NHLClient
     client = NHLClient(fetch=FakeNHL({2026020437: PBP}), min_interval=0)
     roster = client.game_roster(2026020437)
     assert list(roster.columns) == ["team", "player_id", "position"]

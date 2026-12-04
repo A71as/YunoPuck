@@ -1,6 +1,6 @@
 """The lake on S3: landing and warehouse loads against a local S3 mock (moto server), no AWS account needed.
 
-Same code path as production S3 or MinIO, with PUCKIQ_S3_ENDPOINT pointing at the mock.
+Same code path as production S3 or MinIO, with YUNOPUCK_S3_ENDPOINT pointing at the mock.
 """
 import pytest
 
@@ -9,7 +9,7 @@ from conftest import FakeNHL, pbp_for
 pytest.importorskip("s3fs")
 moto_server = pytest.importorskip("moto.server")
 
-BUCKET = "puckiq-test"
+BUCKET = "yunopuck-test"
 SEASON = "20242025"
 IDS = [2024020001, 2024020002]
 
@@ -26,7 +26,7 @@ def s3(monkeypatch):
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
     monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
-    monkeypatch.setenv("PUCKIQ_S3_ENDPOINT", endpoint)
+    monkeypatch.setenv("YUNOPUCK_S3_ENDPOINT", endpoint)
     boto3.client("s3", endpoint_url=endpoint, region_name="us-east-1").create_bucket(Bucket=BUCKET)
     yield endpoint
     server.stop()
@@ -34,7 +34,7 @@ def s3(monkeypatch):
 
 @pytest.fixture
 def s3_lake(s3):
-    from puckiq.lake import Lake
+    from yunopuck.lake import Lake
     return Lake(f"s3://{BUCKET}/raw")
 
 
@@ -50,9 +50,9 @@ def test_lake_round_trip_on_s3(s3_lake):
 
 
 def test_land_then_load_the_warehouse_from_s3(s3_lake, tmp_path):
-    from puckiq.ingest import backfill_season
-    from puckiq.nhl import NHLClient
-    from puckiq.warehouse import Warehouse
+    from yunopuck.ingest import backfill_season
+    from yunopuck.nhl import NHLClient
+    from yunopuck.warehouse import Warehouse
     client = NHLClient(fetch=FakeNHL({i: pbp_for(i, season=20242025) for i in IDS}), min_interval=0)
 
     stats = backfill_season(client, s3_lake, SEASON, stop_after_missing=1)

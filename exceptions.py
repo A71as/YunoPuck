@@ -1,13 +1,13 @@
 """
 Custom Exception Classes
-Structured error handling for PuckIQ application
+Structured error handling for YunoPuck application
 """
 from typing import Optional, Dict, Any
 from fastapi import HTTPException, status
 
 
-class PuckIQException(Exception):
-    """Base exception for PuckIQ application"""
+class YunoPuckException(Exception):
+    """Base exception for YunoPuck application"""
     
     def __init__(self, message: str, details: Optional[Dict[str, Any]] = None):
         self.message = message
@@ -15,12 +15,12 @@ class PuckIQException(Exception):
         super().__init__(self.message)
 
 
-class DatabaseException(PuckIQException):
+class DatabaseException(YunoPuckException):
     """Database-related errors"""
     pass
 
 
-class APIException(PuckIQException):
+class APIException(YunoPuckException):
     """External API-related errors"""
     pass
 
@@ -40,22 +40,22 @@ class OpenAIException(APIException):
     pass
 
 
-class AuthenticationException(PuckIQException):
+class AuthenticationException(YunoPuckException):
     """Authentication-related errors"""
     pass
 
 
-class ValidationException(PuckIQException):
+class ValidationException(YunoPuckException):
     """Data validation errors"""
     pass
 
 
-class CacheException(PuckIQException):
+class CacheException(YunoPuckException):
     """Caching-related errors"""
     pass
 
 
-class RateLimitException(PuckIQException):
+class RateLimitException(YunoPuckException):
     """Rate limiting errors"""
     pass
 

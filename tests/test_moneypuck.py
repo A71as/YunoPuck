@@ -59,7 +59,7 @@ class Files:
 
 
 def urls(year):
-    from puckiq.moneypuck import SHOTS_URL, TEAMS_URL
+    from yunopuck.moneypuck import SHOTS_URL, TEAMS_URL
     return SHOTS_URL.format(year=year), TEAMS_URL.format(year=year)
 
 
@@ -72,14 +72,14 @@ def files_for(*years):
 
 
 def client_for(fetch):
-    from puckiq.moneypuck import MoneyPuckClient
+    from yunopuck.moneypuck import MoneyPuckClient
     return MoneyPuckClient(fetch=fetch, min_interval=0)
 
 
 # ---- seasons and keys ---------------------------------------------------
 
 def test_moneypuck_files_a_season_under_its_start_year(lake):
-    from puckiq.moneypuck import mp_year
+    from yunopuck.moneypuck import mp_year
     assert mp_year("20252026") == 2025
     assert lake.moneypuck_shots_key("20252026") == "moneypuck/shots/season=20252026/shots_2025.zip"
     assert lake.moneypuck_teams_key("20252026") == "moneypuck/teams/season=20252026/teams.csv"
@@ -88,13 +88,13 @@ def test_moneypuck_files_a_season_under_its_start_year(lake):
 # ---- validation ---------------------------------------------------------
 
 def test_valid_files_pass_and_report_their_row_count():
-    from puckiq.moneypuck import validate_shots, validate_teams
+    from yunopuck.moneypuck import validate_shots, validate_teams
     assert validate_shots(shots_zip(2026), 2026) == 5
     assert validate_teams(teams_csv(2025), 2025) == 2
 
 
 def test_shots_missing_a_required_column_are_rejected():
-    from puckiq.moneypuck import SchemaError, validate_shots
+    from yunopuck.moneypuck import SchemaError, validate_shots
     header, rest = SHOTS_CSV.split("\n", 1)
     broken = header.replace("shooterPlayerId", "shooterId") + "\n" + rest
     with pytest.raises(SchemaError, match="shooterPlayerId"):
@@ -102,13 +102,13 @@ def test_shots_missing_a_required_column_are_rejected():
 
 
 def test_shots_from_the_wrong_season_are_rejected():
-    from puckiq.moneypuck import SchemaError, validate_shots
+    from yunopuck.moneypuck import SchemaError, validate_shots
     with pytest.raises(SchemaError, match="season"):
         validate_shots(shots_zip(2025), 2026)
 
 
 def test_a_zip_must_hold_exactly_one_csv_with_rows():
-    from puckiq.moneypuck import SchemaError, validate_shots
+    from yunopuck.moneypuck import SchemaError, validate_shots
     two = io.BytesIO()
     with zipfile.ZipFile(two, "w") as z:
         z.writestr("a.csv", SHOTS_CSV)
@@ -122,7 +122,7 @@ def test_a_zip_must_hold_exactly_one_csv_with_rows():
 
 
 def test_teams_missing_a_required_column_are_rejected():
-    from puckiq.moneypuck import SchemaError, validate_teams
+    from yunopuck.moneypuck import SchemaError, validate_teams
     header, rest = TEAMS_CSV.split("\n", 1)
     broken = header.replace("situation", "sit") + "\n" + rest
     with pytest.raises(SchemaError, match="situation"):
@@ -140,7 +140,7 @@ def test_client_returns_raw_bytes_after_validating():
 
 
 def test_client_spaces_its_requests():
-    from puckiq.moneypuck import MoneyPuckClient
+    from yunopuck.moneypuck import MoneyPuckClient
     now, slept = [0.0], []
     client = MoneyPuckClient(fetch=Files(files_for(2025)), min_interval=3.0,
                              clock=lambda: now[0], sleep=lambda s: slept.append(s))
@@ -152,7 +152,7 @@ def test_client_spaces_its_requests():
 # ---- landing ------------------------------------------------------------
 
 def test_land_writes_raw_files_under_season_keys(lake):
-    from puckiq.moneypuck import land_moneypuck
+    from yunopuck.moneypuck import land_moneypuck
     files = files_for(2024, 2025)
     stats = land_moneypuck(client_for(Files(files)), lake, ["20242025", "20252026"], current="20262027")
 
@@ -163,7 +163,7 @@ def test_land_writes_raw_files_under_season_keys(lake):
 
 
 def test_past_seasons_are_skipped_but_the_current_season_is_relanded(lake):
-    from puckiq.moneypuck import land_moneypuck
+    from yunopuck.moneypuck import land_moneypuck
     fetch = Files(files_for(2025, 2026))
     land_moneypuck(client_for(fetch), lake, ["20252026", "20262027"], current="20262027")
     fetch.calls.clear()
@@ -176,7 +176,7 @@ def test_past_seasons_are_skipped_but_the_current_season_is_relanded(lake):
 
 def test_team_files_start_in_2008(lake):
     """MoneyPuck's season team summaries begin with 2008-09; its shots begin with 2007-08."""
-    from puckiq.moneypuck import land_moneypuck
+    from yunopuck.moneypuck import land_moneypuck
     fetch = Files({urls(2007)[0]: shots_zip(2007)})
     stats = land_moneypuck(client_for(fetch), lake, ["20072008"], current="20262027")
     assert stats == {"landed": 1, "skipped": 0, "failed": 0}
@@ -184,7 +184,7 @@ def test_team_files_start_in_2008(lake):
 
 
 def test_an_invalid_or_failed_file_is_journaled_and_not_written(lake):
-    from puckiq.moneypuck import land_moneypuck
+    from yunopuck.moneypuck import land_moneypuck
     files = files_for(2025)
     s, t = urls(2025)
     files[s] = b"<html>blocked</html>"
@@ -200,7 +200,7 @@ def test_an_invalid_or_failed_file_is_journaled_and_not_written(lake):
 
 def test_pipeline_step_lands_the_current_season_and_fails_on_errors(lake):
     from datetime import date
-    from puckiq import pipeline
+    from yunopuck import pipeline
     stats = pipeline.land_moneypuck(client=client_for(Files(files_for(2026))), lake=lake, today=date(2026, 12, 3))
     assert stats == {"landed": 2, "skipped": 0, "failed": 0}
 
@@ -211,7 +211,7 @@ def test_pipeline_step_lands_the_current_season_and_fails_on_errors(lake):
 
 
 def test_cli_lands_a_range_of_seasons(lake, monkeypatch, capsys):
-    from puckiq import moneypuck
+    from yunopuck import moneypuck
     fetch = Files(files_for(2024, 2025))
     real = moneypuck.MoneyPuckClient
     monkeypatch.setattr(moneypuck, "MoneyPuckClient", lambda: real(fetch=fetch, min_interval=0))
@@ -248,7 +248,7 @@ def warehouse(tmp_path):
 
 
 def test_id_check_joins_on_nhl_ids_and_full_game_ids(lake, warehouse):
-    from puckiq.moneypuck import check_player_ids
+    from yunopuck.moneypuck import check_player_ids
     path, missing_shooter = warehouse
     lake.put_bytes(lake.moneypuck_shots_key("20262027"), shots_zip(2026))
 

@@ -33,7 +33,7 @@ def synthetic_games(seasons=(20222023, 20232024, 20242025), n_teams=16, games_pe
 
 
 def test_features_use_only_earlier_games():
-    from puckiq.ml.winprob import team_pregame_features
+    from yunopuck.ml.winprob import team_pregame_features
     tg = synthetic_games(seasons=(20242025,))
     feats = team_pregame_features(tg)
 
@@ -52,7 +52,7 @@ def test_features_use_only_earlier_games():
 
 
 def test_rest_days_and_back_to_backs():
-    from puckiq.ml.winprob import team_pregame_features
+    from yunopuck.ml.winprob import team_pregame_features
     tg = pd.DataFrame([
         dict(game_id=1, season=20242025, game_date=pd.Timestamp("2024-10-10"), team="A", opponent="B", is_home=True,
              goals_for=3, goals_against=1, xg_for=3.0, xg_against=2.0, won=True, went_past_regulation=False),
@@ -69,7 +69,7 @@ def test_rest_days_and_back_to_backs():
 
 
 def test_model_beats_baselines_on_held_out_season():
-    from puckiq.ml.winprob import train_and_evaluate
+    from yunopuck.ml.winprob import train_and_evaluate
     report = train_and_evaluate(synthetic_games(), train_seasons=[20222023, 20232024], test_season=20242025)
 
     m = report["metrics"]
@@ -80,7 +80,7 @@ def test_model_beats_baselines_on_held_out_season():
 
 
 def test_held_out_season_is_enforced():
-    from puckiq.ml.winprob import train_and_evaluate
+    from yunopuck.ml.winprob import train_and_evaluate
     with pytest.raises(ValueError, match="test season"):
         train_and_evaluate(synthetic_games(), [20232024, 20242025], 20242025)
 
@@ -94,7 +94,7 @@ def test_held_out_season_is_enforced():
 def test_heuristic_baseline_matches_the_app_formula(home, away):
     """The baseline must be the formula the app actually uses, not a look-alike."""
     import nhl_daily_predictions as app
-    from puckiq.ml.winprob import heuristic_home_prob
+    from yunopuck.ml.winprob import heuristic_home_prob
 
     def as_app(s):
         l10 = s["last10"]
@@ -106,7 +106,7 @@ def test_heuristic_baseline_matches_the_app_formula(home, away):
 
 
 def test_select_and_evaluate_win_model():
-    from puckiq.ml.winprob import select_and_evaluate
+    from yunopuck.ml.winprob import select_and_evaluate
     report = select_and_evaluate(synthetic_games(seasons=(20212022, 20222023, 20232024, 20242025)),
                                  [20212022, 20222023, 20232024], 20242025, n_folds=2, device="cpu")
     m = report["metrics"]
@@ -120,7 +120,7 @@ def _games(rows):
 
 
 def test_elo_uses_only_earlier_games_and_updates_on_results():
-    from puckiq.ml.winprob import elo_pre_game
+    from yunopuck.ml.winprob import elo_pre_game
     g = _games([
         (1, 20242025, pd.Timestamp("2024-10-10"), "A", "B", 4, 1, False),
         (2, 20242025, pd.Timestamp("2024-10-12"), "A", "C", 2, 3, True),
@@ -138,14 +138,14 @@ def test_elo_uses_only_earlier_games_and_updates_on_results():
 
 
 def test_elo_regresses_toward_average_each_season():
-    from puckiq.ml.winprob import CARRY, elo_pre_game
+    from yunopuck.ml.winprob import CARRY, elo_pre_game
     g = _games([
         (1, 20232024, pd.Timestamp("2024-03-01"), "A", "B", 6, 0, False),
         (2, 20242025, pd.Timestamp("2024-10-10"), "A", "B", 1, 1, False),
     ])
     e = elo_pre_game(g).set_index("game_id")["elo_diff"]
     # after game 1, A and B are symmetric around 1500; next season the gap shrinks by CARRY
-    from puckiq.ml import winprob
+    from yunopuck.ml import winprob
     after_one = winprob._elo_after(g.iloc[:1])
     gap = after_one["A"] - after_one["B"]
     assert e.loc[2] == pytest.approx(CARRY * gap)
@@ -153,7 +153,7 @@ def test_elo_regresses_toward_average_each_season():
 
 def test_unplayed_games_get_a_rating_without_updating_it():
     import numpy as np
-    from puckiq.ml.winprob import elo_pre_game
+    from yunopuck.ml.winprob import elo_pre_game
     g = _games([
         (1, 20242025, pd.Timestamp("2024-10-10"), "A", "B", 4, 1, False),
         (2, 20242025, pd.Timestamp("2024-10-12"), "A", "B", np.nan, np.nan, False),   # upcoming
@@ -164,7 +164,7 @@ def test_unplayed_games_get_a_rating_without_updating_it():
 
 
 def test_game_table_includes_elo_and_features_use_it():
-    from puckiq.ml.winprob import FEATURES, game_table
+    from yunopuck.ml.winprob import FEATURES, game_table
     assert "elo_diff" in FEATURES
     gt = game_table(synthetic_games(seasons=(20242025,)))
     assert gt["elo_diff"].notna().all() and gt["elo_diff"].abs().max() > 0
@@ -172,7 +172,7 @@ def test_game_table_includes_elo_and_features_use_it():
 
 def test_team_games_keep_seasons_without_xg_for_elo_history(tmp_path):
     import duckdb
-    from puckiq.ml.winprob import load_team_games
+    from yunopuck.ml.winprob import load_team_games
     con = duckdb.connect(str(tmp_path / "wh.duckdb"))
     con.execute("create schema marts")
     con.execute("""create table marts.fct_team_games as select * from (values
@@ -191,14 +191,14 @@ def test_team_games_keep_seasons_without_xg_for_elo_history(tmp_path):
 
 
 def test_predictions_are_probabilities_for_the_home_team():
-    from puckiq.ml.winprob import train_and_evaluate
+    from yunopuck.ml.winprob import train_and_evaluate
     preds = train_and_evaluate(synthetic_games(), [20222023, 20232024], 20242025)["predictions"]
     assert {"game_id", "home_team", "away_team", "home_win_prob", "home_won"} <= set(preds.columns)
     assert preds["home_win_prob"].between(0, 1).all()
 
 
 def test_training_records_the_features_it_used():
-    from puckiq.ml.winprob import FEATURES, LINEUP_FEATURES, train_and_evaluate
+    from yunopuck.ml.winprob import FEATURES, LINEUP_FEATURES, train_and_evaluate
     tg = synthetic_games().assign(goalie_gsax=0.0, lineup_delta=0.0)
     m = train_and_evaluate(tg, [20222023, 20232024], 20242025, features=FEATURES + LINEUP_FEATURES)
     assert m["metrics"]["features"] == FEATURES + LINEUP_FEATURES

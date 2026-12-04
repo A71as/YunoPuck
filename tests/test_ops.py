@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 import database
-from puckiq.lake import Lake
+from yunopuck.lake import Lake
 
 
 def _warehouse(path, picks):
@@ -50,7 +50,7 @@ def source(tmp_path):
 
 
 def test_backup_then_restore_rebuilds_a_new_machine(source, tmp_path):
-    from puckiq import ops
+    from yunopuck import ops
     wh, art, app, lake = source
     ops.backup(lake, wh, art, app, stamp="2026-12-03T2300Z")
     new_wh, new_art, new_app = str(tmp_path / "new.duckdb"), tmp_path / "new_art", _app(tmp_path / "new.db")
@@ -70,7 +70,7 @@ def test_backup_then_restore_rebuilds_a_new_machine(source, tmp_path):
 
 
 def test_restore_never_overwrites_and_adds_nothing_twice(source, tmp_path):
-    from puckiq import ops
+    from yunopuck import ops
     wh, art, app, lake = source
     ops.backup(lake, wh, art, app, stamp="2026-12-03T2300Z")
     new_wh = _warehouse(tmp_path / "new.duckdb", [(1, 0.99)])          # the new machine already picked game 1
@@ -89,7 +89,7 @@ def test_restore_never_overwrites_and_adds_nothing_twice(source, tmp_path):
 
 
 def test_latest_points_at_the_newest_backup(source):
-    from puckiq import ops
+    from yunopuck import ops
     wh, art, app, lake = source
     ops.backup(lake, wh, art, app, stamp="2026-12-03T2300Z")
     ops.backup(lake, wh, art, app, stamp="2026-12-04T1000Z")
@@ -98,19 +98,19 @@ def test_latest_points_at_the_newest_backup(source):
 
 def test_model_artifacts_can_live_outside_the_repo(monkeypatch, tmp_path):
     """On the droplet the repo is mounted read-only and model.pkl is git-ignored, so models live in a data volume."""
-    from puckiq import pipeline
-    monkeypatch.setenv("PUCKIQ_ARTIFACTS", str(tmp_path / "models"))
+    from yunopuck import pipeline
+    monkeypatch.setenv("YUNOPUCK_ARTIFACTS", str(tmp_path / "models"))
     assert pipeline.artifacts_dir() == str(tmp_path / "models")
-    monkeypatch.delenv("PUCKIQ_ARTIFACTS")
+    monkeypatch.delenv("YUNOPUCK_ARTIFACTS")
     assert pipeline.artifacts_dir().replace("\\", "/").endswith("ml/artifacts")
 
 
 def test_pipeline_backup_step_uses_the_configured_lake(source, monkeypatch, tmp_path):
-    from puckiq import ops, pipeline
+    from yunopuck import ops, pipeline
     wh, art, app, lake = source
-    monkeypatch.setenv("PUCKIQ_LAKE_URL", lake.url)
-    monkeypatch.setenv("PUCKIQ_WAREHOUSE", wh)
-    monkeypatch.setenv("PUCKIQ_ARTIFACTS", art)
+    monkeypatch.setenv("YUNOPUCK_LAKE_URL", lake.url)
+    monkeypatch.setenv("YUNOPUCK_WAREHOUSE", wh)
+    monkeypatch.setenv("YUNOPUCK_ARTIFACTS", art)
     monkeypatch.setattr(database, "SessionLocal", app)
     out = pipeline.backup()
     assert ops.latest_stamp(lake) in out and "2 live picks" in out
@@ -118,7 +118,7 @@ def test_pipeline_backup_step_uses_the_configured_lake(source, monkeypatch, tmp_
 
 def test_sync_lake_copies_only_what_the_destination_lacks(tmp_path):
     """The local lake goes up to S3 once (D24); re-running after an interruption copies only the rest."""
-    from puckiq import ops
+    from yunopuck import ops
     src, dst = Lake(str(tmp_path / "local")), Lake(str(tmp_path / "s3"))
     src.put_bytes("nhl/a.json", b"1")
     src.put_bytes("nhl/b.json", b"22")

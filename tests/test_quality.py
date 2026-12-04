@@ -12,7 +12,7 @@ IDS = [2026020437, 2026020901]
 
 @pytest.fixture
 def wh(tmp_path, lake):
-    from puckiq.warehouse import Warehouse
+    from yunopuck.warehouse import Warehouse
     for i in IDS:
         lake.put_json(lake.play_by_play_key(SEASON, i), pbp_for(i))
     w = Warehouse(str(tmp_path / "wh.duckdb"), lake)
@@ -32,7 +32,7 @@ def now_after_load(wh, hours):
 
 
 def test_all_checks_pass_on_good_fresh_data(wh):
-    from puckiq.quality import run_checks
+    from yunopuck.quality import run_checks
     results = run_checks(wh.con, now=now_after_load(wh, 1))
 
     assert {r.status for r in results} == {"pass"}, [(r.name, r.status, r.observed) for r in results]
@@ -42,13 +42,13 @@ def test_all_checks_pass_on_good_fresh_data(wh):
 
 def test_freshness_right_after_a_load_is_near_zero(wh):
     """loaded_at and the check's clock must be in the same timezone (UTC)."""
-    from puckiq.quality import run_checks
+    from yunopuck.quality import run_checks
     assert by_name(run_checks(wh.con))["raw_freshness"].observed < 0.1
 
 
 @pytest.mark.parametrize("hours, status", [(1, "pass"), (40, "warn"), (100, "fail")])
 def test_freshness(wh, hours, status):
-    from puckiq.quality import run_checks
+    from yunopuck.quality import run_checks
     assert by_name(run_checks(wh.con, now=now_after_load(wh, hours)))["raw_freshness"].status == status
 
 
@@ -58,7 +58,7 @@ def insert_raw(wh, game_id, payload):
 
 
 def test_missing_required_key_fails_schema_check(wh):
-    from puckiq.quality import run_checks
+    from yunopuck.quality import run_checks
     broken = pbp_for(2026020999)
     del broken["gameState"]
     insert_raw(wh, 2026020999, broken)
@@ -68,7 +68,7 @@ def test_missing_required_key_fails_schema_check(wh):
 
 
 def test_new_top_level_key_warns(wh):
-    from puckiq.quality import run_checks
+    from yunopuck.quality import run_checks
     insert_raw(wh, 2026020999, pbp_for(2026020999, brandNewField=1))
 
     check = by_name(run_checks(wh.con, now=now_after_load(wh, 1)))["schema_new_keys"]
@@ -76,14 +76,14 @@ def test_new_top_level_key_warns(wh):
 
 
 def test_game_without_plays_fails(wh):
-    from puckiq.quality import run_checks
+    from yunopuck.quality import run_checks
     insert_raw(wh, 2026020999, pbp_for(2026020999, plays=[]))
 
     assert by_name(run_checks(wh.con, now=now_after_load(wh, 1)))["games_without_plays"].status == "fail"
 
 
 def test_shots_without_coordinates_fail_above_threshold(wh):
-    from puckiq.quality import run_checks
+    from yunopuck.quality import run_checks
     plays = [dict(p, details={k: v for k, v in p.get("details", {}).items() if k not in ("xCoord", "yCoord")})
              for p in PBP["plays"]]
     insert_raw(wh, 2026020999, pbp_for(2026020999, plays=plays))  # 1 of 3 games has no coordinates
@@ -94,7 +94,7 @@ def test_shots_without_coordinates_fail_above_threshold(wh):
 
 def test_seasons_before_xg_coverage_do_not_fail_the_coordinate_check(wh):
     """Shot coordinates only exist from 2009-10 (D18); older seasons are reported, not failed."""
-    from puckiq.quality import run_checks
+    from yunopuck.quality import run_checks
     plays = [dict(p, details={k: v for k, v in p.get("details", {}).items() if k not in ("xCoord", "yCoord")})
              for p in PBP["plays"]]
     wh.con.execute("insert into raw.play_by_play values (?, 20052006, 2, date '2005-10-05', 'ATL', 'PHX', 'OFF', ?, ?, now())",
@@ -105,7 +105,7 @@ def test_seasons_before_xg_coverage_do_not_fail_the_coordinate_check(wh):
 
 
 def test_results_are_written_with_a_run_id(wh):
-    from puckiq.quality import run_checks, write_results
+    from yunopuck.quality import run_checks, write_results
     results = run_checks(wh.con, now=now_after_load(wh, 1))
 
     write_results(wh.con, "run-1", results)
@@ -116,7 +116,7 @@ def test_results_are_written_with_a_run_id(wh):
 
 
 def test_alert_posts_failed_checks_to_discord(wh):
-    from puckiq.quality import alert, run_checks
+    from yunopuck.quality import alert, run_checks
     insert_raw(wh, 2026020999, pbp_for(2026020999, plays=[]))
     posts = []
 
@@ -129,7 +129,7 @@ def test_alert_posts_failed_checks_to_discord(wh):
 
 
 def test_no_alert_when_everything_passes_or_no_webhook(wh):
-    from puckiq.quality import alert, run_checks
+    from yunopuck.quality import alert, run_checks
     results = run_checks(wh.con, now=now_after_load(wh, 1))
     posts = []
 
@@ -141,7 +141,7 @@ def test_no_alert_when_everything_passes_or_no_webhook(wh):
 
 def test_cli_exits_nonzero_on_failure(tmp_path, lake, wh, caplog):
     import logging
-    from puckiq.quality import main
+    from yunopuck.quality import main
     caplog.set_level(logging.INFO)  # per-check INFO log lines must be emitted without errors
     insert_raw(wh, 2026020999, pbp_for(2026020999, plays=[]))
     wh.close()

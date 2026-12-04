@@ -1,5 +1,5 @@
 """
-Authentication and security utilities for PuckIQ
+Authentication and security utilities for YunoPuck
 JWT tokens + password hashing with bcrypt
 """
 from datetime import datetime, timedelta, timezone

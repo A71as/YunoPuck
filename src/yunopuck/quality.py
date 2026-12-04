@@ -1,7 +1,7 @@
 """
 Data-quality checks on the warehouse.
 
-    python -m puckiq.quality [--warehouse warehouse/puckiq.duckdb]
+    python -m yunopuck.quality [--warehouse warehouse/yunopuck.duckdb]
 
 Each run writes one row per check to ``marts.dq_results`` and, if any check
 fails and ``DISCORD_WEBHOOK_URL`` is set, posts a summary to Discord. Exit
@@ -18,7 +18,7 @@ from typing import Callable, List, NamedTuple, Optional
 import duckdb
 import requests
 
-from puckiq.warehouse import tune  # noqa: E402
+from yunopuck.warehouse import tune  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +110,7 @@ def alert(results: List[CheckResult], webhook_url: Optional[str], post: Callable
     if not webhook_url:
         logger.warning("Data-quality checks failed but DISCORD_WEBHOOK_URL is not set; no alert sent")
         return False
-    lines = [f"**PuckIQ data quality: {len(failed)} check(s) failed**"]
+    lines = [f"**YunoPuck data quality: {len(failed)} check(s) failed**"]
     lines += [f"- `{r.name}`: observed {r.observed} ({r.threshold}) {r.detail}".rstrip() for r in failed]
     post(webhook_url, json={"content": "\n".join(lines)[:1900]}, timeout=10)
     return True
@@ -118,7 +118,7 @@ def alert(results: List[CheckResult], webhook_url: Optional[str], post: Callable
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Run data-quality checks on the warehouse")
-    parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
+    parser.add_argument("--warehouse", default=os.getenv("YUNOPUCK_WAREHOUSE", "warehouse/yunopuck.duckdb"))
     args = parser.parse_args(argv)
     con = tune(duckdb.connect(args.warehouse))
     try:

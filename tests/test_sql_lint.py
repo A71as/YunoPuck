@@ -1,7 +1,7 @@
 """T3.5: the dbt SQL is lint-clean and the project parses with no warehouse and no credentials (what CI runs)."""
 from pathlib import Path
 
-PROJECT = Path(__file__).resolve().parent.parent / "dbt" / "puckiq"
+PROJECT = Path(__file__).resolve().parent.parent / "dbt" / "yunopuck"
 
 
 def test_dbt_sql_passes_sqlfluff(monkeypatch):
@@ -24,7 +24,7 @@ def test_dbt_parse_needs_no_warehouse(tmp_path, monkeypatch):
     from dbt.cli.main import dbtRunner
 
     missing = tmp_path / "no_such_dir" / "warehouse.duckdb"
-    monkeypatch.setenv("PUCKIQ_WAREHOUSE", str(missing))
+    monkeypatch.setenv("YUNOPUCK_WAREHOUSE", str(missing))
     result = dbtRunner().invoke([
         "parse", "--project-dir", str(PROJECT), "--profiles-dir", str(PROJECT),
         "--target-path", str(tmp_path / "target"), "--log-path", str(tmp_path / "logs"), "--quiet",

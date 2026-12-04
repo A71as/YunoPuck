@@ -25,7 +25,7 @@ def history():
 
 @pytest.fixture(scope="module")
 def model(history):
-    from puckiq.ml.winprob import train_and_evaluate
+    from yunopuck.ml.winprob import train_and_evaluate
     return train_and_evaluate(history, TRAIN, HELD_OUT)["model"]
 
 
@@ -36,7 +36,7 @@ def _cutoff(history):
 
 
 def test_backtest_predicts_played_games_before_the_cutoff(history, model):
-    from puckiq.ml.backtest import backtest_predictions
+    from yunopuck.ml.backtest import backtest_predictions
     cutoff = _cutoff(history)
 
     preds = backtest_predictions(history, model, train_seasons=TRAIN, seasons=[HELD_OUT, LIVE], before=cutoff)
@@ -50,7 +50,7 @@ def test_backtest_predicts_played_games_before_the_cutoff(history, model):
 
 def test_a_backtested_pick_does_not_see_its_own_or_later_results(history, model):
     """Same probability whether or not the game and everything after it are in the data."""
-    from puckiq.ml.backtest import backtest_predictions
+    from yunopuck.ml.backtest import backtest_predictions
     cutoff = _cutoff(history)
     full = backtest_predictions(history, model, train_seasons=TRAIN, seasons=[LIVE], before=cutoff).set_index("game_id")
     target = full.index[len(full) // 2]
@@ -66,13 +66,13 @@ def test_a_backtested_pick_does_not_see_its_own_or_later_results(history, model)
 
 
 def test_backtest_refuses_seasons_the_model_was_trained_on(history, model):
-    from puckiq.ml.backtest import backtest_predictions
+    from yunopuck.ml.backtest import backtest_predictions
     with pytest.raises(ValueError, match="trained on"):
         backtest_predictions(history, model, train_seasons=TRAIN, seasons=[TRAIN[-1], HELD_OUT], before=_cutoff(history))
 
 
 def test_recorded_backtest_keeps_the_first_run(history, model, tmp_path):
-    from puckiq.ml.backtest import backtest_predictions, record_backtest
+    from yunopuck.ml.backtest import backtest_predictions, record_backtest
     con = duckdb.connect(str(tmp_path / "wh.duckdb"))
     preds = backtest_predictions(history, model, train_seasons=TRAIN, seasons=[HELD_OUT], before=_cutoff(history))
     assert record_backtest(con, preds, "v1") == len(preds)
@@ -121,7 +121,7 @@ def stack(tmp_path, history, model):
 
 
 def test_pipeline_backtest_stops_where_the_live_forward_test_starts(stack):
-    from puckiq.pipeline import backtest
+    from yunopuck.pipeline import backtest
     wh, artifacts, _, live, cutoff = stack
 
     backtest(warehouse=wh, artifacts=artifacts, seasons=[HELD_OUT, LIVE])
@@ -137,7 +137,7 @@ def test_pipeline_backtest_stops_where_the_live_forward_test_starts(stack):
 def test_export_puts_backtested_and_live_picks_on_the_analytics_pages(stack):
     """The analytics pages read the app's predictions table: backtested picks arrive graded and labelled,
     live picks arrive as made and are graded once the game is final. Running it twice adds nothing."""
-    from puckiq.pipeline import backtest, export_predictions
+    from yunopuck.pipeline import backtest, export_predictions
     wh, artifacts, Session, live, _ = stack
     backtest(warehouse=wh, artifacts=artifacts, seasons=[HELD_OUT, LIVE])
 
@@ -163,7 +163,7 @@ def test_export_puts_backtested_and_live_picks_on_the_analytics_pages(stack):
 
 def test_export_never_rewrites_a_pick_that_already_exists(stack):
     """A pick shown on the site stays as it was made; the export only adds the result."""
-    from puckiq.pipeline import export_predictions
+    from yunopuck.pipeline import export_predictions
     wh, _, Session, live, _ = stack
     g = live.iloc[0]
     from teams import canonical_name
@@ -185,8 +185,8 @@ def test_export_never_rewrites_a_pick_that_already_exists(stack):
 
 def test_a_game_time_update_is_served_but_the_first_pick_is_graded(stack):
     """D21: the site shows the updated pick; the accuracy record keeps scoring the early-afternoon one."""
-    from puckiq.ml.forward import record_pick_updates
-    from puckiq.pipeline import export_predictions
+    from yunopuck.ml.forward import record_pick_updates
+    from yunopuck.pipeline import export_predictions
     wh, _, Session, live, _ = stack
     gid = int(live.iloc[0]["game_id"])
     export_predictions(warehouse=wh, session_factory=Session)
@@ -208,7 +208,7 @@ def test_a_game_time_update_is_served_but_the_first_pick_is_graded(stack):
 
 
 def test_repick_skips_a_model_without_lineup_features(stack):
-    from puckiq.pipeline import repick
+    from yunopuck.pipeline import repick
     wh, artifacts, _, _, _ = stack
     assert repick(warehouse=wh, artifacts=artifacts).startswith("skipped")
 
@@ -216,7 +216,7 @@ def test_repick_skips_a_model_without_lineup_features(stack):
 def test_picks_name_the_exact_model_that_made_them(stack):
     """Retraining reuses the artifact folder, so the version carries the training time (D23: the forward-test
     record must be splittable by model)."""
-    from puckiq.pipeline import backtest
+    from yunopuck.pipeline import backtest
     wh, artifacts, _, _, _ = stack
     metrics = Path(artifacts) / f"winprob_test_{HELD_OUT}" / "metrics.json"
     metrics.write_text(json.dumps({**json.loads(metrics.read_text()), "trained_at": "2026-12-03T22:18:09+00:00"}))

@@ -1,7 +1,7 @@
 """
 Expected goals (xG): the probability an unblocked shot attempt becomes a goal.
 
-    python -m puckiq.ml.xg --train 20232024 --test 20242025
+    python -m yunopuck.ml.xg --train 20232024 --test 20242025
 
 Logistic regression on shot distance and angle (spline-encoded, so the effect
 can bend), shot type, strength state, rebounds and time since the previous
@@ -159,7 +159,7 @@ def select_and_evaluate(shots: pd.DataFrame, train_seasons: List[int], test_seas
     """Pick model config *and* training window (most recent N seasons, or all) by season-forward
     validation, refit the winner on the training seasons, test once. Recording conventions drift
     (e.g. rebound and shot-type tagging), so recent seasons can generalise better than all history."""
-    from puckiq.ml.select import select_model
+    from yunopuck.ml.select import select_model
     if test_season in train_seasons:
         raise ValueError("test season must not be in the training seasons")
     factories = [logistic_factory()] + [xgb_factory(device=device, **g) for g in GRIDS[grid]]
@@ -211,8 +211,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Train and evaluate the expected-goals model")
     parser.add_argument("--train", nargs="+", type=int, required=True, help="training seasons, e.g. 20222023 20232024")
     parser.add_argument("--test", type=int, required=True, help="held-out season, e.g. 20242025")
-    parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
-    parser.add_argument("--out", default=os.getenv("PUCKIQ_ARTIFACTS", "ml/artifacts"))
+    parser.add_argument("--warehouse", default=os.getenv("YUNOPUCK_WAREHOUSE", "warehouse/yunopuck.duckdb"))
+    parser.add_argument("--out", default=os.getenv("YUNOPUCK_ARTIFACTS", "ml/artifacts"))
     parser.add_argument("--select", action="store_true",
                         help="choose logistic vs XGBoost configs by season-forward validation before testing")
     parser.add_argument("--device", default="cuda", help="XGBoost device: cuda (GPU) or cpu")

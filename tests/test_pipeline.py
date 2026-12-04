@@ -15,13 +15,13 @@ from conftest import FakeNHL, pbp_for
     (date(2026, 7, 1), "20252026"),    # offseason: the latest season is the one that ended
 ])
 def test_current_season(today, season):
-    from puckiq.pipeline import current_season
+    from yunopuck.pipeline import current_season
     assert current_season(today) == season
 
 
 def test_land_defaults_to_the_current_season(lake):
-    from puckiq.nhl import NHLClient
-    from puckiq.pipeline import land
+    from yunopuck.nhl import NHLClient
+    from yunopuck.pipeline import land
     first = 2026020001
     client = NHLClient(fetch=FakeNHL({first: pbp_for(first, season=20262027)}), min_interval=0)
 
@@ -32,23 +32,23 @@ def test_land_defaults_to_the_current_season(lake):
 
 
 def test_dbt_build_runs_dbt_against_the_warehouse(tmp_path):
-    from puckiq.pipeline import dbt_build
+    from yunopuck.pipeline import dbt_build
     calls = []
 
     def run(cmd, env, check, cwd):
-        calls.append((cmd, env["PUCKIQ_WAREHOUSE"], check))
+        calls.append((cmd, env["YUNOPUCK_WAREHOUSE"], check))
         return subprocess.CompletedProcess(cmd, 0)
 
-    dbt_build(run=run, dbt="dbt", project_dir="/repo/dbt/puckiq", warehouse="/data/wh.duckdb")
+    dbt_build(run=run, dbt="dbt", project_dir="/repo/dbt/yunopuck", warehouse="/data/wh.duckdb")
 
     cmd, warehouse, check = calls[0]
-    assert cmd == ["dbt", "build", "--project-dir", "/repo/dbt/puckiq", "--profiles-dir", "/repo/dbt/puckiq"]
+    assert cmd == ["dbt", "build", "--project-dir", "/repo/dbt/yunopuck", "--profiles-dir", "/repo/dbt/yunopuck"]
     assert warehouse == "/data/wh.duckdb" and check is True
 
 
 def test_quality_step_fails_the_task_and_alerts(tmp_path, lake):
-    from puckiq.pipeline import DataQualityFailed, quality
-    from puckiq.warehouse import Warehouse
+    from yunopuck.pipeline import DataQualityFailed, quality
+    from yunopuck.warehouse import Warehouse
     lake.put_json(lake.play_by_play_key("20262027", 2026020001), pbp_for(2026020001, plays=[]))
     wh = Warehouse(str(tmp_path / "wh.duckdb"), lake)
     wh.setup()
@@ -66,7 +66,7 @@ def test_quality_step_fails_the_task_and_alerts(tmp_path, lake):
 def test_upcoming_games_from_the_score_feed():
     import json
     from conftest import FIXTURES
-    from puckiq.nhl import NHLClient
+    from yunopuck.nhl import NHLClient
     feed = json.loads((FIXTURES / "score_2026-12-01.json").read_text(encoding="utf-8"))
     feed["games"][0]["gameState"] = "FUT"           # one game not played yet
     client = NHLClient(fetch=lambda url, timeout=None: feed, min_interval=0)
@@ -78,7 +78,7 @@ def test_upcoming_games_from_the_score_feed():
 
 
 def test_model_steps_skip_cleanly_without_a_trained_model(tmp_path):
-    from puckiq.pipeline import forecast, score
+    from yunopuck.pipeline import forecast, score
     assert score(warehouse=str(tmp_path / "wh.duckdb"), artifacts=str(tmp_path / "none")) == "skipped: no xG model"
     assert forecast(warehouse=str(tmp_path / "wh.duckdb"), artifacts=str(tmp_path / "none")) == \
         "skipped: no win-probability model"
@@ -89,7 +89,7 @@ def test_daily_scoring_is_out_of_fold(tmp_path):
     import json
     import duckdb
     from test_xg import synthetic_shots
-    from puckiq.pipeline import score
+    from yunopuck.pipeline import score
     shots = synthetic_shots(n_per_season=150, seasons=(20212022, 20222023, 20232024))
     shots["game_id"] = shots["season"] * 1000 + (shots.index % 150) // 30
     shots["event_id"], shots["is_home"], shots["game_type"] = shots.index + 1, shots.index % 2 == 0, 2
@@ -112,10 +112,10 @@ def test_daily_scoring_is_out_of_fold(tmp_path):
 
 
 def test_failure_callback_posts_dag_task_and_error():
-    from puckiq.pipeline import notify_failure
+    from yunopuck.pipeline import notify_failure
     posts = []
     context = {
-        "dag": SimpleNamespace(dag_id="puckiq_daily"),
+        "dag": SimpleNamespace(dag_id="yunopuck_daily"),
         "task_instance": SimpleNamespace(task_id="load_warehouse", try_number=2, log_url="http://airflow/log"),
         "logical_date": "2026-12-02T09:00:00+00:00",
         "exception": RuntimeError("disk full"),
@@ -124,10 +124,10 @@ def test_failure_callback_posts_dag_task_and_error():
     assert notify_failure(context, webhook="https://discord.test/hook",
                           post=lambda url, json, timeout: posts.append(json)) is True
     text = posts[0]["content"]
-    assert "puckiq_daily" in text and "load_warehouse" in text and "disk full" in text
+    assert "yunopuck_daily" in text and "load_warehouse" in text and "disk full" in text
 
 
 def test_failure_callback_without_webhook_does_nothing():
-    from puckiq.pipeline import notify_failure
+    from yunopuck.pipeline import notify_failure
     assert notify_failure({"dag": SimpleNamespace(dag_id="d"), "task_instance": SimpleNamespace(task_id="t")},
                           webhook=None, post=lambda *a, **k: pytest.fail("should not post")) is False

@@ -42,8 +42,8 @@ def app_db(tmp_path):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch, app_db):
-    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(tmp_path / "missing.json"))
-    monkeypatch.delenv("PUCKIQ_DEV_PAGES", raising=False)
+    monkeypatch.setenv("YUNOPUCK_MODEL_SUMMARY", str(tmp_path / "missing.json"))
+    monkeypatch.delenv("YUNOPUCK_DEV_PAGES", raising=False)
     import database
     import nhl_daily_predictions as app
 
@@ -62,7 +62,7 @@ def client(tmp_path, monkeypatch, app_db):
 def with_summary(monkeypatch, tmp_path, summary):
     path = tmp_path / "model_summary.json"
     path.write_text(json.dumps(summary), encoding="utf-8")
-    monkeypatch.setenv("PUCKIQ_MODEL_SUMMARY", str(path))
+    monkeypatch.setenv("YUNOPUCK_MODEL_SUMMARY", str(path))
 
 
 @pytest.mark.parametrize("path", ["/", "/analytics", "/model"])
@@ -70,7 +70,7 @@ def test_every_page_renders_with_the_shared_shell(client, path):
     r = client.get(path)
     assert r.status_code == 200
     html = r.text
-    assert "<title>PuckIQ" in html
+    assert "<title>YunoPuck" in html
     assert 'href="/static/css/tokens.css"' in html and 'id="teamPicker"' in html
     assert ':root[data-team="NJD"]' in html                     # team themes are inlined
     assert "not affiliated with or endorsed by the NHL" in html  # logo disclaimer (decision Q3)
@@ -131,7 +131,7 @@ def test_model_page_without_a_summary_says_so(client):
 
 def test_dev_test_page_is_off_the_public_site(client, monkeypatch):
     assert client.get("/live-scores-test").status_code == 404
-    monkeypatch.setenv("PUCKIQ_DEV_PAGES", "1")
+    monkeypatch.setenv("YUNOPUCK_DEV_PAGES", "1")
     assert client.get("/live-scores-test").status_code == 200
 
 
@@ -193,7 +193,7 @@ def test_home_away_accuracy_is_null_until_a_prediction_is_graded(client, app_db)
 def test_pages_with_accuracy_numbers_say_which_picks_are_backtested(client, app_db, path):
     """Backtested picks count in the tiles and charts, so the page says they were made after the fact."""
     import database
-    from puckiq.pipeline import BACKTEST_NOTE
+    from yunopuck.pipeline import BACKTEST_NOTE
     assert "backtested" not in client.get(path).text.lower()           # nothing backtested: no note
 
     s = app_db()

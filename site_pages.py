@@ -3,7 +3,7 @@ The site's HTML pages: Jinja2 templates (``templates/``) and static assets (``st
 
 Every page shares ``base.html``: navigation, the team picker (a visitor's team re-themes the site; colors from
 ``team_themes``), the NHL-logo disclaimer and the MoneyPuck credit. The "Our Model" page renders the summary
-the pipeline writes (``PUCKIQ_MODEL_SUMMARY``), so its numbers always come from the pipeline.
+the pipeline writes (``YUNOPUCK_MODEL_SUMMARY``), so its numbers always come from the pipeline.
 """
 import json
 import logging
@@ -63,10 +63,10 @@ def _render(request: Request, name: str, active: str, **context) -> HTMLResponse
 
 
 def summary_path() -> Path:
-    """Same rule as the pipeline: PUCKIQ_MODEL_SUMMARY, else next to the warehouse file."""
-    if os.getenv("PUCKIQ_MODEL_SUMMARY"):
-        return Path(os.environ["PUCKIQ_MODEL_SUMMARY"])
-    warehouse = Path(os.getenv("PUCKIQ_WAREHOUSE", str(ROOT / "warehouse" / "puckiq.duckdb")))
+    """Same rule as the pipeline: YUNOPUCK_MODEL_SUMMARY, else next to the warehouse file."""
+    if os.getenv("YUNOPUCK_MODEL_SUMMARY"):
+        return Path(os.environ["YUNOPUCK_MODEL_SUMMARY"])
+    warehouse = Path(os.getenv("YUNOPUCK_WAREHOUSE", str(ROOT / "warehouse" / "yunopuck.duckdb")))
     return warehouse.parent / "model_summary.json"
 
 
@@ -91,7 +91,7 @@ def load_summary(db: Session = None):
 
 
 def backtested_through(db: Session):
-    """'Dec 2, 2026' when backtested picks (puckiq.pipeline.BACKTEST_NOTE) count in the accuracy numbers, else None."""
+    """'Dec 2, 2026' when backtested picks (yunopuck.pipeline.BACKTEST_NOTE) count in the accuracy numbers, else None."""
     try:
         last = (db.query(func.max(database.Prediction.game_date))
                 .filter(database.Prediction.analysis_text.like("Backtested%")).scalar())
@@ -125,8 +125,8 @@ async def model_page(request: Request, db: Session = Depends(database.get_db)):
 
 @router.get("/live-scores-test", response_class=HTMLResponse, include_in_schema=False)
 async def live_scores_test():
-    """Developer page for the live-score feed; only served when PUCKIQ_DEV_PAGES=1."""
-    if os.getenv("PUCKIQ_DEV_PAGES") != "1":
+    """Developer page for the live-score feed; only served when YUNOPUCK_DEV_PAGES=1."""
+    if os.getenv("YUNOPUCK_DEV_PAGES") != "1":
         raise HTTPException(status_code=404, detail="Not found")
     try:
         return (ROOT / "test_live_scores.html").read_text(encoding="utf-8")

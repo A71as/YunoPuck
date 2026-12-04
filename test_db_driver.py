@@ -8,8 +8,8 @@ import sqlalchemy as sa
 
 
 @pytest.mark.parametrize("url", [
-    "postgresql://user:pw@localhost:5432/puckiq",           # docker-compose files, .env.example
-    "postgresql+psycopg2://user:pw@localhost:5432/puckiq",  # explicit psycopg2 still works
+    "postgresql://user:pw@localhost:5432/yunopuck",           # docker-compose files, .env.example
+    "postgresql+psycopg2://user:pw@localhost:5432/yunopuck",  # explicit psycopg2 still works
 ])
 def test_postgres_url_has_an_installed_driver(url):
     engine = sa.create_engine(url)  # imports the DBAPI module; does not connect

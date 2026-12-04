@@ -8,8 +8,8 @@
   </table></div>
 </details>
 {%- endmacro %}
-{% block title %}PuckIQ · Our model{% endblock %}
-{% block description %}How PuckIQ predicts NHL games: 24,880 games of play-by-play, an expected-goals model and a pre-game win model, tested on a season it never saw and graded live.{% endblock %}
+{% block title %}YunoPuck · Our model{% endblock %}
+{% block description %}How YunoPuck predicts NHL games: 24,880 games of play-by-play, an expected-goals model and a pre-game win model, tested on a season it never saw and graded live.{% endblock %}
 {% block content %}
 {% set d = s.data if s else none %}
 {% set xg = s.xg if s else none %}
@@ -20,7 +20,7 @@
   <div class="container">
     <span class="eyebrow">Our model</span>
     <h1>Every NHL game since {{ d.first_season | season_start if d and d.first_season else "2005" }}, turned into a forecast</h1>
-    <p class="lede">PuckIQ collects every NHL game, checks the data automatically, learns what makes a shot
+    <p class="lede">YunoPuck collects every NHL game, checks the data automatically, learns what makes a shot
       dangerous, and predicts each game before it starts. Then it grades itself against the final score, in public.</p>
   </div>
 </header>
@@ -227,7 +227,7 @@
     <div class="cta-grid">
       <div class="cta">
         <h3>Hiring?</h3>
-        <p>PuckIQ was built end to end by Ahmed Alami: data engineering, modeling, testing and this site.</p>
+        <p>YunoPuck was built end to end by Ahmed Alami: data engineering, modeling, testing and this site.</p>
         <div class="btn-row">
           <a class="btn btn-primary" href="https://www.linkedin.com/in/ahmed-oualialami" rel="noopener">Connect on LinkedIn</a>
           <a class="btn btn-secondary" href="https://github.com/A71as" rel="noopener">GitHub profile</a>

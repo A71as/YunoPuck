@@ -2,9 +2,9 @@
 Backup and restore (D24): everything that can't be rebuilt from the lake goes to ``backups/<stamp>/`` in the lake
 (S3 in production), and a new machine restores it without overwriting anything it already has.
 
-    python -m puckiq.ops backup                   # also runs at the end of the daily and picks DAGs
-    python -m puckiq.ops restore [--stamp ...]    # on a new machine, after the warehouse is rebuilt from the lake
-    python -m puckiq.ops sync-lake --to s3://bucket/prefix   # one-time copy of the local lake to S3
+    python -m yunopuck.ops backup                   # also runs at the end of the daily and picks DAGs
+    python -m yunopuck.ops restore [--stamp ...]    # on a new machine, after the warehouse is rebuilt from the lake
+    python -m yunopuck.ops sync-lake --to s3://bucket/prefix   # one-time copy of the local lake to S3
 
 What is backed up:
 - warehouse: the live picks (``marts.forward_predictions``), game-time updates, backtested picks and the model
@@ -27,7 +27,7 @@ from typing import Optional
 import duckdb
 import pandas as pd
 
-from puckiq.lake import Lake
+from yunopuck.lake import Lake
 
 PREFIX = "backups"
 # table -> primary key (None: append-only history, restored row by row)
@@ -208,7 +208,7 @@ def sync_lake(src: Lake, dst: Lake, prefix: str = "") -> dict:
 
 def main(argv: Optional[list] = None) -> None:
     import sys
-    from puckiq.pipeline import REPO, artifacts_dir, lake_url, warehouse_path
+    from yunopuck.pipeline import REPO, artifacts_dir, lake_url, warehouse_path
     if str(REPO) not in sys.path:
         sys.path.append(str(REPO))
     import database

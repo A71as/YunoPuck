@@ -1,4 +1,4 @@
-/* PuckIQ design tokens: the neutral palette. A picked team replaces the colors (page, cards, text, links,
+/* YunoPuck design tokens: the neutral palette. A picked team replaces the colors (page, cards, text, links,
    accents) via team_themes.theme_css() on <html data-team="...">; contrast is checked in tests/test_team_themes.py. */
 :root {
   /* surfaces */

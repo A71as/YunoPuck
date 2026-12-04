@@ -1,5 +1,5 @@
 """
-Analytics and visualization endpoints for PuckIQ
+Analytics and visualization endpoints for YunoPuck
 Provides data for charts and statistical insights
 """
 from datetime import datetime, timedelta

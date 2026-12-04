@@ -1,4 +1,4 @@
-# Installed into Airflow's own environment: what the DAG tasks import (src/puckiq, plus the app's
+# Installed into Airflow's own environment: what the DAG tasks import (src/yunopuck, plus the app's
 # database.py, teams.py and api_utils.py, which the export step reads). dbt lives in its own venv
 # (requirements-dbt.txt) so its dependencies can't move Airflow's.
 duckdb==2.0.1  # must equal the duckdb pin in requirements-dbt.txt: both open the same warehouse file

@@ -1,7 +1,7 @@
-name: puckiq
+name: yunopuck
 version: "0.1.0"
 config-version: 2
-profile: puckiq
+profile: yunopuck
 
 model-paths: ["models"]
 seed-paths: ["seeds"]
@@ -11,7 +11,7 @@ target-path: "target"
 clean-targets: ["target", "dbt_packages"]
 
 models:
-  puckiq:
+  yunopuck:
     staging:
       +schema: staging
       +materialized: view
@@ -23,5 +23,5 @@ models:
       +materialized: table
 
 seeds:
-  puckiq:
+  yunopuck:
     +schema: marts

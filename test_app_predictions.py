@@ -63,7 +63,7 @@ def app_db(tmp_path, monkeypatch):
 
 
 def test_export_copies_predictions_with_canonical_names(warehouse, app_db):
-    from puckiq.pipeline import export_predictions
+    from yunopuck.pipeline import export_predictions
     assert export_predictions(warehouse=warehouse, session_factory=app_db) == 1
     assert export_predictions(warehouse=warehouse, session_factory=app_db) == 0      # idempotent
 
@@ -78,7 +78,7 @@ def _analyze(body):
 
 
 def test_analyze_serves_the_model_probability_by_game_id(warehouse, app_db, monkeypatch):
-    from puckiq.pipeline import export_predictions
+    from yunopuck.pipeline import export_predictions
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     export_predictions(warehouse=warehouse, session_factory=app_db)
 
@@ -87,12 +87,12 @@ def test_analyze_serves_the_model_probability_by_game_id(warehouse, app_db, monk
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert (data["home_prob"], data["away_prob"]) == (49, 51)
-    assert data["source"] == "puckiq-model" and data["model_version"] == "winprob_test_20252026"
+    assert data["source"] == "yunopuck-model" and data["model_version"] == "winprob_test_20252026"
     assert "Elo" in data["analysis_text"] and 1 <= data["confidence"] <= 10
 
 
 def test_analyze_matches_by_date_and_short_names(warehouse, app_db):
-    from puckiq.pipeline import export_predictions
+    from yunopuck.pipeline import export_predictions
     export_predictions(warehouse=warehouse, session_factory=app_db)
 
     resp = _analyze({"home_team": "Senators", "away_team": "Devils", "game_id": 0, "game_date": "2026-12-03"})
@@ -103,11 +103,11 @@ def test_analyze_matches_by_date_and_short_names(warehouse, app_db):
 def test_analyze_without_a_model_prediction_says_so(app_db):
     resp = _analyze({"home_team": "Rangers", "away_team": "Sharks", "game_id": 0, "game_date": "2026-12-03"})
     assert resp.status_code == 404
-    assert "No PuckIQ prediction" in resp.json()["detail"]
+    assert "No YunoPuck prediction" in resp.json()["detail"]
 
 
 def test_analyze_records_the_prediction_for_accuracy_tracking(warehouse, app_db):
-    from puckiq.pipeline import export_predictions
+    from yunopuck.pipeline import export_predictions
     export_predictions(warehouse=warehouse, session_factory=app_db)
     _analyze({"home_team": "Senators", "away_team": "Devils", "game_id": 2026020449})
 

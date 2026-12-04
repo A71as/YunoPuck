@@ -18,11 +18,11 @@ from sklearn.metrics import accuracy_score, log_loss
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from puckiq.ml.winprob import FEATURES as PROD_FEATURES, game_table, load_team_games
+from yunopuck.ml.winprob import FEATURES as PROD_FEATURES, game_table, load_team_games
 
 FEATURES = [f for f in PROD_FEATURES if f != "elo_diff"]   # the pre-Elo feature set ("current" below)
 
-con = duckdb.connect(sys.argv[1] + "/warehouse/puckiq.duckdb", read_only=True)
+con = duckdb.connect(sys.argv[1] + "/warehouse/yunopuck.duckdb", read_only=True)
 VAL = [20162017, 20172018, 20182019, 20192020, 20212022, 20222023, 20232024, 20242025]
 FIRST = 20092010
 

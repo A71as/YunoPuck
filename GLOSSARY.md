@@ -1,6 +1,6 @@
-# PuckIQ
+# YunoPuck
 
-PuckIQ collects NHL game data, keeps one consistent identity for teams and games across sources, and judges **Predictions** against final results.
+YunoPuck collects NHL game data, keeps one consistent identity for teams and games across sources, and judges **Predictions** against final results.
 
 ## Games and teams
 

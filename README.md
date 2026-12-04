@@ -1,8 +1,8 @@
-# PuckIQ: NHL data pipeline
+# YunoPuck: NHL data pipeline
 
-PuckIQ (formerly SkateIQ; the repository rename is pending) is a hockey data pipeline. It lands raw NHL play-by-play, loads it into a DuckDB warehouse, models it with dbt, checks its quality, and trains expected-goals (xG) and win-probability models on it, all orchestrated by Airflow. A FastAPI app serves predictions and a small web UI.
+YunoPuck (formerly PuckIQ and SkateIQ; the repository rename is pending) is a hockey data pipeline. It lands raw NHL play-by-play, loads it into a DuckDB warehouse, models it with dbt, checks its quality, and trains expected-goals (xG) and win-probability models on it, all orchestrated by Airflow. A FastAPI app serves predictions and a small web UI.
 
-Every task, decision and piece of evidence is logged in [`plan.md`](plan.md), and every number below comes from [`metrics.md`](metrics.md), which is generated from the warehouse and model artifacts (`python -m puckiq.metrics`).
+Every task, decision and piece of evidence is logged in [`plan.md`](plan.md), and every number below comes from [`metrics.md`](metrics.md), which is generated from the warehouse and model artifacts (`python -m yunopuck.metrics`).
 
 ## Results
 
@@ -27,13 +27,13 @@ XGBoost (GPU) with a 3-season training window. It was chosen out of 21 candidate
 
 **Game win probability**: logistic regression on pre-game Elo, team xG for and against, goal differential, form, rest and back-to-backs, plus tonight's lineup: the projected starting goalie's goals saved above expected and how the projected skaters compare with the team's usual lineup. The pick is made at noon ET, before lineups are posted, so it assumes each team's last starter and skaters repeat; it's updated before puck drop if tonight's NHL roster says otherwise. Team xG comes from an xG model that never saw those shots (out-of-fold scoring).
 
-| Evaluation | PuckIQ | PuckIQ without lineups | Elo alone | App's original formula | Home team always |
+| Evaluation | YunoPuck | YunoPuck without lineups | Elo alone | App's original formula | Home team always |
 |---|---|---|---|---|---|
 | Validation, 8 seasons 2016-17 → 2024-25 (season-forward, 10,102 games) | **60.0%** (log loss 0.664) | 59.8% (0.664) | 59.0% (0.668) | 57.7% (0.681) | 54.5% (0.689) |
 | Held-out test, 2025-26 (1,312 games) | **53.8%** (0.688) | 53.7% (0.687) | 52.9% | 52.9% (0.699) | 52.2% (0.693) |
 | 2026-27 to Dec 2, backtested (446 games, pre-game data only) | **60.1%** (0.664) | 58.7% (0.666) | 57.6% (0.674) | 54.5% (0.704) | 51.6% (0.694) |
 
-The lineup features help on validation and 2026-27 but are a hair worse on 2025-26 log loss; none of the gaps between the two PuckIQ columns is bigger than the noise (a paired bootstrap on log loss gives 95% intervals that include zero). From 2026-12-03 on, every pick is made before the game and scored as made (the live forward test).
+The lineup features help on validation and 2026-27 but are a hair worse on 2025-26 log loss; none of the gaps between the two YunoPuck columns is bigger than the noise (a paired bootstrap on log loss gives 95% intervals that include zero). From 2026-12-03 on, every pick is made before the game and scored as made (the live forward test).
 
 For context: betting favorites won 58.6% of NHL games from 2013-14 to 2019-20, a strong published model reached 59.8%, and the estimated ceiling for single NHL games is about 62%, since results are roughly three-quarters luck. The validation average sits in that range. 2025-26 was unusually unpredictable for every method: the lowest home win rate (52.2%), the highest overtime share (24.8%) and tight parity since 2015-16. Elo alone dropped to 52.9% that season, from 55–62% in every other. On 1,312 games, accuracy also carries about ±1.4 points of standard error.
 
@@ -52,14 +52,14 @@ flowchart LR
     AF["Airflow (daily + season backfill DAGs)"] -.orchestrates.-> LAKE & RAW & DBT & DQ & XG & WP
 ```
 
-- **Ingest** (`src/puckiq/nhl.py`, `ingest.py`): typed NHL API client with pydantic validation at the edge, at least 0.5 s between requests, and retry with backoff on transient errors. Only final games are landed, the raw payload is kept unchanged, and backfills are resumable with a journal.
+- **Ingest** (`src/yunopuck/nhl.py`, `ingest.py`): typed NHL API client with pydantic validation at the edge, at least 0.5 s between requests, and retry with backoff on transient errors. Only final games are landed, the raw payload is kept unchanged, and backfills are resumable with a journal.
 - **Lake** (`lake.py`): `nhl/play_by_play/season=…/game_id=….json`, plus daily snapshots of standings (`nhl/standings/season=…/date=….json`), rosters and club schedules (`nhl/roster|schedule/season=…/team=….json`), and MoneyPuck's validated season files (`moneypuck/shots|teams/season=…/`, stored as downloaded). Re-runs overwrite the same key; writes are atomic. Backed by fsspec, so `s3://` is a URL change (tested against a local S3 mock).
 - **Warehouse** (`warehouse.py`): DuckDB reads raw files itself; a load manifest of file fingerprints makes reloads no-ops, and a changed file replaces its rows in one transaction. The whole warehouse rebuilds from the lake with one command, keeping the forward test.
-- **dbt** (`dbt/puckiq`): games and plays unnested from JSON; shot features (rink coordinates normalized to one net, distance, angle, strength state, empty net, rebounds); marts `fct_games`, `fct_team_games`, `fct_shot_attempts` (incremental: a corrected game is replaced whole) and `dim_teams`. Tests include a custom check that play-by-play goals add up to every final score.
+- **dbt** (`dbt/yunopuck`): games and plays unnested from JSON; shot features (rink coordinates normalized to one net, distance, angle, strength state, empty net, rebounds); marts `fct_games`, `fct_team_games`, `fct_shot_attempts` (incremental: a corrected game is replaced whole) and `dim_teams`. Tests include a custom check that play-by-play goals add up to every final score.
 - **Data quality** (`quality.py`): freshness, duplicates, games with no plays, schema drift (missing or new JSON keys), and shots missing coordinates. Results go to `marts.dq_results`; failures post to a Discord webhook.
 - **Models** (`ml/`): season-forward model selection, GPU XGBoost challengers, leak-free pre-game features (only earlier games), held-out test season, calibration tables, artifacts saved, and metrics in `marts.ml_metrics`.
-- **Orchestration** (`dags/`): `puckiq_daily` (10:00 UTC) runs land → load → dbt build → data quality → score shots → export to the app (grading last night's picks), with one active run, a retry and a failure alert. `puckiq_picks` makes today's picks at noon ET from each team's projected starter and lineup, and `puckiq_game_time` updates a pick at 6 pm ET if tonight's NHL roster changes it. `puckiq_backfill` takes a season parameter.
-- **Deployment** (`infra/`, D24/D25, written and checked; not yet launched): one AWS EC2 server, defined in CloudFormation (`infra/aws/server.yml`), runs the whole stack (`infra/docker-compose.prod.yml`: Airflow, DuckDB, Postgres, the app behind Caddy HTTPS) with the raw lake in S3. The server reaches S3 through its IAM role (no access keys) and is administered through Session Manager (no SSH port). Every DAG run ends with a backup of what the lake can't rebuild (live picks, models, the app's picks) to S3, and `python -m puckiq.ops restore` rebuilds a new machine without overwriting anything.
+- **Orchestration** (`dags/`): `yunopuck_daily` (10:00 UTC) runs land → load → dbt build → data quality → score shots → export to the app (grading last night's picks), with one active run, a retry and a failure alert. `yunopuck_picks` makes today's picks at noon ET from each team's projected starter and lineup, and `yunopuck_game_time` updates a pick at 6 pm ET if tonight's NHL roster changes it. `yunopuck_backfill` takes a season parameter.
+- **Deployment** (`infra/`, D24/D25, written and checked; not yet launched): one AWS EC2 server, defined in CloudFormation (`infra/aws/server.yml`), runs the whole stack (`infra/docker-compose.prod.yml`: Airflow, DuckDB, Postgres, the app behind Caddy HTTPS) with the raw lake in S3. The server reaches S3 through its IAM role (no access keys) and is administered through Session Manager (no SSH port). Every DAG run ends with a backup of what the lake can't rebuild (live picks, models, the app's picks) to S3, and `python -m yunopuck.ops restore` rebuilds a new machine without overwriting anything.
 
 ### Things the real data taught the pipeline
 
@@ -76,16 +76,16 @@ python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\a
 pip install -r requirements.txt
 export PYTHONPATH=src:.                                # Windows PowerShell: $env:PYTHONPATH="src;."
 
-python -m puckiq.ingest backfill --season 20252026     # land a season of play-by-play (polite: ~0.5 s/request)
-python -m puckiq.warehouse load                        # load DuckDB from the lake
-(cd dbt/puckiq && dbt build --profiles-dir .)          # staging, marts, tests
-python -m puckiq.quality                               # data-quality checks (exit 1 on failure)
-python -m puckiq.ml.xg --select --train 20222023 20232024 20242025 --test 20252026 --device cuda
+python -m yunopuck.ingest backfill --season 20252026     # land a season of play-by-play (polite: ~0.5 s/request)
+python -m yunopuck.warehouse load                        # load DuckDB from the lake
+(cd dbt/yunopuck && dbt build --profiles-dir .)          # staging, marts, tests
+python -m yunopuck.quality                               # data-quality checks (exit 1 on failure)
+python -m yunopuck.ml.xg --select --train 20222023 20232024 20242025 --test 20252026 --device cuda
 ```
 
 Airflow (WSL/Linux): `bash scripts/airflow_wsl.sh test` runs the daily DAG once; `standalone` starts the UI.
 
-The web app: `python nhl_daily_predictions.py` (http://localhost:8001). It serves the model's predictions exported by the daily pipeline (`python -m puckiq.ml.forward` via the DAG's forecast + export steps). For Docker, set `JWT_SECRET_KEY` in `.env` first: the compose file runs in production mode and refuses a placeholder key.
+The web app: `python nhl_daily_predictions.py` (http://localhost:8001). It serves the model's predictions exported by the daily pipeline (`python -m yunopuck.ml.forward` via the DAG's forecast + export steps). For Docker, set `JWT_SECRET_KEY` in `.env` first: the compose file runs in production mode and refuses a placeholder key.
 
 ## Tests
 
@@ -117,8 +117,8 @@ Next:
 ## Project layout
 
 ```
-src/puckiq/          pipeline: nhl, ingest, lake, warehouse, quality, pipeline, metrics, ml/
-dbt/puckiq/          dbt project (staging, intermediate, marts, tests, teams seed)
+src/yunopuck/          pipeline: nhl, ingest, lake, warehouse, quality, pipeline, metrics, ml/
+dbt/yunopuck/          dbt project (staging, intermediate, marts, tests, teams seed)
 dags/                Airflow DAGs (daily, backfill)
 infra/               local Docker Compose stack and the Airflow image
 tests/               pipeline, dbt, model and DAG tests
@@ -134,7 +134,7 @@ plan.md, metrics.md              plan with evidence log; measured numbers
 ## Data sources
 
 - NHL API (`api-web.nhle.com`): public and undocumented. Requests are spaced, cached and retried with backoff.
-- [MoneyPuck.com](https://moneypuck.com/data.htm): team analytics in the web app, and the season shot and team files landed in the lake (`python -m puckiq.moneypuck land`). **Data courtesy of MoneyPuck.com.** Their data is free for non-commercial use with credit; PuckIQ downloads only the files their data page lists, one at a time, a few seconds apart.
+- [MoneyPuck.com](https://moneypuck.com/data.htm): team analytics in the web app, and the season shot and team files landed in the lake (`python -m yunopuck.moneypuck land`). **Data courtesy of MoneyPuck.com.** Their data is free for non-commercial use with credit; YunoPuck downloads only the files their data page lists, one at a time, a few seconds apart.
 
 ## License
 

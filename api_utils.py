@@ -170,7 +170,7 @@ class APIClient:
         self.max_retries = max_retries
         self.session = requests.Session()
         self.session.headers.update({
-            "User-Agent": "PuckIQ/0.1",
+            "User-Agent": "YunoPuck/0.1",
             "Accept": "application/json"
         })
     
@@ -309,7 +309,7 @@ class AsyncAPIClient:
 # are applied in one place. Tests replace _http_get / _async_http_get_json.
 # ---------------------------------------------------------------------------
 
-USER_AGENT = "PuckIQ/0.1 (+https://github.com/A71as/SkateIQ)"
+USER_AGENT = "YunoPuck/0.1 (+https://github.com/A71as/SkateIQ)"
 HTTP_RETRY = RetryConfig(max_retries=3, backoff_factor=2.0, max_backoff=30.0)
 
 _session = requests.Session()

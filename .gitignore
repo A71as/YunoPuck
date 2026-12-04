@@ -54,8 +54,8 @@ Thumbs.db
 warehouse/
 logs/
 lake/
-dbt/puckiq/target/
-dbt/puckiq/dbt_packages/
-dbt/puckiq/logs/
+dbt/yunopuck/target/
+dbt/yunopuck/dbt_packages/
+dbt/yunopuck/logs/
 ml/artifacts/**/*.pkl
 ml/prelim/

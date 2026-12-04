@@ -1,4 +1,4 @@
-# PuckIQ on one AWS EC2 server (D24, D25: infra/aws/server.yml): Airflow + DuckDB warehouse + Postgres + the app behind Caddy (HTTPS).
+# YunoPuck on one AWS EC2 server (D24, D25: infra/aws/server.yml): Airflow + DuckDB warehouse + Postgres + the app behind Caddy (HTTPS).
 # The raw lake is AWS S3. Run from the repo root on the server (see docs/aws-setup-guide.md):
 #
 #   docker compose -f infra/docker-compose.prod.yml --env-file .env up -d --build
@@ -7,46 +7,46 @@
 #   a Session Manager port forward (docs/aws-setup-guide.md). No SSH port is open.
 # Every secret is ${VAR:?}: the stack refuses to start without it, and none has a default in the repo. There is no AWS
 # key: boto, s3fs and DuckDB take the server role's rotating credentials from the instance metadata service (D25).
-name: puckiq
+name: yunopuck
 
 x-airflow-common: &airflow-common
   build:
     context: ..
     dockerfile: infra/airflow/Dockerfile
-  image: puckiq-airflow:prod
+  image: yunopuck-airflow:prod
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?set it in .env}@airflow-db:5432/airflow
     AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?set it in .env}
     AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?set it in .env}
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
-    AIRFLOW__CORE__DAGS_FOLDER: /opt/puckiq/dags
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/yunopuck/dags
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     # Paused until the cutover (D24): only one machine writes live picks. Unpause in the UI after a matching day.
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     # The UI is only reachable through an SSH tunnel (bound to the droplet's 127.0.0.1), so no separate login.
     AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
-    # Lake: AWS S3 through the server's least-privilege IAM role (PUCKIQ_S3_ENDPOINT empty = real AWS).
-    PUCKIQ_LAKE_URL: ${PUCKIQ_LAKE_URL:?set it in .env (s3://bucket/prefix)}
-    PUCKIQ_S3_ENDPOINT: ""
+    # Lake: AWS S3 through the server's least-privilege IAM role (YUNOPUCK_S3_ENDPOINT empty = real AWS).
+    YUNOPUCK_LAKE_URL: ${YUNOPUCK_LAKE_URL:?set it in .env (s3://bucket/prefix)}
+    YUNOPUCK_S3_ENDPOINT: ""
     AWS_REGION: ${AWS_REGION:-us-east-2}
-    # Everything the pipeline writes lives in the puckiq_data volume; the repo is mounted read-only.
-    PUCKIQ_WAREHOUSE: /opt/puckiq-data/warehouse/puckiq.duckdb
-    PUCKIQ_ARTIFACTS: /opt/puckiq-data/artifacts
-    PUCKIQ_MODEL_SUMMARY: /opt/puckiq-data/model_summary.json
-    PUCKIQ_DUCKDB_MEMORY: ${PUCKIQ_DUCKDB_MEMORY:-2GB}
-    PUCKIQ_XGB_DEVICE: cpu
-    PUCKIQ_DBT: /opt/dbt-venv/bin/dbt
-    DBT_TARGET_PATH: /opt/puckiq-data/dbt/target
-    DBT_LOG_PATH: /opt/puckiq-data/dbt/logs
+    # Everything the pipeline writes lives in the yunopuck_data volume; the repo is mounted read-only.
+    YUNOPUCK_WAREHOUSE: /opt/yunopuck-data/warehouse/yunopuck.duckdb
+    YUNOPUCK_ARTIFACTS: /opt/yunopuck-data/artifacts
+    YUNOPUCK_MODEL_SUMMARY: /opt/yunopuck-data/model_summary.json
+    YUNOPUCK_DUCKDB_MEMORY: ${YUNOPUCK_DUCKDB_MEMORY:-2GB}
+    YUNOPUCK_XGB_DEVICE: cpu
+    YUNOPUCK_DBT: /opt/dbt-venv/bin/dbt
+    DBT_TARGET_PATH: /opt/yunopuck-data/dbt/target
+    DBT_LOG_PATH: /opt/yunopuck-data/dbt/logs
     DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
     PYTHONDONTWRITEBYTECODE: "1"
     LOG_FORMAT: text
-    DATABASE_URL: postgresql://puckiq:${PUCKIQ_DB_PASSWORD:?set it in .env}@postgres:5432/puckiq
+    DATABASE_URL: postgresql://yunopuck:${YUNOPUCK_DB_PASSWORD:?set it in .env}@postgres:5432/yunopuck
     DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
   volumes:
-    - ..:/opt/puckiq:ro
-    - puckiq_data:/opt/puckiq-data
+    - ..:/opt/yunopuck:ro
+    - yunopuck_data:/opt/yunopuck-data
     - airflow_logs:/opt/airflow/logs
   depends_on: &airflow-depends
     airflow-init:
@@ -58,32 +58,32 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: puckiq
-      POSTGRES_USER: puckiq
-      POSTGRES_PASSWORD: ${PUCKIQ_DB_PASSWORD:?set it in .env}
+      POSTGRES_DB: yunopuck
+      POSTGRES_USER: yunopuck
+      POSTGRES_PASSWORD: ${YUNOPUCK_DB_PASSWORD:?set it in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U puckiq -d puckiq"]
+      test: ["CMD-SHELL", "pg_isready -U yunopuck -d yunopuck"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   # One-shot preflight: the S3 lake bucket is reachable with the server role. It never creates the
   # bucket: that is the project owner's job, and the role has no permission to.
+  # It reuses the Airflow image that the Airflow services build (`up --build` builds before it starts anything):
+  # a second build of the same tag races the first one and fails with "already exists".
   lake-check:
-    image: puckiq-airflow:prod
-    build:
-      context: ..
-      dockerfile: infra/airflow/Dockerfile
+    image: yunopuck-airflow:prod
+    pull_policy: never
     entrypoint:
       - python
       - -c
       - |
         import os, sys, s3fs
-        url = os.environ["PUCKIQ_LAKE_URL"]
+        url = os.environ["YUNOPUCK_LAKE_URL"]
         fs = s3fs.S3FileSystem()
         root = url.removeprefix("s3://").rstrip("/")
         try:
@@ -92,7 +92,7 @@ services:
             sys.exit(f"lake not reachable at {url}: {e}")
         print("lake reachable:", url)
     environment:
-      PUCKIQ_LAKE_URL: ${PUCKIQ_LAKE_URL:?set it in .env (s3://bucket/prefix)}
+      YUNOPUCK_LAKE_URL: ${YUNOPUCK_LAKE_URL:?set it in .env (s3://bucket/prefix)}
       AWS_REGION: ${AWS_REGION:-us-east-2}
     restart: "no"
 
@@ -163,11 +163,11 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
-    image: puckiq-app:prod
+    image: yunopuck-app:prod
     restart: unless-stopped
     command: ["sh", "-c", "alembic upgrade head && exec python nhl_daily_predictions.py"]
     environment:
-      DATABASE_URL: postgresql://puckiq:${PUCKIQ_DB_PASSWORD:?set it in .env}@postgres:5432/puckiq
+      DATABASE_URL: postgresql://yunopuck:${YUNOPUCK_DB_PASSWORD:?set it in .env}@postgres:5432/yunopuck
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set it in .env}
       ENVIRONMENT: production
       PORT: 8001
@@ -185,12 +185,12 @@ services:
       retries: 3
       start_period: 40s
 
-  # HTTPS in front of the app: Caddy gets and renews a Let's Encrypt certificate for PUCKIQ_DOMAIN.
+  # HTTPS in front of the app: Caddy gets and renews a Let's Encrypt certificate for YUNOPUCK_DOMAIN.
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     environment:
-      PUCKIQ_DOMAIN: ${PUCKIQ_DOMAIN:?set it in .env (a domain whose A record points at the droplet)}
+      YUNOPUCK_DOMAIN: ${YUNOPUCK_DOMAIN:?set it in .env (a domain whose A record points at the droplet)}
     ports:
       - "80:80"
       - "443:443"
@@ -205,7 +205,7 @@ services:
 volumes:
   postgres_data:
   airflow_db_data:
-  puckiq_data:
+  yunopuck_data:
   airflow_logs:
   caddy_data:
   caddy_config:

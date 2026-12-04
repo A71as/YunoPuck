@@ -1,4 +1,4 @@
-/* PuckIQ "Our Model" page: calibration charts from the pipeline's model summary (embedded as JSON). */
+/* YunoPuck "Our Model" page: calibration charts from the pipeline's model summary (embedded as JSON). */
 (function () {
   "use strict";
   function draw() {
@@ -46,5 +46,5 @@
     calibration("winCalibration", data.win, 1, "Game bins");
   }
   document.addEventListener("DOMContentLoaded", draw);
-  document.addEventListener("puckiq:team", function () { setTimeout(draw, 0); });   // recolor for the new team
+  document.addEventListener("yunopuck:team", function () { setTimeout(draw, 0); });   // recolor for the new team
 })();

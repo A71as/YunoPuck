@@ -36,8 +36,8 @@ private/
 lake/
 warehouse/
 ml/artifacts/
-dbt/puckiq/target/
-dbt/puckiq/logs/
+dbt/yunopuck/target/
+dbt/yunopuck/logs/
 
 # IDE
 .vscode/

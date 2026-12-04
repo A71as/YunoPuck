@@ -1,4 +1,4 @@
-# PuckIQ site revamp: checklist
+# YunoPuck site revamp: checklist
 
 Three parts: a hockey-inspired UI, a new "Our Model" page, and team logos in place of emoji.
 Written 2026-12-03 from the current code (`nhl_html.py`, `analytics_html.py`, `nhl_daily_predictions.py`) and `metrics.md`.
@@ -97,7 +97,7 @@ The xG model is the strong result. On the held-out 2025-26 season its log loss i
 |---|---|---|---|
 | 2.1 | Data for the page: the app only reads the app DB, but the metrics live in DuckDB (`marts.ml_metrics`, `marts.forward_predictions`). The export step writes a `model_summary.json` (or table) with headline numbers, baselines, calibration bins and the forward-test record. `/api/model/summary` serves it. Test that the page's numbers equal `ml_metrics`. | M | Q6; T4.5 would make this a served table |
 | 2.2 | Route, template and nav link; page skeleton (hero, how it works, deep dive, CTAs) on Part 1's components. | S | 1.1–1.4 |
-| 2.3 | Hero: one-sentence purpose ("PuckIQ turns every NHL game since 2005 into tested data, then predicts games before they start and grades itself in public"); 3 stat tiles: **24,880 games / 1.7M shots**, **xG 12 % better than baseline**, **N games predicted before puck drop, X % correct** (live). | S | 2.1, Q4 |
+| 2.3 | Hero: one-sentence purpose ("YunoPuck turns every NHL game since 2005 into tested data, then predicts games before they start and grades itself in public"); 3 stat tiles: **24,880 games / 1.7M shots**, **xG 12 % better than baseline**, **N games predicted before puck drop, X % correct** (live). | S | 2.1, Q4 |
 | 2.4 | "How it works" in plain language: 4 steps with icons. Collect every game → check and clean it (6 automated checks, 37 data tests) → learn what makes a shot dangerous → predict each game before it starts, then compare with the result. Reading level around grade 8, no jargon without a definition. | S | 2.2 |
 | 2.5 | "What the numbers mean": why 53 % is meaningful in hockey, what the baselines are, and what the model doesn't know (injuries, starting goalies day-of). | S | 2.1 |
 
@@ -125,7 +125,7 @@ The xG model is the strong result. On the held-out 2025-26 season its log loss i
 
 | # | Task | Effort | Depends on |
 |---|---|---|---|
-| 3.1 | **Licensing decision (blocks the rest).** NHL and club logos are registered trademarks of the NHL and its teams. There's no public license, and `assets.nhle.com` is an undocumented CDN. Showing logos to *identify* teams on a non-commercial site is common practice, but it isn't permission. Options: **(a)** hotlink the NHL CDN with a footer disclaimer; **(b)** self-host copies (redistribution, so riskier); **(c)** abbreviation badges in team colors (no risk). Recommendation: (a) with (c) as the automatic fallback, plus *"NHL and team marks are trademarks of the NHL and its teams. PuckIQ is not affiliated with or endorsed by the NHL."* This isn't legal advice. Since the site is part of an application to an NHL club, decide this deliberately. | S | Q3 |
+| 3.1 | **Licensing decision (blocks the rest).** NHL and club logos are registered trademarks of the NHL and its teams. There's no public license, and `assets.nhle.com` is an undocumented CDN. Showing logos to *identify* teams on a non-commercial site is common practice, but it isn't permission. Options: **(a)** hotlink the NHL CDN with a footer disclaimer; **(b)** self-host copies (redistribution, so riskier); **(c)** abbreviation badges in team colors (no risk). Recommendation: (a) with (c) as the automatic fallback, plus *"NHL and team marks are trademarks of the NHL and its teams. YunoPuck is not affiliated with or endorsed by the NHL."* This isn't legal advice. Since the site is part of an application to an NHL club, decide this deliberately. | S | Q3 |
 | 3.2 | Key logos by **abbreviation**, not name: replace `getTeamEmoji(name)` with `teamLogo(abbrev)` using the `home_abbrev`/`away_abbrev` the API already returns. Prefer the logo URL from the NHL payload (schedule `homeTeam.logo`/`darkLogo`; standings `teamLogo`, which carries `?season=` for historical marks); otherwise `https://assets.nhle.com/logos/nhl/svg/{ABBR}_dark.svg` on dark backgrounds and `_light.svg` on light ones. | S | 3.1 |
 | 3.3 | Logo component: `<img>` in a fixed square box, `object-fit: contain`, explicit `width`/`height` (no layout shift), `loading="lazy"`, `decoding="async"`. Sizes: **24 px** inline (lists, probability labels), **48 px** game cards, **96 px** detail/hero. Vertically centred with the team name. Wide marks (VGK, TBL) get ~8 % padding so all 32 look the same size. `alt=""` when the team name is right next to it, otherwise "New Jersey Devils logo". | S | 1.2 |
 | 3.4 | Fallback: on load error, or for a team with no logo (historical ARI, ATL…), show a 3-letter badge in the team's primary color, with a text contrast check. Test by blocking the CDN. | S | 3.3 |
@@ -159,7 +159,7 @@ Minimum slice for a first public version: 1.1–1.6, 3.1–3.5, 2.1–2.5 and 2.
 ## Open questions
 
 1. **Brand direction:** league-neutral (the palette above), or Devils-leaning red and black for the application? The site shows all 32 teams either way.
-2. **Identity:** is there a PuckIQ logo or wordmark, or should one be designed (a simple SVG wordmark in the display font is S)?
+2. **Identity:** is there a YunoPuck logo or wordmark, or should one be designed (a simple SVG wordmark in the display font is S)?
 3. **Logos:** are you comfortable hotlinking the NHL's CDN with a disclaimer, or should it be abbreviation badges until you've asked? (3.1)
 4. **Headline numbers:** xG improvement, pipeline scale, and the live forward-test record? Should the win model's accuracy appear in the hero, or only in the deep dive with its baselines?
 5. **Audience balance:** how deep should the technical section go, and should it be open or collapsed by default?
@@ -192,7 +192,7 @@ Minimum slice for a first public version: 1.1–1.6, 3.1–3.5, 2.1–2.5 and 2.
 - 1.2 tokens. 1.4 components. 1.5 copy and state fixes ("Model prediction"; a missing prediction shows a neutral notice).
 - 1.6 accessibility: contrast checked for all 32 team themes in tests; reduced motion; focus ring; the dialog takes focus, closes on Escape and returns focus.
 - 1.7 rink-lines SVG. 1.11 Chart.js 4.4.1 pinned, with dark theme and team colors. 1.12 per-team theming through the team picker.
-- 2.1 as a JSON summary (`src/puckiq/site_summary.py`, DAG task `export_model_summary`). No `/api/model/summary` endpoint yet; the page renders the summary server-side.
+- 2.1 as a JSON summary (`src/yunopuck/site_summary.py`, DAG task `export_model_summary`). No `/api/model/summary` endpoint yet; the page renders the summary server-side.
 - 2.2–2.6. 2.7 (b) and (f): xG and win calibration charts, plus the latest locked predictions. 2.8 with GitHub and LinkedIn only (Q7).
 - 3.1 (a) with (c). 3.2 keyed by abbreviation. 3.3 sizes 24/48/96. 3.4 badge fallback, checked in the browser with an unknown team code. 3.5 emoji removed, with a test. 3.7 preconnect.
 - Wordmark (Q2).

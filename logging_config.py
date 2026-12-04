@@ -136,7 +136,7 @@ class RequestLogger:
     
     def __init__(self, app, logger: Optional[logging.Logger] = None):
         self.app = app
-        self.logger = logger or logging.getLogger("puckiq.requests")
+        self.logger = logger or logging.getLogger("yunopuck.requests")
     
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":

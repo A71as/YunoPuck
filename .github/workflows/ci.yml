@@ -23,12 +23,12 @@ jobs:
       # dbt checks run with no warehouse file and no credentials: the profile's DuckDB path points
       # nowhere, and neither step opens a connection.
       - name: Lint dbt SQL (sqlfluff)
-        working-directory: dbt/puckiq
+        working-directory: dbt/yunopuck
         run: sqlfluff lint models tests macros
       - name: Parse dbt project
-        working-directory: dbt/puckiq
+        working-directory: dbt/yunopuck
         env:
-          PUCKIQ_WAREHOUSE: /tmp/no-warehouse/puckiq.duckdb
+          YUNOPUCK_WAREHOUSE: /tmp/no-warehouse/yunopuck.duckdb
         run: dbt parse --profiles-dir .
       - name: Test (offline; no secrets needed)
         run: pytest

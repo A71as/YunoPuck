@@ -1,8 +1,8 @@
 """
 DuckDB warehouse, loaded straight from the lake.
 
-    python -m puckiq.warehouse load      # load new or changed raw files
-    python -m puckiq.warehouse rebuild   # recreate the warehouse from the lake (keeps the forward test)
+    python -m yunopuck.warehouse load      # load new or changed raw files
+    python -m yunopuck.warehouse rebuild   # recreate the warehouse from the lake (keeps the forward test)
 
 DuckDB reads each raw file itself (``read_text``). ``raw.load_manifest``
 records every file's fingerprint (S3 ETag or MD5), so unchanged files are
@@ -17,7 +17,7 @@ from typing import Dict
 import duckdb
 import pandas as pd
 
-from puckiq.lake import Lake
+from yunopuck.lake import Lake
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ join batch_files b on b.uri = r.filename
 
 def tune(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
     """Bound memory for season-scale JSON work (unnesting every play can need tens of GB otherwise)."""
-    con.execute(f"set memory_limit = '{os.getenv('PUCKIQ_DUCKDB_MEMORY', '20GB')}'")
+    con.execute(f"set memory_limit = '{os.getenv('YUNOPUCK_DUCKDB_MEMORY', '20GB')}'")
     con.execute("set preserve_insertion_order = false")
     con.execute("set TimeZone = 'UTC'")  # now() and loaded_at in UTC, like the checks' clock
     return con
@@ -73,7 +73,7 @@ def _quote(value: str) -> str:
 def configure_s3(con: duckdb.DuckDBPyConnection) -> None:
     """Let DuckDB read s3:// objects: load httpfs and create a session-only secret (never persisted).
     Uses AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY when set, otherwise the AWS credential chain;
-    PUCKIQ_S3_ENDPOINT (e.g. http://localhost:9000) targets MinIO or a mock with path-style URLs."""
+    YUNOPUCK_S3_ENDPOINT (e.g. http://localhost:9000) targets MinIO or a mock with path-style URLs."""
     from urllib.parse import urlparse
     con.execute("install httpfs; load httpfs")
     region = os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "us-east-1"
@@ -85,11 +85,11 @@ def configure_s3(con: duckdb.DuckDBPyConnection) -> None:
     else:
         con.execute("install aws; load aws")
         parts = ["type s3", "provider credential_chain", f"region {_quote(region)}"]
-    endpoint = os.getenv("PUCKIQ_S3_ENDPOINT")
+    endpoint = os.getenv("YUNOPUCK_S3_ENDPOINT")
     if endpoint:
         e = urlparse(endpoint)
         parts += [f"endpoint {_quote(e.netloc)}", "url_style 'path'", f"use_ssl {str(e.scheme == 'https').lower()}"]
-    con.execute(f"create or replace temporary secret puckiq_s3 ({', '.join(parts)})")
+    con.execute(f"create or replace temporary secret yunopuck_s3 ({', '.join(parts)})")
 
 
 class Warehouse:
@@ -192,8 +192,8 @@ def rebuild(path: str, lake: Lake) -> Dict:
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Load the DuckDB warehouse from the lake")
     parser.add_argument("command", choices=["load", "rebuild"])
-    parser.add_argument("--lake", default=os.getenv("PUCKIQ_LAKE_URL", "lake"))
-    parser.add_argument("--warehouse", default=os.getenv("PUCKIQ_WAREHOUSE", "warehouse/puckiq.duckdb"))
+    parser.add_argument("--lake", default=os.getenv("YUNOPUCK_LAKE_URL", "lake"))
+    parser.add_argument("--warehouse", default=os.getenv("YUNOPUCK_WAREHOUSE", "warehouse/yunopuck.duckdb"))
     args = parser.parse_args(argv)
 
     from logging_config import setup_logging

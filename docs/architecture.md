@@ -1,4 +1,4 @@
-# PuckIQ architecture
+# YunoPuck architecture
 
 How a finished NHL game becomes a tested warehouse row, an expected-goals number, a win probability, and finally a prediction in the web app.
 
@@ -46,9 +46,9 @@ flowchart LR
     ml -- "export_predictions" --> appdb --> analyze
 ```
 
-## The daily DAG (`puckiq_daily`, 10:00 UTC)
+## The daily DAG (`yunopuck_daily`, 10:00 UTC)
 
-Airflow 3 runs one task per pipeline step. Each step is a plain function in `src/puckiq/pipeline.py`, tested without Airflow, so a step behaves the same in a test, from the command line, and in the DAG. Any task failure posts to Discord (`on_failure_callback`).
+Airflow 3 runs one task per pipeline step. Each step is a plain function in `src/yunopuck/pipeline.py`, tested without Airflow, so a step behaves the same in a test, from the command line, and in the DAG. Any task failure posts to Discord (`on_failure_callback`).
 
 | # | Task | What it does | Writes |
 |---|---|---|---|
@@ -62,7 +62,7 @@ Airflow 3 runs one task per pipeline step. Each step is a plain function in `src
 | – | `land_moneypuck` | Separate branch: re-lands the current season's MoneyPuck shots zip and team CSV (MoneyPuck updates them nightly), validated before writing. Data courtesy of MoneyPuck.com. | lake files |
 | – | `land_snapshots` | Separate branch: today's standings, then every team's roster and club schedule (team list from the standings). Fails if any snapshot failed; never blocks the games. | lake files |
 
-`puckiq_backfill` (manual, `season` parameter) runs the same chain for one past season.
+`yunopuck_backfill` (manual, `season` parameter) runs the same chain for one past season.
 
 ## Design choices
 

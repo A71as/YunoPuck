@@ -19,10 +19,10 @@ try:  # Airflow 3
 except ImportError:  # Airflow 2
     from airflow.decorators import dag, task
 
-from puckiq import pipeline  # noqa: E402
+from yunopuck import pipeline  # noqa: E402
 
 DEFAULT_ARGS = {
-    "owner": "puckiq",
+    "owner": "yunopuck",
     "retries": 1,
     "retry_delay": timedelta(minutes=10),
     "on_failure_callback": pipeline.notify_failure,
@@ -30,16 +30,16 @@ DEFAULT_ARGS = {
 
 
 @dag(
-    dag_id="puckiq_game_time",
+    dag_id="yunopuck_game_time",
     description="Update picks where tonight's NHL roster changes the projected starter or lineup",
     schedule="0 18 * * *",            # 6 pm ET all year, an hour before the 7 pm games
     start_date=pendulum.datetime(2026, 12, 1, tz="America/New_York"),   # cron runs on Eastern wall-clock time
     catchup=False,
     max_active_runs=1,
     default_args=DEFAULT_ARGS,
-    tags=["puckiq"],
+    tags=["yunopuck"],
 )
-def puckiq_game_time():
+def yunopuck_game_time():
     @task
     def repick() -> str:
         return pipeline.repick()
@@ -55,4 +55,4 @@ def puckiq_game_time():
     repick() >> export_predictions() >> backup()
 
 
-puckiq_game_time()
+yunopuck_game_time()

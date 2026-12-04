@@ -1,9 +1,9 @@
 """
 Land raw NHL data in the lake.
 
-    python -m puckiq.ingest backfill --season 20242025 [--max-games N] [--force]
-    python -m puckiq.ingest game --season 20242025 --game-id 2024020001
-    python -m puckiq.ingest snapshots --season 20262027 [--date 2026-12-03]
+    python -m yunopuck.ingest backfill --season 20242025 [--max-games N] [--force]
+    python -m yunopuck.ingest game --season 20242025 --game-id 2024020001
+    python -m yunopuck.ingest snapshots --season 20262027 [--date 2026-12-03]
 
 Keys are deterministic, so a game that is already landed is skipped without a
 request (resumable), and ``--force`` overwrites the same key. Every backfill
@@ -16,8 +16,8 @@ import os
 from datetime import date, datetime, timezone
 from typing import Dict
 
-from puckiq.lake import Lake
-from puckiq.nhl import GameNotFound, NHLClient, season_game_ids
+from yunopuck.lake import Lake
+from yunopuck.nhl import GameNotFound, NHLClient, season_game_ids
 
 logger = logging.getLogger(__name__)
 
@@ -139,7 +139,7 @@ def backfill_history(client: NHLClient, lake: Lake, seasons: list, game_type: in
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Land raw NHL data in the lake")
-    parser.add_argument("--lake", default=os.getenv("PUCKIQ_LAKE_URL", "lake"))
+    parser.add_argument("--lake", default=os.getenv("YUNOPUCK_LAKE_URL", "lake"))
     sub = parser.add_subparsers(dest="command", required=True)
     b = sub.add_parser("backfill", help="land a whole season of play-by-play")
     b.add_argument("--season", required=True, help="e.g. 20242025")

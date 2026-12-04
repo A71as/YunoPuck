@@ -6,7 +6,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from puckiq.ml import score, winprob, xg
+from yunopuck.ml import score, winprob, xg
 
 
 def _shots_db(path, order):

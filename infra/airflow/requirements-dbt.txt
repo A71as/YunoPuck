@@ -1,4 +1,4 @@
-# dbt's own venv inside the Airflow image (PUCKIQ_DBT=/opt/dbt-venv/bin/dbt).
+# dbt's own venv inside the Airflow image (YUNOPUCK_DBT=/opt/dbt-venv/bin/dbt).
 # Versions match the ones the project was last built and tested with (plan.md Log, 2026-12-03).
 dbt-core==1.12.8
 dbt-duckdb==1.11.1

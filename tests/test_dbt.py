@@ -9,7 +9,7 @@ import pytest
 
 from conftest import PBP, pbp_for
 
-PROJECT = Path(__file__).resolve().parent.parent / "dbt" / "puckiq"
+PROJECT = Path(__file__).resolve().parent.parent / "dbt" / "yunopuck"
 SEASON = "20262027"
 IDS = [2026020437, 2026020901, 2026020902]
 
@@ -25,7 +25,7 @@ def expected_attempts():
 
 def build(tmp_path, monkeypatch, lake, games):
     from dbt.cli.main import dbtRunner
-    from puckiq.warehouse import Warehouse
+    from yunopuck.warehouse import Warehouse
 
     for game_id, payload in games.items():
         lake.put_json(lake.play_by_play_key(SEASON, game_id), payload)
@@ -35,7 +35,7 @@ def build(tmp_path, monkeypatch, lake, games):
     wh.load_play_by_play()
     wh.close()
 
-    monkeypatch.setenv("PUCKIQ_WAREHOUSE", str(db))
+    monkeypatch.setenv("YUNOPUCK_WAREHOUSE", str(db))
     result = dbtRunner().invoke([
         "build", "--project-dir", str(PROJECT), "--profiles-dir", str(PROJECT),
         "--target-path", str(tmp_path / "target"), "--log-path", str(tmp_path / "logs"), "--quiet",
@@ -63,7 +63,7 @@ def test_dbt_build_succeeds_and_marts_match_the_raw_data(tmp_path, monkeypatch, 
 def test_every_built_column_is_documented(tmp_path, monkeypatch, lake):
     """The data dictionary has no blanks: each column dbt builds has a description in the YAML (T6.1)."""
     import duckdb
-    from puckiq.docs import load_descriptions, undocumented
+    from yunopuck.docs import load_descriptions, undocumented
     result, db = build(tmp_path, monkeypatch, lake, {IDS[0]: pbp_for(IDS[0])})
 
     assert result.success, result.exception
@@ -92,7 +92,7 @@ def test_older_payloads_build_cleanly(tmp_path, monkeypatch, lake):
 def test_incremental_rebuild_replaces_a_corrected_game_completely(tmp_path, monkeypatch, lake):
     import duckdb
     from dbt.cli.main import dbtRunner
-    from puckiq.warehouse import Warehouse
+    from yunopuck.warehouse import Warehouse
 
     result, db = build(tmp_path, monkeypatch, lake, {i: pbp_for(i) for i in IDS})
     assert result.success, result.exception

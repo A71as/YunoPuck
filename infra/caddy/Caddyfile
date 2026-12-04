@@ -1,6 +1,6 @@
-# PuckIQ public entry point (D24). Caddy gets and renews the HTTPS certificate for PUCKIQ_DOMAIN by itself;
+# YunoPuck public entry point (D24). Caddy gets and renews the HTTPS certificate for YUNOPUCK_DOMAIN by itself;
 # port 80 only redirects to 443.
-{$PUCKIQ_DOMAIN} {
+{$YUNOPUCK_DOMAIN} {
 	encode zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000"

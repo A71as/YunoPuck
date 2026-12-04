@@ -1,8 +1,8 @@
-/* PuckIQ predictions page. Logos, escaping and team themes come from site.js (window.PuckIQ). */
+/* YunoPuck predictions page. Logos, escaping and team themes come from site.js (window.YunoPuck). */
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var esc = function (s) { return window.PuckIQ.escapeHtml(s); };
+  var esc = function (s) { return window.YunoPuck.escapeHtml(s); };
   var games = [];
 
   function formatGameTime(t) {
@@ -38,7 +38,7 @@
   }
 
   function teamBlock(abbrev, name, side) {
-    return '<div class="team">' + window.PuckIQ.teamLogo(abbrev, 48, true) +
+    return '<div class="team">' + window.YunoPuck.teamLogo(abbrev, 48, true) +
       '<div class="team-name">' + esc(name) + '</div><div class="team-badge">' + side + "</div></div>";
   }
 
@@ -116,7 +116,7 @@
     var g = games[i];
     var home = Math.max(0, Math.min(100, Math.round(Number(data.home_prob) || 50)));
     var away = 100 - home;
-    var themes = window.PuckIQ.themes;
+    var themes = window.YunoPuck.themes;
     var awayColor = (themes[g.away_abbrev] || {}).bar || "#9AA8BA";
     var homeColor = (themes[g.home_abbrev] || {}).bar || "#F4F7FA";
     var live = "";

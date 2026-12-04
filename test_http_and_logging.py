@@ -240,14 +240,14 @@ def test_setup_logging_json_emits_parseable_json(restore_root_logging, capsys):
     from logging_config import setup_logging
     setup_logging(log_level="INFO", json_format=True)
 
-    logging.getLogger("puckiq.test").info("ingested games", extra={"games": 12})
+    logging.getLogger("yunopuck.test").info("ingested games", extra={"games": 12})
 
     lines = [line for line in capsys.readouterr().out.splitlines() if "ingested games" in line]
     assert lines, "expected the log line on stdout"
     record = json.loads(lines[-1])
     assert record["message"] == "ingested games"
     assert record["levelname"] == "INFO"
-    assert record["name"] == "puckiq.test"
+    assert record["name"] == "yunopuck.test"
     assert record["games"] == 12
 
 
