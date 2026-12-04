@@ -265,3 +265,18 @@ def test_copy_fixes_from_the_site_review():
     assert "37" not in how, "check counts come from the pipeline summary, not typed in"
     assert "Data validated through {{ checks.total }} automated checks daily." in how
     assert "pipeline stops and alerts" not in how
+
+
+def test_footer_says_educational_use_only_and_has_no_code_link(client):
+    html = client.get("/").text
+    footer = html[html.index('<footer class="site-footer">'):]
+    assert "github.com" not in footer and "Code on GitHub" not in footer
+    assert "educational purposes only" in footer and "not for gambling" in footer.lower()
+
+
+def test_by_team_chart_scrolls_inside_its_card():
+    """A tall team chart stretched the row and left the By Month card mostly empty; it scrolls in a box instead."""
+    record = (REPO / "templates" / "record.html").read_text(encoding="utf-8")
+    css = (REPO / "static" / "css" / "record.css").read_text(encoding="utf-8")
+    assert re.search(r'class="chart-scroll"[^>]*tabindex="0"', record)
+    assert re.search(r"\.chart-scroll\s*\{[^}]*max-block-size:\s*300px[^}]*overflow-y:\s*auto", css)

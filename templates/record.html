@@ -97,9 +97,11 @@
     {% if record.teams %}
     <div class="chart-card">
       <h2 class="chart-title">By Team</h2>
-      <div class="chart-container chart-tall" style="--bars: {{ record.teams | length }}"><canvas id="teamChart" role="img"
-        aria-label="Share of each team's games called right; the table below has the numbers."></canvas></div>
-      <p class="chart-note">Games involving each team, for teams with at least 5 games.</p>
+      <div class="chart-scroll" tabindex="0" role="region" aria-label="By Team chart, scrolls">
+        <div class="chart-container chart-tall" style="--bars: {{ record.teams | length }}"><canvas id="teamChart" role="img"
+          aria-label="Share of each team's games called right; the table below has the numbers."></canvas></div>
+      </div>
+      <p class="chart-note">Games involving each team, for teams with at least 5 games. Scroll the chart for every team.</p>
       {% call numbers(["Team", "Games", "Called right"]) %}{% for t in record.teams %}<tr><td>{{ t.team }}</td>
         <td class="right">{{ t.games | thousands }}</td><td class="right">{{ t.accuracy | pct }}</td></tr>{% endfor %}{% endcall %}
     </div>

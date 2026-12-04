@@ -177,6 +177,7 @@
             backgroundColor: accent, borderRadius: 4, borderSkipped: "start" }] },
         options: Object.assign({}, base, {
           indexAxis: "y",
+          layout: { padding: { left: 8 } },     // the longest team name was clipped by a few pixels at the canvas edge
           interaction: { mode: "index", intersect: false, axis: "y" },
           plugins: { legend: { display: false }, tooltip: tooltip({
             label: function (c) {

@@ -5,7 +5,10 @@
 .chart-title { font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); text-transform: uppercase;
   letter-spacing: 0.04em; margin-block-end: var(--s3); }
 .chart-container { position: relative; inline-size: 100%; block-size: 300px; }
-.chart-tall { block-size: calc(var(--bars, 10) * 26px + 48px); }   /* one readable row per team */
+.chart-tall { block-size: calc(var(--bars, 10) * 26px + 48px); }
+/* the team chart scrolls inside a box the height of its neighbor, so the two cards line up */
+.chart-scroll { max-block-size: 300px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.chart-scroll:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }   /* one readable row per team */
 .chart-note { margin-block: var(--s3); color: var(--muted); font-size: var(--text-sm); max-inline-size: 75ch; }
 .chart-card-wide { grid-column: 1 / -1; }
 .chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
