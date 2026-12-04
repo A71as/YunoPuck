@@ -193,11 +193,25 @@ def forecast(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
         if mode:   # D21: the early-afternoon pick assumes each team's last starter and lineup repeat
             from yunopuck.ml.lineup import load_inputs, tonights_lineups
             tonight = tonights_lineups(*load_inputs(con), upcoming)
-        preds = predict_upcoming(load_team_games(con, lineups=mode), upcoming, joblib.load(model_path), lineups=tonight)
+        history, model = load_team_games(con, lineups=mode), joblib.load(model_path)
+        preds = predict_upcoming(history, upcoming, model, lineups=tonight)
+        preds["context"] = _pick_context(con, preds, history, model)
         new = record_predictions(con, preds, model_version=_model_version(model_path))
     finally:
         con.close()
     return f"{new} new predictions for {len(upcoming)} upcoming games"
+
+
+def _pick_context(con, preds, history, model) -> list:
+    """The facts behind each pick (yunopuck.ml.context). The pick is never held up by them: if the goalie tables
+    can't be read the context just leaves the goalie out."""
+    from yunopuck.ml.context import build_contexts, load_goalie_inputs
+    try:
+        goalie_games, names = load_goalie_inputs(con)
+    except duckdb.Error as exc:
+        logger.warning("No goalie facts for the pick context: %s", exc)
+        goalie_games, names = None, {}
+    return build_contexts(preds, history, model, goalie_games, names)
 
 
 def repick(warehouse: Optional[str] = None, artifacts: Optional[str] = None,
@@ -321,8 +335,10 @@ def export_predictions(warehouse: Optional[str] = None, session_factory=None) ->
 
     con = duckdb.connect(warehouse or warehouse_path(), read_only=True)
     try:
-        rows = con.execute("""select game_id, cast(cast(game_date as date) as varchar), home_team, away_team, home_win_prob,
-                                     model_version, features
+        has_context = con.execute("""select count(*) from information_schema.columns where table_schema = 'marts'
+                                     and table_name = 'forward_predictions' and column_name = 'context'""").fetchall()[0][0]
+        rows = con.execute(f"""select game_id, cast(cast(game_date as date) as varchar), home_team, away_team, home_win_prob,
+                                     model_version, features, {'context' if has_context else 'null'}
                               from marts.forward_predictions""").fetchall()
         tables = {t for (t,) in con.execute(
             "select table_name from information_schema.tables where table_schema = 'marts'").fetchall()}
@@ -340,8 +356,8 @@ def export_predictions(warehouse: Optional[str] = None, session_factory=None) ->
         existing = {gid for (gid,) in session.query(database.ModelPrediction.game_id).all()}
         new = [database.ModelPrediction(game_id=gid, game_date=day, home_team=canonical_name(home),
                                         away_team=canonical_name(away), home_win_prob=p, model_version=version,
-                                        features=features)
-               for gid, day, home, away, p, version, features in rows if gid not in existing]
+                                        features=features, context=context)
+               for gid, day, home, away, p, version, features, context in rows if gid not in existing]
         session.add_all(new)
         session.commit()
         for gid, p, features, version in updates:   # D21 game-time update: served on the site, never graded
@@ -349,7 +365,7 @@ def export_predictions(warehouse: Optional[str] = None, session_factory=None) ->
             if row is not None:
                 row.home_win_prob, row.features, row.model_version = p, features, f"{version} (game-time update)"
         session.commit()
-        picks = [(gid, day, home, away, p, "") for gid, day, home, away, p, _, _ in rows]
+        picks = [(gid, day, home, away, p, "") for gid, day, home, away, p, *_ in rows]
         picks += [(gid, day, home, away, p, BACKTEST_NOTE) for gid, day, home, away, p in backtested]
         sync_app_picks(session, picks, results)
         return len(new)

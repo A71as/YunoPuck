@@ -124,6 +124,7 @@ class ModelPrediction(Base):
     home_win_prob = Column(Float, nullable=False)              # 0..1
     model_version = Column(String(100), nullable=False)
     features = Column(Text, nullable=True)                     # JSON: the model inputs behind the probability
+    context = Column(Text, nullable=True)                      # JSON: per-game facts for "Why this pick" (older rows: NULL)
     predicted_at = Column(DateTime, default=utcnow)
 
 

@@ -13,6 +13,7 @@ from api_utils import fetch_json
 from logging_config import setup_logging
 from nhl_rosters import RosterService, default_rosters
 import site_pages
+from pick_explanation import explain_pick, place_name
 from teams import canonical_name, game_date_str, team_abbrev
 from local_env import load_local_env
 import hashlib
@@ -537,34 +538,24 @@ async def get_todays_games():
             detail=f"Failed to fetch today's games: {str(e)}"
         )
 
-def explain_prediction(home_team: str, away_team: str, home_prob: int, features: Dict[str, Any]) -> str:
-    """Plain-language summary of the model inputs behind a prediction."""
-    away_prob = 100 - home_prob
-    lines = [
-        "**YunoPuck model**: logistic regression on pre-game Elo, team expected goals for and against, "
-        "goal differential, form and rest. Trained on 2009-10 to 2024-25 and tested on 2025-26; "
-        "see metrics.md for its accuracy.",
-        "",
-        f"**Win probability:** {home_team} {home_prob}% · {away_team} {away_prob}%",
-        "",
-        "**What drives it:**",
-    ]
-    elo = features.get("elo_diff")
-    if elo is not None:
-        leader = home_team if elo >= 0 else away_team
-        lines.append(f"- Elo rating: {leader} is rated {abs(elo):.0f} points higher before home ice")
-    xf, xa = features.get("diff_xg_for"), features.get("diff_xg_against")
-    if xf is not None and xa is not None:
-        lines.append(f"- Expected goals, last 20 games: {home_team} creates {xf:+.2f} xG per game and allows "
-                     f"{xa:+.2f} compared with {away_team}")
-    hr, ar = features.get("home_rest"), features.get("away_rest")
-    if hr is not None and ar is not None:
-        def rest(days, b2b):
-            return "back-to-back" if b2b else f"{days:.0f} days' rest"
-        lines.append(f"- Rest: {home_team} {rest(hr, features.get('home_b2b'))}, "
-                     f"{away_team} {rest(ar, features.get('away_b2b'))}")
-    lines.append("- Home ice is built into the model")
-    return "\n".join(lines)
+def _load_json(raw: Optional[str]) -> Optional[Dict[str, Any]]:
+    """A stored JSON column as a dict; None when it is empty or damaged (the explanation then falls back)."""
+    try:
+        value = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def explain_prediction(home_team: str, away_team: str, home_prob: int, features: Dict[str, Any],
+                       context: Optional[Dict[str, Any]] = None) -> str:
+    """Why this pick: a lead sentence and a few labeled bullets (see pick_explanation). The win probability is
+    already on the card, so it is not repeated here."""
+    text = explain_pick(home_team, away_team, features, context)
+    if text:
+        return text
+    pick, chance = (home_team, home_prob) if home_prob >= 50 else (away_team, 100 - home_prob)
+    return f"{place_name(pick)} is the model's pick at {chance}%. The detailed factors were not stored for this game."
 
 
 @app.post("/api/analyze")
@@ -612,7 +603,7 @@ async def analyze_matchup(request: dict):
         away_prob = 100 - home_prob
         confidence = max(1, min(10, 1 + round(abs(row.home_win_prob - 0.5) * 18)))
         features = json.loads(row.features) if row.features else {}
-        text = explain_prediction(row.home_team, row.away_team, home_prob, features)
+        text = explain_prediction(row.home_team, row.away_team, home_prob, features, _load_json(row.context))
         result = {
             "success": True, "game_id": row.game_id, "game_date": row.game_date,
             "home_team": row.home_team, "away_team": row.away_team,
@@ -655,7 +646,7 @@ async def picks_for_date(date: str, db: Session = Depends(get_db)):
         features = json.loads(row.features) if row.features else {}
         picks[(team_abbrev(row.home_team), team_abbrev(row.away_team))] = _pick(
             row.game_id, row.home_team, row.away_team, home_prob,
-            explain_prediction(row.home_team, row.away_team, home_prob, features))
+            explain_prediction(row.home_team, row.away_team, home_prob, features, _load_json(row.context)))
     for rec in db.query(Prediction).filter(Prediction.game_date == day).all():
         key = (team_abbrev(rec.home_team), team_abbrev(rec.away_team))
         settled = rec.is_locked or rec.is_correct is not None

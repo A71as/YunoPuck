@@ -35,3 +35,15 @@ def test_downgrade_to_base_and_back(tmp_path):
     command.upgrade(cfg, "head")
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
+
+
+def test_model_predictions_gain_a_nullable_context_column(tmp_path):
+    """0003: the per-game facts behind "Why this pick"; rows written before it keep working (NULL)."""
+    from sqlalchemy import inspect
+    url = f"sqlite:///{tmp_path / 'app.db'}"
+    cfg = _config(url)
+    command.upgrade(cfg, "0002")
+    assert "context" not in {c["name"] for c in inspect(create_engine(url)).get_columns("model_predictions")}
+    command.upgrade(cfg, "head")
+    col = next(c for c in inspect(create_engine(url)).get_columns("model_predictions") if c["name"] == "context")
+    assert col["nullable"]
