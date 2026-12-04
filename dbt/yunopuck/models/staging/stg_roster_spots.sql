@@ -1,9 +1,10 @@
 -- One row per player per game: the dressed roster the NHL lists with every play-by-play payload.
+-- The loader already split each game's roster into rows (raw.roster_spots).
 with spots as (
     select
         game_id,
-        unnest(cast(payload -> '$.rosterSpots' as json[])) as spot
-    from {{ source('raw', 'play_by_play') }}
+        spot
+    from {{ source('raw', 'roster_spots') }}
 )
 
 select

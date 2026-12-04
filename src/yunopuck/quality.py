@@ -64,8 +64,9 @@ def run_checks(con: duckdb.DuckDBPyConnection, now: Optional[datetime] = None) -
     dupes = q("select count(*) - count(distinct game_id) from raw.play_by_play")[0][0]
     results.append(CheckResult("duplicate_games", "fail" if dupes else "pass", dupes, "0"))
 
+    # the length is read in place: copying every game's plays list out ran out of memory on the 4 GB server
     empty = q("select list(game_id order by game_id) from raw.play_by_play "
-              "where coalesce(json_array_length(payload->'$.plays'), 0) = 0")[0][0] or []
+              "where coalesce(json_array_length(payload, '$.plays'), 0) = 0")[0][0] or []
     results.append(CheckResult("games_without_plays", "fail" if empty else "pass", len(empty), "0",
                                ", ".join(map(str, empty[:10]))))
 

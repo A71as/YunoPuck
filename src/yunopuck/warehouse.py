@@ -45,6 +45,49 @@ create table if not exists raw.load_manifest (
     row_count    integer not null,
     loaded_at    timestamp not null
 );
+
+-- The payload's two big lists, one row per element, and the rest of it as a small summary, split a batch of games
+-- at a time (split_lists): reading every whole payload at once in dbt ran out of memory at 2 GB on the 4 GB server. No primary keys: DuckDB keeps those
+-- indexes in memory, and a game's rows are always replaced together.
+create table if not exists raw.plays (
+    game_id      bigint not null,
+    play         json not null
+);
+
+create table if not exists raw.roster_spots (
+    game_id      bigint not null,
+    spot         json not null
+);
+
+-- Each payload minus those two lists (~1.4 KB instead of ~140 KB): the game-level fields stg_games reads.
+create table if not exists raw.games (
+    game_id      bigint not null,
+    game         json not null
+);
+
+-- Which version of each game is split: a reloaded game gets a new loaded_at and is split again.
+create table if not exists raw.split_games (
+    game_id      bigint primary key,
+    loaded_at    timestamp not null
+);
+"""
+
+# The games of one batch (split_batch.game_id) whose plays and roster spots are replaced together.
+SPLIT_BATCH = """
+delete from raw.plays where game_id in (select game_id from split_batch);
+delete from raw.roster_spots where game_id in (select game_id from split_batch);
+delete from raw.games where game_id in (select game_id from split_batch);
+insert into raw.plays
+select game_id, unnest(cast(payload -> '$.plays' as json[]))
+from raw.play_by_play where game_id in (select game_id from split_batch);
+insert into raw.roster_spots
+select game_id, unnest(cast(payload -> '$.rosterSpots' as json[]))
+from raw.play_by_play where game_id in (select game_id from split_batch);
+insert into raw.games
+select game_id, json_merge_patch(payload, '{"plays": null, "rosterSpots": null}')
+from raw.play_by_play where game_id in (select game_id from split_batch);
+insert or replace into raw.split_games
+select game_id, loaded_at from raw.play_by_play where game_id in (select game_id from split_batch);
 """
 
 # One batch of files: DuckDB reads them in parallel (read_text over a list); batch_files maps uri -> key.
@@ -139,7 +182,31 @@ class Warehouse:
                 self.con.unregister("batch_files")
         loaded, skipped = len(changed), len(keys) - len(changed)
         logger.info("Loaded play-by-play", extra={"loaded": loaded, "skipped": skipped})
+        self.split_lists(batch_size=batch_size)
         return {"loaded": loaded, "skipped": skipped}
+
+    def split_lists(self, batch_size: int = 500) -> int:
+        """Split each game's plays and roster spots into rows (raw.plays, raw.roster_spots) and keep the rest of its
+        payload as a small summary (raw.games), for games loaded or
+        reloaded since they were last split. Safe to re-run; a warehouse loaded before this existed is backfilled.
+        Each batch commits on its own, so memory holds one batch of games, never the whole history."""
+        todo = [g for (g,) in self.query("""
+            select p.game_id from raw.play_by_play p left join raw.split_games s using (game_id)
+            where s.game_id is null or s.loaded_at <> p.loaded_at order by p.game_id""")]
+        for i in range(0, len(todo), batch_size):
+            self.con.register("split_batch", pd.DataFrame({"game_id": todo[i:i + batch_size]}))
+            self.con.execute("begin")
+            try:
+                self.con.execute(SPLIT_BATCH)
+                self.con.execute("commit")
+            except Exception:
+                self.con.execute("rollback")
+                raise
+            finally:
+                self.con.unregister("split_batch")
+        if todo:
+            logger.info("Split plays and roster spots", extra={"games": len(todo)})
+        return len(todo)
 
 
 # Tables that cannot be regenerated from the lake: predictions are made before the games, and the metrics

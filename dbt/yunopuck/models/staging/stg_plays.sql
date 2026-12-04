@@ -1,9 +1,10 @@
 -- One row per play event. Clock strings become seconds; nested details become columns.
+-- The loader already split each game's plays into rows (raw.plays), a batch of games at a time.
 with plays as (
     select
         game_id,
-        unnest(cast(payload -> '$.plays' as json[])) as play
-    from {{ source('raw', 'play_by_play') }}
+        play
+    from {{ source('raw', 'plays') }}
 )
 
 select

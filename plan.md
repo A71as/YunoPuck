@@ -254,6 +254,13 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-04 · dbt fits the 4 GB server: the loader splits each game's JSON in batches
+
+- Cause, measured on a copy of the full warehouse at 1500MB and 2 threads: anything that pulls a large piece out of every whole payload (~140 KB per game) runs out of memory: unnesting `plays` or `rosterSpots`, copying a list out, even a dozen scalar fields at once. One scalar field or `json_keys` fits.
+- Fix: `Warehouse.split_lists` (run at the end of every load, 500 games per transaction) writes `raw.plays` and `raw.roster_spots` (one row per element) and `raw.games` (the payload minus both lists, ~1.4 KB). `raw.split_games` records which loaded version is split, so reloads re-split and an existing warehouse is backfilled on its next load. `stg_plays`, `stg_roster_spots` and `stg_games` read those; `stg_games` stays a view (the incremental test needs it live). The quality check reads the plays length in place.
+- Tried and dropped: `stg_games` as a table (still read every whole payload, and broke the incremental test).
+- Evidence: on a copy of the full warehouse under a 1500MB cap, the backfill split 24,880 games (6,592,541 plays, 995,071 roster spots) in 54 s, peak 1.76 GB on 16 threads; `dbt build` PASS=52 ERROR=0 in 16 s, peak 1.6 GB. Every mart matches the old build (games, 1,696,129 shot attempts, 4,001 players, team games, player seasons). `pytest` → 598 passed, 1 skipped. Not yet run on the server.
+
 ### 2026-12-04 · First boot, second failure: dbt killed for running out of memory
 
 - The rerun of `first-boot.sh` reloaded every lake file (its `warehouse rebuild` starts over), then the kernel killed dbt at 2.8 GB: the server's `.env`, copied from `.env.example`, capped DuckDB at 20 GB on a 3.8 GB machine, so it never spilled to disk.

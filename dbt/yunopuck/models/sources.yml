@@ -35,6 +35,41 @@ sources:
           - name: loaded_at
             description: When this row was (re)loaded, UTC. Drives source freshness and the incremental shot model.
 
+      - name: plays
+        description: "One row per play: each game's `payload.plays` list split into rows by the loader, a batch of games at a time, so dbt never unnests whole games (which ran out of memory on the 4 GB server)."
+        columns:
+          - name: game_id
+            description: NHL game id; joins to `play_by_play`.
+            tests: [not_null]
+          - name: play
+            description: One element of the payload's `plays` list, unchanged.
+
+      - name: roster_spots
+        description: "One row per dressed player per game: each game's `payload.rosterSpots` list split into rows by the loader."
+        columns:
+          - name: game_id
+            description: NHL game id; joins to `play_by_play`.
+            tests: [not_null]
+          - name: spot
+            description: One element of the payload's `rosterSpots` list, unchanged.
+
+      - name: games
+        description: "One row per game: its `play_by_play` payload without the `plays` and `rosterSpots` lists (about 1% of the size), split off by the loader. `stg_games` reads its game-level fields from here."
+        columns:
+          - name: game_id
+            description: NHL game id; joins to `play_by_play`.
+            tests: [not_null]
+          - name: game
+            description: The payload minus `plays` and `rosterSpots`, otherwise unchanged.
+
+      - name: split_games
+        description: Which loaded version of each game has been split into `plays`, `roster_spots` and `games`; a reloaded game (new `loaded_at`) is split again.
+        columns:
+          - name: game_id
+            description: NHL game id.
+          - name: loaded_at
+            description: The `play_by_play.loaded_at` of the version that was split.
+
       - name: load_manifest
         description: One row per lake object loaded. A file is reloaded only when its fingerprint changes, so loads are idempotent.
         columns:

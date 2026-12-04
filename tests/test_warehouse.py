@@ -154,3 +154,93 @@ def test_a_failed_rebuild_leaves_the_old_warehouse_intact(tmp_path, lake):
     con = duckdb.connect(path)
     assert con.execute("select count(*) from marts.forward_predictions").fetchone()[0] == 1
     assert con.execute("select count(*) from raw.play_by_play").fetchone()[0] == 1
+
+
+# ---- plays and roster spots, one row each (server first boot, 2026-12-04) ----------------------------------------
+# dbt unnested every game's JSON lists in one pass and ran out of memory at 2 GB on the 4 GB server. The loader now
+# splits the lists into one row per play and per roster spot, a batch of games at a time, so nothing downstream
+# holds whole games in memory.
+
+N_PLAYS, N_SPOTS = len(PBP["plays"]), len(PBP["rosterSpots"])
+
+
+def test_loading_splits_plays_and_roster_spots_into_rows(tmp_path, lake):
+    for i in IDS:
+        land(lake, i)
+    wh = warehouse(tmp_path, lake)
+    assert wh.load_play_by_play() == {"loaded": 3, "skipped": 0}
+    assert wh.query("select count(*), count(distinct game_id) from raw.plays")[0] == (3 * N_PLAYS, 3)
+    assert wh.query("select count(*) from raw.roster_spots")[0][0] == 3 * N_SPOTS
+    first = wh.query("select play->>'$.eventId' from raw.plays where game_id = ? limit 1", [IDS[0]])[0][0]
+    assert first is not None
+
+
+def test_a_reloaded_game_replaces_its_rows(tmp_path, lake):
+    for i in IDS:
+        land(lake, i)
+    wh = warehouse(tmp_path, lake)
+    wh.load_play_by_play()
+    land(lake, IDS[0], gameState="FINAL", plays=PBP["plays"][:10])
+    wh.load_play_by_play()
+    counts = dict(wh.query("select game_id, count(*) from raw.plays group by game_id"))
+    assert counts == {IDS[0]: 10, IDS[1]: N_PLAYS, IDS[2]: N_PLAYS}
+    assert wh.load_play_by_play() == {"loaded": 0, "skipped": 3}
+    assert wh.query("select count(*) from raw.plays")[0][0] == 10 + 2 * N_PLAYS     # nothing added twice
+
+
+def test_a_warehouse_loaded_before_the_split_is_backfilled_in_batches(tmp_path, lake):
+    """The server's warehouse already holds every game: the next load splits them all, a few games at a time."""
+    ids = [2024020001 + i for i in range(5)]
+    for i in ids:
+        land(lake, i)
+    wh = warehouse(tmp_path, lake)
+    wh.load_play_by_play()
+    wh.con.execute("delete from raw.plays; delete from raw.roster_spots; delete from raw.split_games")
+
+    assert wh.split_lists(batch_size=2) == 5
+    assert wh.query("select count(distinct game_id) from raw.plays")[0][0] == 5
+    assert wh.split_lists(batch_size=2) == 0
+
+
+def test_splitting_fits_where_unnesting_every_game_does_not(tmp_path, lake):
+    """The server's failure in miniature: under one memory cap, unnesting all 200 games at once runs out of memory
+    (as dbt did with 24,880 games at 2 GB), while splitting them 10 at a time fits."""
+    import duckdb
+    import pytest
+    ids = [2024020001 + i for i in range(200)]
+    for i in ids:
+        land(lake, i)
+    wh = warehouse(tmp_path, lake)
+    wh.load_play_by_play(batch_size=50)
+    wh.con.execute("delete from raw.plays; delete from raw.roster_spots; delete from raw.split_games")
+    wh.con.execute("set memory_limit = '128MB'")
+    wh.con.execute("set threads = 1")
+    with pytest.raises(duckdb.OutOfMemoryException):
+        wh.query("""select count(play->>'$.eventId') from (
+                        select unnest(cast(payload->'$.plays' as json[])) as play from raw.play_by_play)""")
+    assert wh.split_lists(batch_size=10) == 200
+    assert wh.query("select count(*) from raw.plays")[0][0] == 200 * N_PLAYS
+
+
+def test_staging_reads_the_split_rows_instead_of_unnesting_games():
+    from pathlib import Path
+    staging = Path(__file__).resolve().parents[1] / "dbt" / "yunopuck" / "models" / "staging"
+    for name, source in (("stg_plays", "plays"), ("stg_roster_spots", "roster_spots")):
+        sql = (staging / f"{name}.sql").read_text(encoding="utf-8")
+        assert "unnest" not in sql and f"source('raw', '{source}')" in sql, name
+
+
+def test_each_game_gets_a_small_summary_without_the_two_lists(tmp_path, lake):
+    """Pulling a dozen fields out of every whole payload (~140 KB each) ran out of memory at 1.5 GB even on two
+    threads. raw.games keeps each payload minus plays and rosterSpots (~1.4 KB), and stg_games reads that."""
+    from pathlib import Path
+    for i in IDS:
+        land(lake, i)
+    wh = warehouse(tmp_path, lake)
+    wh.load_play_by_play()
+    rows = wh.query("select game_id, game->>'$.homeTeam.abbrev', json_keys(game) from raw.games order by game_id")
+    assert [r[0] for r in rows] == IDS and rows[0][1] == PBP["homeTeam"]["abbrev"]
+    assert "plays" not in rows[0][2] and "rosterSpots" not in rows[0][2] and "homeTeam" in rows[0][2]
+    sql = (Path(__file__).resolve().parents[1] / "dbt" / "yunopuck" / "models" / "staging" / "stg_games.sql").read_text(
+        encoding="utf-8")
+    assert "source('raw', 'games')" in sql and "payload" not in sql
