@@ -3,7 +3,10 @@ Daily YunoPuck pipeline: land new final games -> load DuckDB -> dbt build -> dat
 -> score shots with the xG model (out-of-fold) -> export predictions to the app database (grades last
 night's picks). Today's picks are made later, in ``yunopuck_picks`` (noon ET) and ``yunopuck_game_time`` (D21). In parallel, ``land_snapshots`` lands today's
 standings and every team's roster and schedule, and ``land_moneypuck`` re-lands the current season's
-MoneyPuck files (separate branches, so neither ever blocks the games).
+MoneyPuck files, shots, teams, skaters, goalies and lines (separate branches, so neither ever blocks the games).
+``load_warehouse`` also loads whatever roster and MoneyPuck player files the lake holds, ``dbt_build`` seeds the
+hand-kept ``data/contracts.csv`` and ``data/cap_ceiling.csv``, and ``export_model_summary`` also fills the
+Trade Block page's tables.
 
 Every step is a function in ``yunopuck.pipeline`` (tested without Airflow). Any
 task failure posts to Discord through ``on_failure_callback``; a failed data-
@@ -72,11 +75,13 @@ def yunopuck_daily():
 
     @task
     def land_moneypuck() -> dict:
-        return pipeline.land_moneypuck()   # current season's MoneyPuck shots + teams; own branch
+        return pipeline.land_moneypuck_all()   # current season's MoneyPuck shots, teams, skaters, goalies, lines; own branch
 
     @task
     def export_model_summary() -> str:
-        return pipeline.export_model_summary()   # numbers for the site's "Our Model" page
+        path = pipeline.export_model_summary()   # numbers for the site's "Our Model" page
+        pipeline.export_trade_block()            # and the Trade Block page's tables, into the same app database
+        return path
 
     @task
     def backup() -> str:

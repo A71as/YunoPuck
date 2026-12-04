@@ -95,11 +95,27 @@ def land_moneypuck(client=None, lake: Optional[Lake] = None, today: Optional[dat
     return stats
 
 
+def land_moneypuck_all(client=None, lake: Optional[Lake] = None, today: Optional[date] = None) -> Dict[str, int]:
+    """The daily MoneyPuck step: shots and team files, then the skaters, goalies and lines files the Trade Block
+    reads. Both sets run even if one fails; the task fails afterwards if any file failed."""
+    from yunopuck.moneypuck import MoneyPuckClient, land_moneypuck as land_files, land_players
+    client, lake, season = client or MoneyPuckClient(), lake or Lake(lake_url()), current_season(today)
+    totals = {"landed": 0, "skipped": 0, "failed": 0}
+    for land_set in (land_files, land_players):
+        for k, v in land_set(client, lake, [season], current=season).items():
+            totals[k] += v
+    if totals["failed"]:
+        raise MoneyPuckIncomplete(f"{totals['failed']} MoneyPuck file(s) failed for {season}: {totals}")
+    return totals
+
+
 def load(warehouse: Optional[str] = None, lake: Optional[Lake] = None) -> Dict[str, int]:
     wh = Warehouse(warehouse or warehouse_path(), lake or Lake(lake_url()))
     try:
         wh.setup()
-        return wh.load_play_by_play()
+        stats = wh.load_play_by_play()
+        wh.load_trade_block_sources()   # roster snapshots + MoneyPuck player files, whatever the lake holds
+        return stats
     finally:
         wh.close()
 
@@ -322,6 +338,105 @@ def export_model_summary(warehouse: Optional[str] = None, artifacts: Optional[st
     finally:
         session.close()
     return path
+
+
+def _lines_with_players(lines, names_by_team: Dict[str, Dict[str, int]]):
+    """Attach NHL ids to MoneyPuck's line names. The name field lists the players in one string; each known skater of
+    the team whose name appears in it is a member, in the order they appear (separator-agnostic)."""
+    out = []
+    for team, line_type, rank, name, toi, gp in lines:
+        known = names_by_team.get(team, {})
+        found = sorted((name.find(n), n, pid) for n, pid in known.items() if n and n in name)
+        if found:
+            names, ids = [n for _, n, _ in found], [pid for _, _, pid in found]
+        else:
+            names, ids = [part.strip() for part in name.split(" - ")], [None] * len(name.split(" - "))
+        out.append((team, line_type, rank, ids, names, toi, gp))
+    return out
+
+
+def export_trade_block(warehouse: Optional[str] = None, session_factory=None) -> Dict[str, Optional[int]]:
+    """Copy what the Trade Block page needs from the warehouse into the app database (the app can't read DuckDB):
+    one row per player (MoneyPuck stats + NHL headshot + hand-kept contract), the top lines and pairings per team,
+    the cap ceilings and a one-row meta. Every table is replaced in one transaction, so a re-run is idempotent.
+    Covers the latest season in the skaters mart; a warehouse without the marts exports nothing."""
+    import json
+    import sys
+    if str(REPO) not in sys.path:
+        sys.path.append(str(REPO))
+    import database
+
+    con = duckdb.connect(warehouse or warehouse_path(), read_only=True)
+    try:
+        tables = {t for (t,) in con.execute(
+            "select table_name from information_schema.tables where table_schema in ('marts', 'staging')").fetchall()}
+        season = (con.execute("select max(season) from marts.mart_skater_season_stats").fetchone()[0]
+                  if "mart_skater_season_stats" in tables else None)
+        players, lines, caps, contracts = [], [], [], []
+        if season is not None:
+            players = con.execute("""
+                with stats as (
+                    select player_id, season, player_name, team, position, position_group, games_played, toi_minutes,
+                           goals, assists, points, xg_diff_per60, game_score, game_score_per_game,
+                           null::double as save_pct, null::double as gsax, null::double as gsax_per60
+                    from marts.mart_skater_season_stats where season = ?
+                    union all
+                    select player_id, season, player_name, team, 'G', 'G', games_played, toi_minutes,
+                           null, null, null, null, null, null, save_pct, gsax, gsax_per60
+                    from marts.mart_goalie_season_stats where season = ?
+                ),
+                everyone as (
+                    select coalesce(s.player_id, c.player_id) as player_id, s.season,
+                           coalesce(s.player_name, c.player_name) as player_name,
+                           coalesce(s.team, c.team_abbrev) as team, c.team_abbrev as contract_team,
+                           coalesce(s.position, c.position) as position,
+                           coalesce(s.position_group, case c.position when 'G' then 'G' when 'D' then 'D' else 'F' end)
+                               as position_group,
+                           s.games_played, s.toi_minutes, s.goals, s.assists, s.points, s.xg_diff_per60, s.game_score,
+                           s.game_score_per_game, s.save_pct, s.gsax, s.gsax_per60,
+                           c.cap_hit, c.contract_end_season, c.expiry_status
+                    from stats s full outer join marts.contracts c on c.player_id = s.player_id
+                )
+                select e.player_id, e.season, e.player_name, e.team, e.contract_team, e.position, e.position_group,
+                       h.headshot_url, cast(h.birth_date as varchar), e.games_played, e.toi_minutes, e.goals,
+                       e.assists, e.points, e.xg_diff_per60, e.game_score, e.game_score_per_game, e.save_pct, e.gsax,
+                       e.gsax_per60, e.cap_hit, e.contract_end_season, e.expiry_status
+                from everyone e
+                left join marts.mart_player_headshots h on h.player_id = e.player_id and h.season = ?
+                """, [season, season, season]).fetchall()
+            names_by_team: Dict[str, Dict[str, int]] = {}
+            for team, name, pid in con.execute(
+                    "select distinct team, player_name, player_id from staging.stg_mp_skaters where season = ?",
+                    [season]).fetchall():
+                names_by_team.setdefault(team, {})[name] = pid
+            lines = _lines_with_players(con.execute("""
+                select team, line_type, line_rank, line_name, toi_minutes, games_played
+                from marts.mart_team_lines where season = ?""", [season]).fetchall(), names_by_team)
+            caps = con.execute("select season, cap_ceiling from marts.cap_ceiling").fetchall()
+            contracts = con.execute("select player_id from marts.contracts").fetchall()
+    finally:
+        con.close()
+
+    database.Base.metadata.create_all(bind=database.engine) if session_factory is None else None
+    session = (session_factory or database.SessionLocal)()
+    try:
+        for model in (database.TradeBlockPlayer, database.TradeBlockLine, database.TradeBlockCap):
+            session.query(model).delete()
+        session.add_all(database.TradeBlockPlayer(**dict(zip(
+            ("player_id", "season", "player_name", "team", "contract_team", "position", "position_group",
+             "headshot_url", "birth_date", "games_played", "toi_minutes", "goals", "assists", "points",
+             "xg_diff_per60", "game_score", "game_score_per_game", "save_pct", "gsax", "gsax_per60", "cap_hit",
+             "contract_end_season", "expiry_status"), row))) for row in players)
+        session.add_all(database.TradeBlockLine(team=t, line_type=lt, line_rank=r, player_ids=json.dumps(ids),
+                                                player_names=json.dumps(names), toi_minutes=toi, games_played=gp)
+                        for t, lt, r, ids, names, toi, gp in lines)
+        session.add_all(database.TradeBlockCap(season=s, cap_ceiling=c) for s, c in caps)
+        session.merge(database.TradeBlockMeta(id=1, season=season, contracts_loaded=len(contracts)))
+        session.commit()
+    finally:
+        session.close()
+    return {"season": season, "players": len(players), "lines": len(lines), "caps": len(caps),
+            "contracts": len(contracts)}
 
 
 def export_predictions(warehouse: Optional[str] = None, session_factory=None) -> int:

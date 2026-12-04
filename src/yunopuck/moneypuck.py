@@ -2,6 +2,7 @@
 Land MoneyPuck's season files in the lake, validated, then check their player ids against ``dim_players``.
 
     python -m yunopuck.moneypuck land [--first 20072008] [--last 20252026] [--current 20262027] [--force]
+    python -m yunopuck.moneypuck land-players [--first 20262027] [--last 20262027] [--current 20262027] [--force]
     python -m yunopuck.moneypuck check-ids [--first 20072008] [--last 20262027]
 
 Data from MoneyPuck.com (https://moneypuck.com/data.htm): free for non-commercial use, and MoneyPuck.com
@@ -10,6 +11,8 @@ one at a time, a few seconds apart.
 
 - Shots: ``shots_<year>.zip`` (one CSV, one row per unblocked shot attempt), 2007-08 onward.
 - Teams: ``seasonSummary/<year>/regular/teams.csv`` (one row per team and situation), 2008-09 onward.
+
+- Players: ``seasonSummary/<year>/regular/{skaters,goalies,lines}.csv`` (one row per player or line and situation).
 
 Files are stored byte-for-byte as downloaded. A finished season is landed once (``--force`` re-lands it).
 The current season is re-landed on every run, because MoneyPuck updates it nightly; same key, overwritten.
@@ -33,6 +36,10 @@ logger = logging.getLogger(__name__)
 
 SHOTS_URL = "https://peter-tanner.com/moneypuck/downloads/shots_{year}.zip"
 TEAMS_URL = "https://moneypuck.com/moneypuck/playerData/seasonSummary/{year}/regular/teams.csv"
+_PLAYER_URL = "https://moneypuck.com/moneypuck/playerData/seasonSummary/{{year}}/regular/{name}.csv"
+SKATERS_URL = _PLAYER_URL.format(name="skaters")
+GOALIES_URL = _PLAYER_URL.format(name="goalies")
+LINES_URL = _PLAYER_URL.format(name="lines")
 SHOTS_FIRST_SEASON = "20072008"
 TEAMS_FIRST_YEAR = 2008
 
@@ -44,6 +51,15 @@ SHOT_COLUMNS = (
 )
 TEAM_COLUMNS = ("team", "season", "name", "position", "situation", "games_played", "iceTime",
                 "xGoalsFor", "xGoalsAgainst", "goalsFor", "goalsAgainst")
+
+# What the Trade Block needs from the player files (names from MoneyPuck's data dictionary; the files carry more).
+# icetime is seconds; OnIce_F/A_xGoals are expected goals for/against while the player is on the ice.
+SKATER_COLUMNS = ("playerId", "season", "name", "team", "position", "situation", "games_played", "icetime",
+                  "gameScore", "I_F_goals", "I_F_primaryAssists", "I_F_secondaryAssists",
+                  "OnIce_F_xGoals", "OnIce_A_xGoals")
+GOALIE_COLUMNS = ("playerId", "season", "name", "team", "situation", "games_played", "icetime",
+                  "xGoals", "goals", "ongoal")
+LINE_COLUMNS = ("lineId", "season", "name", "team", "position", "situation", "games_played", "icetime")
 
 
 class SchemaError(ValueError):
@@ -96,6 +112,18 @@ def validate_teams(data: bytes, year: int) -> int:
     return _validate_csv(io.StringIO(data.decode("utf-8"), newline=""), TEAM_COLUMNS, year, "teams")
 
 
+def validate_skaters(data: bytes, year: int) -> int:
+    return _validate_csv(io.StringIO(data.decode("utf-8"), newline=""), SKATER_COLUMNS, year, "skaters")
+
+
+def validate_goalies(data: bytes, year: int) -> int:
+    return _validate_csv(io.StringIO(data.decode("utf-8"), newline=""), GOALIE_COLUMNS, year, "goalies")
+
+
+def validate_lines(data: bytes, year: int) -> int:
+    return _validate_csv(io.StringIO(data.decode("utf-8"), newline=""), LINE_COLUMNS, year, "lines")
+
+
 # ---- client -------------------------------------------------------------
 
 class MoneyPuckClient:
@@ -126,22 +154,33 @@ class MoneyPuckClient:
         validate_teams(data, year)
         return data
 
+    def skaters(self, year: int) -> bytes:
+        data = self._get(SKATERS_URL.format(year=year))
+        validate_skaters(data, year)
+        return data
+
+    def goalies(self, year: int) -> bytes:
+        data = self._get(GOALIES_URL.format(year=year))
+        validate_goalies(data, year)
+        return data
+
+    def lines(self, year: int) -> bytes:
+        data = self._get(LINES_URL.format(year=year))
+        validate_lines(data, year)
+        return data
+
 
 # ---- landing ------------------------------------------------------------
 
-def land_moneypuck(client: MoneyPuckClient, lake: Lake, seasons: List[str], current: str,
-                   force: bool = False) -> Dict[str, int]:
-    """Land shots (and, from 2008-09, team) files for each season. Finished seasons already in the lake are
-    skipped; the current season is always re-landed. A file that fails to download or validate is journaled
-    and nothing is written for it."""
+def _land_jobs(jobs_for, lake: Lake, seasons: List[str], current: str, force: bool) -> Dict[str, int]:
+    """Shared landing loop: ``jobs_for(season, year)`` gives (key, fetch(year)) pairs. Finished seasons already in
+    the lake are skipped; the current season is always re-landed. A file that fails to download or validate is
+    journaled and nothing is written for it."""
     stats = {"landed": 0, "skipped": 0, "failed": 0}
     journal = []
     for season in seasons:
         year = mp_year(season)
-        jobs = [(lake.moneypuck_shots_key(season), client.shots)]
-        if year >= TEAMS_FIRST_YEAR:
-            jobs.append((lake.moneypuck_teams_key(season), client.teams))
-        for key, fetch in jobs:
+        for key, fetch in jobs_for(season, year):
             entry = {"key": key}
             if season != current and not force and lake.exists(key):
                 entry["status"] = "skipped"
@@ -159,6 +198,27 @@ def land_moneypuck(client: MoneyPuckClient, lake: Lake, seasons: List[str], curr
     lake.append_lines("_journal/moneypuck.jsonl", journal)
     logger.info("MoneyPuck landing finished", extra=stats)
     return stats
+
+
+def land_moneypuck(client: MoneyPuckClient, lake: Lake, seasons: List[str], current: str,
+                   force: bool = False) -> Dict[str, int]:
+    """Land shots (and, from 2008-09, team) files for each season."""
+    def jobs(season, year):
+        out = [(lake.moneypuck_shots_key(season), client.shots)]
+        if year >= TEAMS_FIRST_YEAR:
+            out.append((lake.moneypuck_teams_key(season), client.teams))
+        return out
+    return _land_jobs(jobs, lake, seasons, current, force)
+
+
+def land_players(client: MoneyPuckClient, lake: Lake, seasons: List[str], current: str,
+                 force: bool = False) -> Dict[str, int]:
+    """Land the skaters, goalies and lines files for each season (the Trade Block's source)."""
+    def jobs(season, year):
+        return [(lake.moneypuck_skaters_key(season), client.skaters),
+                (lake.moneypuck_goalies_key(season), client.goalies),
+                (lake.moneypuck_lines_key(season), client.lines)]
+    return _land_jobs(jobs, lake, seasons, current, force)
 
 
 # ---- player id check ----------------------------------------------------
@@ -223,6 +283,11 @@ def main(argv=None):
     land.add_argument("--current", default=None, help="season MoneyPuck still updates (default: today's)")
     land.add_argument("--force", action="store_true")
     land.add_argument("--skip", nargs="*", default=["20202021"], help="seasons to leave out (D11)")
+    players = sub.add_parser("land-players", help="land skaters, goalies and lines files (default: the current season)")
+    players.add_argument("--first", default=None, help="default: the current season")
+    players.add_argument("--last", default=None, help="default: the current season")
+    players.add_argument("--current", default=None)
+    players.add_argument("--force", action="store_true")
     check = sub.add_parser("check-ids", help="MoneyPuck player and game ids missing from the warehouse")
     check.add_argument("--first", default=SHOTS_FIRST_SEASON)
     check.add_argument("--last", default=None)
@@ -231,8 +296,15 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     current = getattr(args, "current", None) or current_season()
-    seasons = history_seasons(args.first, args.last or current, args.skip)
     lake = Lake(args.lake)
+    if args.command == "land-players":
+        stats = land_players(MoneyPuckClient(), lake, history_seasons(args.first or current, args.last or current),
+                             current, force=args.force)
+        print(stats)
+        if stats["failed"]:
+            raise SystemExit(1)
+        return
+    seasons = history_seasons(args.first, args.last or current, args.skip)
     if args.command == "land":
         stats = land_moneypuck(MoneyPuckClient(), lake, seasons, current, force=args.force)
         print(stats)

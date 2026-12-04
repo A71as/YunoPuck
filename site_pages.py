@@ -58,7 +58,29 @@ def _thousands(value) -> str:
     return "–" if value is None else f"{int(value):,}"
 
 
-templates.env.filters.update(season_label=season_label, season=_season, season_start=lambda v: str(v)[:4], pct=_pct, thousands=_thousands)
+def _money(value) -> str:
+    """8500000 -> '$8.5M', 900000 -> '$900K', None -> dash (negative space reads '-$1.2M')."""
+    if value is None:
+        return "–"
+    sign, v = ("-" if value < 0 else ""), abs(value)
+    return f"{sign}${v / 1e6:.1f}M" if v >= 1e6 else f"{sign}${v / 1e3:.0f}K"
+
+
+def _num(value, digits: int = 1) -> str:
+    return "–" if value is None else f"{value:,.{digits}f}"
+
+
+def _signed(value, digits: int = 1) -> str:
+    return "–" if value is None else f"{value:+.{digits}f}"
+
+
+def _sv(value) -> str:
+    """0.915 -> '.915' (save percentage the way hockey writes it)."""
+    return "–" if value is None else f"{value:.3f}".lstrip("0")
+
+
+templates.env.filters.update(season_label=season_label, season=_season, season_start=lambda v: str(v)[:4], pct=_pct, thousands=_thousands,
+                             money=_money, num=_num, signed=_signed, sv=_sv)
 
 _THEME_CSS = theme_css()
 _TEAM_OPTIONS = sorted(((a, TEAMS[a]) for a in TEAM_COLORS), key=lambda t: t[1])
@@ -153,6 +175,33 @@ async def record_page(request: Request, db: Session = Depends(database.get_db)):
 @router.get("/how-it-works", response_class=HTMLResponse)
 async def how_page(request: Request, db: Session = Depends(database.get_db)):
     return _render(request, "how.html", "how", s=load_summary(db), record=site_record(db))
+
+
+def load_trade_block(db: Session) -> dict:
+    """The Trade Block's rows from the app database (filled by yunopuck.pipeline.export_trade_block) as plain dicts.
+    Tables that are missing or unreadable (not migrated yet) are an empty page, not an error."""
+    try:
+        players = [{c.name: getattr(r, c.name) for c in database.TradeBlockPlayer.__table__.columns}
+                   for r in db.query(database.TradeBlockPlayer).all()]
+        lines = [{"team": r.team, "line_type": r.line_type, "line_rank": r.line_rank, "toi_minutes": r.toi_minutes,
+                  "player_ids": json.loads(r.player_ids), "player_names": json.loads(r.player_names)}
+                 for r in db.query(database.TradeBlockLine).all()]
+        caps = {r.season: r.cap_ceiling for r in db.query(database.TradeBlockCap).all()}
+        meta = db.get(database.TradeBlockMeta, 1)
+        meta = {"season": meta.season, "contracts_loaded": meta.contracts_loaded} if meta else None
+    except (SQLAlchemyError, ValueError) as e:
+        db.rollback()
+        logger.warning(f"Trade Block tables unreadable: {e}")
+        return {"players": [], "lines": [], "caps": {}, "meta": None}
+    return {"players": players, "lines": lines, "caps": caps, "meta": meta}
+
+
+@router.get("/trade-block", response_class=HTMLResponse)
+async def trade_block_page(request: Request, team: str = "", pos: str = "ALL", db: Session = Depends(database.get_db)):
+    from datetime import date
+    from trade_block import build_trade_block
+    data = build_trade_block(team=team or None, pos=pos.upper(), today=date.today(), **load_trade_block(db))
+    return _render(request, "trade_block.html", "trade_block", d=data, team_name=TEAMS.get(data["team"], ""))
 
 
 @router.get("/analytics", include_in_schema=False)

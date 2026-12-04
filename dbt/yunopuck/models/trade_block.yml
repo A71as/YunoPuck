@@ -1,0 +1,245 @@
+version: 2
+
+# The Trade Block's models. Data model (see docs/trade_block_schema.md): players link to teams through
+# team abbreviations (`teams.abbrev`), to seasons through the 8-digit season integer, and to contracts through
+# the NHL player id; headshots come from the NHL roster snapshots, impact stats from MoneyPuck.
+
+models:
+  - name: stg_nhl_rosters
+    description: One row per player on a team's landed NHL roster snapshot, with headshot URL and birth date.
+    config:
+      tags: [trade_block]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: team
+        description: Team abbreviation of the snapshot (joins to `teams.abbrev`).
+      - name: player_id
+        description: NHL player id.
+        tests: [not_null]
+      - name: first_name
+        description: First name.
+      - name: last_name
+        description: Last name.
+      - name: full_name
+        description: First and last name.
+      - name: position_code
+        description: C / L / R / D / G.
+      - name: headshot_url
+        description: Headshot image URL on assets.nhle.com.
+      - name: birth_date
+        description: Birth date; null if the NHL did not send one.
+      - name: sweater_number
+        description: Sweater number.
+
+  - name: stg_mp_skaters
+    description: MoneyPuck skaters file, typed; one row per player, team and situation.
+    config:
+      tags: [trade_block]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: player_id
+        description: NHL player id.
+      - name: player_name
+        description: Player name as MoneyPuck writes it.
+      - name: team
+        description: Team abbreviation.
+      - name: position
+        description: C, L, R or D.
+      - name: situation
+        description: "`all`, `5on5`, `5on4`, `4on5` or `other`."
+      - name: games_played
+        description: Games played.
+      - name: icetime_seconds
+        description: Ice time in seconds.
+      - name: game_score
+        description: MoneyPuck Game Score (season total).
+      - name: goals
+        description: Goals.
+      - name: primary_assists
+        description: Primary assists.
+      - name: secondary_assists
+        description: Secondary assists.
+      - name: onice_xgf
+        description: On-ice expected goals for.
+      - name: onice_xga
+        description: On-ice expected goals against.
+
+  - name: stg_mp_goalies
+    description: MoneyPuck goalies file, typed; one row per goalie, team and situation.
+    config:
+      tags: [trade_block]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: player_id
+        description: NHL player id.
+      - name: player_name
+        description: Goalie name as MoneyPuck writes it.
+      - name: team
+        description: Team abbreviation.
+      - name: situation
+        description: "`all`, `5on5`, `5on4`, `4on5` or `other`."
+      - name: games_played
+        description: Games played.
+      - name: icetime_seconds
+        description: Ice time in seconds.
+      - name: xgoals
+        description: Expected goals on shots faced.
+      - name: goals
+        description: Goals allowed.
+      - name: shots_on_goal
+        description: Shots on goal faced.
+
+  - name: stg_mp_lines
+    description: MoneyPuck lines file, typed; one row per line or pairing, team and situation.
+    config:
+      tags: [trade_block]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: line_id
+        description: MoneyPuck's line id.
+      - name: line_name
+        description: The line's players as MoneyPuck writes it.
+      - name: team
+        description: Team abbreviation.
+      - name: line_type
+        description: "`line` or `pairing`."
+      - name: situation
+        description: "`5on5`, `5on4`, `4on5` or `other`."
+      - name: games_played
+        description: Games played together.
+      - name: icetime_seconds
+        description: Ice time together in seconds.
+
+  - name: mart_skater_season_stats
+    description: "One row per skater per season (all situations). Impact metric 1: `xg_diff_per60`, on-ice expected goals for minus against per 60 minutes. Impact metric 2: MoneyPuck `game_score`. Data from MoneyPuck.com."
+    config:
+      tags: [trade_block]
+    tests:
+      - dbt_utils_free_unique_combination:
+          arguments:
+            columns: [season, player_id]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: player_id
+        description: NHL player id (joins to `mart_player_headshots` and `contracts`).
+        tests: [not_null]
+      - name: player_name
+        description: Player name.
+      - name: team
+        description: Team where the player played the most (joins to `teams.abbrev`).
+      - name: position
+        description: C, L, R or D.
+      - name: position_group
+        description: F (forwards) or D (defensemen).
+      - name: games_played
+        description: Games played, all teams.
+      - name: toi_minutes
+        description: Total ice time in minutes.
+      - name: goals
+        description: Goals.
+      - name: assists
+        description: Primary plus secondary assists.
+      - name: points
+        description: Goals plus assists.
+      - name: onice_xgf
+        description: On-ice expected goals for.
+      - name: onice_xga
+        description: On-ice expected goals against.
+      - name: xg_diff_per60
+        description: On-ice xG for minus xG against, per 60 minutes. Null with no ice time.
+      - name: game_score
+        description: MoneyPuck Game Score, season total.
+      - name: game_score_per_game
+        description: Game Score divided by games played.
+
+  - name: mart_goalie_season_stats
+    description: "One row per goalie per season (all situations). `gsax` = expected goals minus goals allowed. MoneyPuck has games played, not starts. Data from MoneyPuck.com."
+    config:
+      tags: [trade_block]
+    tests:
+      - dbt_utils_free_unique_combination:
+          arguments:
+            columns: [season, player_id]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: player_id
+        description: NHL player id.
+        tests: [not_null]
+      - name: player_name
+        description: Goalie name.
+      - name: team
+        description: Team where the goalie played the most.
+      - name: games_played
+        description: Games played, all teams.
+      - name: toi_minutes
+        description: Total ice time in minutes.
+      - name: shots_against
+        description: Shots on goal faced.
+      - name: goals_against
+        description: Goals allowed.
+      - name: xgoals_against
+        description: Expected goals on the shots faced.
+      - name: save_pct
+        description: 1 minus goals allowed over shots on goal; null with no shots.
+      - name: gsax
+        description: Goals saved above expected, expected goals minus goals allowed.
+      - name: gsax_per60
+        description: gsax per 60 minutes. Null with no ice time.
+
+  - name: mart_team_lines
+    description: "Forward lines and defense pairings per team, five-on-five, ranked by ice time. Data from MoneyPuck.com."
+    config:
+      tags: [trade_block]
+    tests:
+      - dbt_utils_free_unique_combination:
+          arguments:
+            columns: [season, team, line_type, line_rank]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: team
+        description: Team abbreviation.
+      - name: line_type
+        description: "`line` (forwards) or `pairing` (defensemen)."
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["line", "pairing"]
+      - name: line_name
+        description: The line's players as MoneyPuck writes it.
+      - name: games_played
+        description: Games played together.
+      - name: toi_minutes
+        description: Five-on-five minutes together.
+      - name: line_rank
+        description: 1 = the most-used line or pairing of the team.
+
+  - name: mart_player_headshots
+    description: One row per player per season from the landed NHL roster snapshots, with headshot URL and birth date.
+    config:
+      tags: [trade_block]
+    tests:
+      - dbt_utils_free_unique_combination:
+          arguments:
+            columns: [season, player_id]
+    columns:
+      - name: season
+        description: Season as an 8-digit integer.
+      - name: player_id
+        description: NHL player id.
+      - name: team
+        description: Team abbreviation of the roster the player is on.
+      - name: full_name
+        description: First and last name.
+      - name: position_code
+        description: C / L / R / D / G.
+      - name: headshot_url
+        description: Headshot image URL on assets.nhle.com.
+      - name: birth_date
+        description: Birth date; null if not sent.

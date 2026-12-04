@@ -66,6 +66,18 @@ class Lake:
     def moneypuck_teams_key(season: str) -> str:
         return f"moneypuck/teams/season={season}/teams.csv"
 
+    @staticmethod
+    def moneypuck_skaters_key(season: str) -> str:
+        return f"moneypuck/skaters/season={season}/skaters.csv"
+
+    @staticmethod
+    def moneypuck_goalies_key(season: str) -> str:
+        return f"moneypuck/goalies/season={season}/goalies.csv"
+
+    @staticmethod
+    def moneypuck_lines_key(season: str) -> str:
+        return f"moneypuck/lines/season={season}/lines.csv"
+
     def _path(self, key: str) -> str:
         return f"{self.root}/{key}"
 

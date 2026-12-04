@@ -139,6 +139,67 @@ class ModelSummary(Base):
     exported_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
 
+class TradeBlockPlayer(Base):
+    """One row per player for the Trade Block page, exported by the pipeline (export_trade_block): MoneyPuck season
+    stats and impact metrics, the NHL headshot, and the hand-kept contract (data/contracts.csv) when there is one."""
+    __tablename__ = "trade_block_players"
+
+    player_id = Column(Integer, primary_key=True)               # NHL player id
+    season = Column(Integer, nullable=True)                     # 20262027
+    player_name = Column(String(100), nullable=False)
+    team = Column(String(3), nullable=False, index=True)        # where he played most (contract team if no stats)
+    contract_team = Column(String(3), nullable=True)
+    position = Column(String(2), nullable=True)                 # C L R D G
+    position_group = Column(String(1), nullable=False)          # F, D or G
+    headshot_url = Column(String(300), nullable=True)           # assets.nhle.com
+    birth_date = Column(String(10), nullable=True)              # YYYY-MM-DD
+    games_played = Column(Integer, nullable=True)
+    toi_minutes = Column(Float, nullable=True)
+    goals = Column(Float, nullable=True)
+    assists = Column(Float, nullable=True)
+    points = Column(Float, nullable=True)
+    xg_diff_per60 = Column(Float, nullable=True)                # on-ice xGF - xGA per 60 (skaters)
+    game_score = Column(Float, nullable=True)                   # MoneyPuck Game Score, season total
+    game_score_per_game = Column(Float, nullable=True)
+    save_pct = Column(Float, nullable=True)                     # goalies
+    gsax = Column(Float, nullable=True)                         # goalies: xGoals - goals
+    gsax_per60 = Column(Float, nullable=True)
+    cap_hit = Column(Float, nullable=True)                      # dollars; null = no contract on file
+    contract_end_season = Column(Integer, nullable=True)
+    expiry_status = Column(String(3), nullable=True)            # UFA / RFA
+
+
+class TradeBlockLine(Base):
+    """A team's forward line or defense pairing by five-on-five ice time (line_rank 1 = most used)."""
+    __tablename__ = "trade_block_lines"
+
+    team = Column(String(3), primary_key=True)
+    line_type = Column(String(10), primary_key=True)            # line | pairing
+    line_rank = Column(Integer, primary_key=True)
+    player_ids = Column(Text, nullable=False)                   # JSON list of NHL ids (null where a name didn't match)
+    player_names = Column(Text, nullable=False)                 # JSON list of names, in line order
+    toi_minutes = Column(Float, nullable=True)
+    games_played = Column(Integer, nullable=True)
+
+
+class TradeBlockCap(Base):
+    """League cap ceiling per season (data/cap_ceiling.csv, hand-kept)."""
+    __tablename__ = "trade_block_caps"
+
+    season = Column(Integer, primary_key=True)
+    cap_ceiling = Column(Float, nullable=False)
+
+
+class TradeBlockMeta(Base):
+    """Always one row (id 1): which season the export covers and how many contracts were on file."""
+    __tablename__ = "trade_block_meta"
+
+    id = Column(Integer, primary_key=True)
+    season = Column(Integer, nullable=True)
+    contracts_loaded = Column(Integer, nullable=False, default=0)
+    exported_at = Column(DateTime, default=utcnow, onupdate=utcnow)
+
+
 class AccuracyStats(Base):
     """Aggregated accuracy statistics (for quick lookups)"""
     __tablename__ = "accuracy_stats"

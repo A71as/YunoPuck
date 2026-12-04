@@ -10,3 +10,66 @@ seeds:
         description: Full team name the app displays, e.g. "New Jersey Devils".
       - name: is_active
         description: False for franchise codes no longer in use (ATL, PHX, ARI).
+
+  - name: contracts
+    description: "Player contracts, KEPT BY HAND in `data/contracts.csv` (cap sites forbid scraping and there is no paid feed). One row per player's current contract; empty until someone fills it, and the Trade Block says so instead of inventing numbers."
+    config:
+      tags: [trade_block]
+      column_types:
+        player_id: bigint
+        player_name: varchar
+        team_abbrev: varchar
+        position: varchar
+        cap_hit: double
+        contract_end_season: integer
+        expiry_status: varchar
+        signed_season: integer
+        source_note: varchar
+    columns:
+      - name: player_id
+        description: NHL player id (the same id as in the roster snapshots and MoneyPuck files).
+        tests: [unique, not_null]
+      - name: player_name
+        description: Player name, for the person filling the file.
+      - name: team_abbrev
+        description: Team that holds the contract, NHL three-letter abbreviation (joins to `teams.abbrev`).
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('teams')
+                field: abbrev
+      - name: position
+        description: C, L, R, D or G.
+      - name: cap_hit
+        description: Average annual value in dollars, e.g. 8500000. Never negative.
+        tests: [not_null]
+      - name: contract_end_season
+        description: Last season of the contract as an 8-digit integer, e.g. 20262027.
+        tests: [not_null]
+      - name: expiry_status
+        description: UFA or RFA, the status when the contract ends.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["UFA", "RFA"]
+      - name: signed_season
+        description: Season the contract was signed, as an 8-digit integer (optional).
+      - name: source_note
+        description: Where the figure came from, so it can be checked (optional).
+
+  - name: cap_ceiling
+    description: "The league's salary cap ceiling per season, KEPT BY HAND in `data/cap_ceiling.csv` from the NHL's published figures. Empty until filled."
+    config:
+      tags: [trade_block]
+      column_types:
+        season: integer
+        cap_ceiling: double
+    columns:
+      - name: season
+        description: Season as an 8-digit integer, e.g. 20262027.
+        tests: [unique, not_null]
+      - name: cap_ceiling
+        description: Upper limit for team payroll in dollars.
+        tests: [not_null]

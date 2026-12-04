@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}YunoPuck · Trade Block{% endblock %}
+{% block description %}A team's lines, goalies and cap room, the players whose contracts are about to end, and a rough estimate of what each could add.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('css/trade_block.css') }}">{% endblock %}
+
+{% macro mug(url, name, size=48) -%}
+  {%- if url -%}
+    <img class="mug" src="{{ url }}" alt="Headshot of {{ name }}" width="{{ size }}" height="{{ size }}" loading="lazy" decoding="async">
+  {%- else -%}
+    <span class="mug mug-empty" role="img" aria-label="No headshot for {{ name }}"></span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro player_cell(url, name) -%}
+  <span class="who">{{ mug(url, name, 40) }}<span>{{ name }}</span></span>
+{%- endmacro %}
+
+{% block content %}
+<header class="page-head">
+  <div class="container">
+    <h1>Trade Block</h1>
+    <p class="lede">A team's lines, goalies and cap room, the players whose contracts are about to end, and a rough
+      estimate of what each could add. Two impact numbers, never blended: on-ice xG +/- per 60 and MoneyPuck's Game Score.</p>
+  </div>
+</header>
+
+<div class="container">
+  <form class="tb-controls" method="get" action="/trade-block">
+    <label for="tbTeam">Team</label>
+    <select id="tbTeam" name="team">
+      <option value="">Pick a team</option>
+      {% for abbrev, name in teams %}<option value="{{ abbrev }}"{% if abbrev == d.team %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select>
+    {% if d.pos != "ALL" %}<input type="hidden" name="pos" value="{{ d.pos }}">{% endif %}
+    <button class="btn btn-secondary" type="submit">Show team</button>
+  </form>
+
+  {% if not d.has_data %}
+  <div class="section"><div class="notice"><strong>No player data yet.</strong>
+    Lines, goalies and stats appear after the daily pipeline has loaded MoneyPuck's player files and the NHL rosters.</div></div>
+  {% endif %}
+
+  {% if d.team %}
+  <section class="section" aria-labelledby="lines-h">
+    <div class="section-head">
+      <h2 id="lines-h" class="h2-small">Forward lines</h2>
+      <p class="muted">{{ team_name }}, ranked by five-on-five ice time. {% if d.season_label %}Season {{ d.season_label }}.{% endif %}</p>
+    </div>
+    {% if d.forward_lines %}
+    <ol class="tb-lines">
+      {% for ln in d.forward_lines %}
+      <li class="tb-line">
+        <h3>Line {{ ln.rank }} <span class="muted">{{ ln.toi_minutes | thousands }} min</span></h3>
+        <ul>{% for m in ln.players %}<li>{{ mug(m.headshot_url, m.name) }}<span>{{ m.name }}</span></li>{% endfor %}</ul>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}<div class="notice">No forward lines for this team yet.</div>{% endif %}
+
+    <h2 id="pairs-h" class="h2-small">Defensive pairings</h2>
+    {% if d.pairings %}
+    <ol class="tb-lines" aria-labelledby="pairs-h">
+      {% for ln in d.pairings %}
+      <li class="tb-line">
+        <h3>Pairing {{ ln.rank }} <span class="muted">{{ ln.toi_minutes | thousands }} min</span></h3>
+        <ul>{% for m in ln.players %}<li>{{ mug(m.headshot_url, m.name) }}<span>{{ m.name }}</span></li>{% endfor %}</ul>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}<div class="notice">No defensive pairings for this team yet.</div>{% endif %}
+
+    <h2 id="goalies-h" class="h2-small">Goaltending</h2>
+    {% if d.goalies %}
+    <ul class="tb-lines tb-goalies" aria-labelledby="goalies-h">
+      {% for g in d.goalies %}
+      <li class="tb-line">
+        <h3>{{ "Starter" if loop.first else "Backup" }}</h3>
+        <div class="tb-goalie">{{ mug(g.headshot_url, g.name, 56) }}
+          <div><strong>{{ g.name }}</strong>
+            <dl class="tb-stats">
+              <div><dt>Games</dt><dd>{{ g.games_played | thousands }}</dd></div>
+              <div><dt>SV%</dt><dd>{{ g.save_pct | sv }}</dd></div>
+              <div><dt>GSAx</dt><dd>{{ g.gsax | signed(1) }}</dd></div>
+            </dl></div></div>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="muted tb-note">MoneyPuck lists games played, not starts. GSAx is goals saved above expected: expected goals on the shots faced minus goals allowed.</p>
+    {% else %}<div class="notice">No goalie stats for this team yet.</div>{% endif %}
+  </section>
+  {% else %}
+  <section class="section"><div class="notice"><strong>Pick a team</strong> to see its lines, goalies, cap room and the players who could fit.
+    Your team from the picker at the top is used by default.</div></section>
+  {% endif %}
+
+  <section class="section" aria-labelledby="cap-h">
+    <h2 id="cap-h" class="h2-small">Cap{% if d.team %}: {{ team_name }}{% endif %}</h2>
+    {% set cap = d.cap %}
+    {% if cap.state == "not_loaded" %}
+      <div class="notice"><strong>Cap data not loaded yet.</strong> Contracts are kept by hand (cap sites do not allow scraping):
+        fill <code>data/contracts.csv</code> and <code>data/cap_ceiling.csv</code> in the repository and the next daily run loads them.
+        Until then there are no cap numbers, free-agent list or fit estimates, and nothing here is guessed.</div>
+    {% elif cap.state == "pick_team" %}
+      <div class="notice">Pick a team to see its cap hit and cap space.</div>
+    {% else %}
+      <dl class="tb-cap">
+        <div><dt>Cap hit, {{ cap.season_label }}</dt><dd>{{ cap.cap_hit_total | money }}</dd></div>
+        <div><dt>Cap ceiling</dt><dd>{{ cap.ceiling | money }}</dd></div>
+        <div><dt>Cap space now</dt><dd>{{ cap.space | money }}</dd></div>
+        <div><dt>Committed, {{ cap.next_season_label }}</dt><dd>{{ cap.projected_commitments | money }}</dd></div>
+        <div><dt>Projected space, {{ cap.next_season_label }}</dt><dd>{{ cap.projected_space | money }}</dd></div>
+      </dl>
+      <p class="muted tb-note">Projected space is next season's ceiling minus the contracts that continue past {{ cap.season_label }}.
+        {% if cap.state == "no_ceiling" %}The cap ceiling for {{ cap.season_label }} is not loaded (<code>data/cap_ceiling.csv</code>), so cap space cannot be worked out.{% endif %}
+        {% if cap.state == "ok" and cap.projected_ceiling is none %}The {{ cap.next_season_label }} ceiling is not loaded, so projected space is blank.{% endif %}
+        {{ cap.contracts }} contract{{ "" if cap.contracts == 1 else "s" }} on file for this team.</p>
+    {% endif %}
+  </section>
+
+  <section class="section" id="free-agents" aria-labelledby="fa-h">
+    <div class="section-head">
+      <h2 id="fa-h" class="h2-small">Free agents and RFAs</h2>
+      <p class="muted">Players whose contracts end this season or in the next two, across the league.</p>
+    </div>
+    <nav class="tb-filter" aria-label="Filter by position">
+      {% for code, label in [("ALL", "All"), ("F", "Forwards"), ("D", "Defense"), ("G", "Goalies")] %}
+      <a class="pill" href="/trade-block?{% if d.team %}team={{ d.team }}&amp;{% endif %}pos={{ code }}#free-agents"{% if d.pos == code %} aria-current="true"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    {% if not d.cap_loaded %}
+      <div class="notice">Needs contract data. See "Cap data not loaded yet" above.</div>
+    {% elif not d.fa %}
+      <div class="notice">No players in this view have a contract ending within three seasons.</div>
+    {% else %}
+    <div class="table-scroll">
+      <table class="data-table tb-table">
+        <caption class="tb-sr">Players with contracts ending within three seasons, with season stats and both impact metrics</caption>
+        <thead><tr>
+          <th scope="col">Player</th><th scope="col">Pos</th><th scope="col" class="right">Age</th><th scope="col">Team</th>
+          <th scope="col">Expires</th><th scope="col" class="right">Cap hit</th><th scope="col" class="right">GP</th>
+          <th scope="col" class="right">G</th><th scope="col" class="right">A</th><th scope="col" class="right">P</th>
+          <th scope="col" class="right">On-ice xG +/- per 60</th><th scope="col" class="right">Game Score (per game)</th>
+          <th scope="col" class="right">Goalie SV% / GSAx</th>
+        </tr></thead>
+        <tbody>
+        {% for r in d.fa %}
+          <tr>
+            <th scope="row">{{ player_cell(r.headshot_url, r.name) }}</th>
+            <td>{{ r.position or "–" }}</td><td class="right">{{ r.age if r.age is not none else "–" }}</td>
+            <td>{{ r.team }}</td><td>{{ r.expiry or "–" }} {{ r.expiry_season_label }}</td>
+            <td class="right">{{ r.cap_hit | money }}</td><td class="right">{{ r.games_played | num(0) }}</td>
+            <td class="right">{{ r.goals | num(0) }}</td><td class="right">{{ r.assists | num(0) }}</td><td class="right">{{ r.points | num(0) }}</td>
+            <td class="right">{{ r.xg_diff_per60 | signed(2) }}</td>
+            <td class="right">{{ r.game_score | num(1) }}{% if r.game_score_per_game is not none %} ({{ r.game_score_per_game | num(2) }}){% endif %}</td>
+            <td class="right">{% if r.position_group == "G" %}{{ r.save_pct | sv }} / {{ r.gsax | signed(1) }}{% else %}–{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="section" id="fit" aria-labelledby="fit-h">
+    <div class="section-head">
+      <h2 id="fit-h" class="h2-small">Who could fit{% if d.team %}: {{ team_name }}{% endif %}</h2>
+      <p class="muted"><strong>Estimate, not a forecast.</strong> {{ d.fit.method }}</p>
+    </div>
+    {% set fit = d.fit %}
+    {% if fit.state == "pick_team" %}
+      <div class="notice">Pick a team to see which expiring players fit its cap space.</div>
+    {% elif fit.state == "cap_not_loaded" %}
+      <div class="notice"><strong>Cap data not loaded yet,</strong> so there is no cap space to fit players into.</div>
+    {% elif fit.state == "no_ceiling" %}
+      <div class="notice">The cap ceiling is not loaded, so cap space is unknown and no fit is shown.</div>
+    {% elif fit.state == "no_fit" %}
+      <div class="notice">No expiring player with enough games fits this team's cap space of {{ d.cap.space | money }}, or the team has no regular to compare against.</div>
+    {% else %}
+    <p class="muted">Candidates whose cap hit fits the {{ fit.space | money }} of cap space, best estimate first.</p>
+    <div class="table-scroll">
+      <table class="data-table tb-table">
+        <caption class="tb-sr">Estimated goal differential over a full season if the player took the place of the team's weakest regular at his position</caption>
+        <thead><tr>
+          <th scope="col">Player</th><th scope="col">Pos</th><th scope="col" class="right">Age</th><th scope="col">Team</th>
+          <th scope="col" class="right">Cap hit</th><th scope="col" class="right">Impact per 60</th>
+          <th scope="col">Would replace</th><th scope="col" class="right">Estimated goals per season</th>
+        </tr></thead>
+        <tbody>
+        {% for r in fit.rows %}
+          <tr>
+            <th scope="row">{{ player_cell(r.headshot_url, r.name) }}</th>
+            <td>{{ r.position or "–" }}</td><td class="right">{{ r.age if r.age is not none else "–" }}</td><td>{{ r.team }}</td>
+            <td class="right">{{ r.cap_hit | money }}</td>
+            <td class="right">{% if r.position_group == "G" %}{{ r.gsax_per60 | signed(2) }} GSAx{% else %}{{ r.xg_diff_per60 | signed(2) }} xG{% endif %}</td>
+            <td>{{ r.replaces }}</td><td class="right"><strong>{{ r.estimated_goal_diff | signed(1) }}</strong></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+  </section>
+
+  <p class="muted tb-note tb-sources">Player stats, lines and Game Score from <a href="https://moneypuck.com" rel="noopener">MoneyPuck.com</a>;
+    headshots and rosters from the NHL. Contracts and the cap ceiling are kept by hand. On-ice xG +/- per 60 is expected goals
+    for minus against while the player is on the ice, per 60 minutes. Small samples are noisy.</p>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  /* no ?team= yet: use the team picked with the site's picker (html[data-team]) */
+  (function () {
+    var q = new URLSearchParams(location.search), t = document.documentElement.dataset.team;
+    if (!q.has("team") && t) { q.set("team", t); location.replace(location.pathname + "?" + q.toString() + location.hash); }
+  })();
+</script>
+{% endblock %}

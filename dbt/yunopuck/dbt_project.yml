@@ -4,7 +4,8 @@ config-version: 2
 profile: yunopuck
 
 model-paths: ["models"]
-seed-paths: ["seeds"]
+# data/ at the repo root holds the hand-kept contracts and cap-ceiling CSVs (never scraped); they load as seeds.
+seed-paths: ["seeds", "../../data"]
 test-paths: ["tests"]
 macro-paths: ["macros"]
 target-path: "target"

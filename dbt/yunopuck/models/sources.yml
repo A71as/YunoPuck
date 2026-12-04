@@ -82,6 +82,109 @@ sources:
           - name: loaded_at
             description: When the object was loaded, UTC.
 
+      - name: nhl_rosters
+        description: One row per team roster snapshot landed from the NHL API (`nhl/roster/season=…/team=….json`); the snapshot is re-landed daily. Source of headshots and birth dates for the Trade Block.
+        columns:
+          - name: source_key
+            description: Lake object key the row was loaded from.
+            tests: [unique, not_null]
+          - name: season
+            description: Season as an 8-digit integer, e.g. 20262027.
+          - name: team
+            description: Team abbreviation of the snapshot.
+          - name: payload
+            description: The roster JSON exactly as received (`forwards`, `defensemen`, `goalies` lists).
+          - name: loaded_at
+            description: When this row was (re)loaded, UTC.
+
+      - name: moneypuck_skaters
+        description: MoneyPuck's season skaters file (data from MoneyPuck.com), one row per player, team and situation. Only the columns the pipeline uses are kept.
+        columns:
+          - name: source_key
+            description: Lake object key the row was loaded from.
+          - name: season
+            description: Season as an 8-digit integer (MoneyPuck's start year 2026 becomes 20262027).
+          - name: player_id
+            description: NHL player id.
+          - name: name
+            description: Player name as MoneyPuck writes it.
+          - name: team
+            description: Team abbreviation as MoneyPuck writes it.
+          - name: position
+            description: C, L, R or D.
+          - name: situation
+            description: "`all`, `5on5`, `5on4`, `4on5` or `other`."
+          - name: games_played
+            description: Games played in that situation's file rows (MoneyPuck `games_played`).
+          - name: icetime_seconds
+            description: Ice time in seconds (MoneyPuck `icetime`).
+          - name: game_score
+            description: MoneyPuck "Game Score" (a season total, designed by Dom Luszczyszyn).
+          - name: goals
+            description: Goals (`I_F_goals`).
+          - name: primary_assists
+            description: Primary assists (`I_F_primaryAssists`).
+          - name: secondary_assists
+            description: Secondary assists (`I_F_secondaryAssists`).
+          - name: onice_xgf
+            description: Expected goals for by the player's team while he is on the ice (`OnIce_F_xGoals`).
+          - name: onice_xga
+            description: Expected goals against while he is on the ice (`OnIce_A_xGoals`).
+          - name: loaded_at
+            description: When this row was (re)loaded, UTC.
+
+      - name: moneypuck_goalies
+        description: MoneyPuck's season goalies file (data from MoneyPuck.com), one row per goalie, team and situation.
+        columns:
+          - name: source_key
+            description: Lake object key the row was loaded from.
+          - name: season
+            description: Season as an 8-digit integer.
+          - name: player_id
+            description: NHL player id.
+          - name: name
+            description: Goalie name as MoneyPuck writes it.
+          - name: team
+            description: Team abbreviation as MoneyPuck writes it.
+          - name: situation
+            description: "`all`, `5on5`, `5on4`, `4on5` or `other`."
+          - name: games_played
+            description: Games played (MoneyPuck has no starts column).
+          - name: icetime_seconds
+            description: Ice time in seconds.
+          - name: xgoals
+            description: Expected goals on the shots the goalie faced.
+          - name: goals
+            description: Goals allowed.
+          - name: shots_on_goal
+            description: Shots on goal faced (`ongoal`).
+          - name: loaded_at
+            description: When this row was (re)loaded, UTC.
+
+      - name: moneypuck_lines
+        description: MoneyPuck's season lines file (data from MoneyPuck.com), one row per forward line or defense pairing, team and situation.
+        columns:
+          - name: source_key
+            description: Lake object key the row was loaded from.
+          - name: season
+            description: Season as an 8-digit integer.
+          - name: line_id
+            description: MoneyPuck's line id.
+          - name: name
+            description: The line's players as MoneyPuck writes it, e.g. "A - B - C".
+          - name: team
+            description: Team abbreviation.
+          - name: position
+            description: "`line` (three forwards) or `pairing` (two defensemen)."
+          - name: situation
+            description: "`5on5`, `5on4`, `4on5` or `other`."
+          - name: games_played
+            description: Games the line played together.
+          - name: icetime_seconds
+            description: Ice time together in seconds.
+          - name: loaded_at
+            description: When this row was (re)loaded, UTC.
+
   - name: outputs
     schema: marts
     description: Tables written by the Python steps of the pipeline (model scoring, forecasts, data-quality checks), declared here so they are documented with the dbt models.

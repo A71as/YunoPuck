@@ -70,6 +70,63 @@ create table if not exists raw.split_games (
     game_id      bigint primary key,
     loaded_at    timestamp not null
 );
+
+-- Trade Block sources (T5.x): NHL roster snapshots and MoneyPuck's season player files, one lake file each.
+-- A reloaded file replaces its own rows (delete by source_key, insert), so loads are idempotent.
+create table if not exists raw.nhl_rosters (
+    source_key   varchar primary key,
+    season       integer not null,
+    team         varchar not null,
+    payload      json not null,
+    loaded_at    timestamp not null
+);
+
+create table if not exists raw.moneypuck_skaters (
+    source_key        varchar not null,
+    season            integer not null,
+    player_id         bigint not null,
+    name              varchar,
+    team              varchar,
+    position          varchar,
+    situation         varchar not null,
+    games_played      integer,
+    icetime_seconds   double,
+    game_score        double,
+    goals             double,
+    primary_assists   double,
+    secondary_assists double,
+    onice_xgf         double,
+    onice_xga         double,
+    loaded_at         timestamp not null
+);
+
+create table if not exists raw.moneypuck_goalies (
+    source_key        varchar not null,
+    season            integer not null,
+    player_id         bigint not null,
+    name              varchar,
+    team              varchar,
+    situation         varchar not null,
+    games_played      integer,
+    icetime_seconds   double,
+    xgoals            double,
+    goals             double,
+    shots_on_goal     double,
+    loaded_at         timestamp not null
+);
+
+create table if not exists raw.moneypuck_lines (
+    source_key        varchar not null,
+    season            integer not null,
+    line_id           varchar,
+    name              varchar not null,
+    team              varchar not null,
+    position          varchar not null,
+    situation         varchar not null,
+    games_played      integer,
+    icetime_seconds   double,
+    loaded_at         timestamp not null
+);
 """
 
 # The games of one batch (split_batch.game_id) whose plays and roster spots are replaced together.
@@ -99,6 +156,34 @@ select cast(j->>'$.id' as bigint), cast(j->>'$.season' as integer), cast(j->>'$.
 from (select filename, cast(content as json) as j from read_text($uris)) r
 join batch_files b on b.uri = r.filename
 """
+
+
+# MoneyPuck names a season by its start year in the file (2026); the warehouse uses 20262027 everywhere.
+_MP_SEASON = "cast(try_cast(r.season as integer) * 10001 + 1 as integer)"
+
+# table -> (lake prefix, insert ... select over read_csv(all_varchar); $key is the source_key). Only the columns
+# the pipeline uses are kept; the validators in moneypuck.py guarantee they exist.
+PLAYER_FILE_LOADS = {
+    "moneypuck_skaters": ("moneypuck/skaters/", f"""
+        insert into raw.moneypuck_skaters
+        select $key, {_MP_SEASON}, try_cast(playerId as bigint), name, team, position, situation,
+               try_cast(games_played as integer), try_cast(icetime as double), try_cast(gameScore as double),
+               try_cast(I_F_goals as double), try_cast(I_F_primaryAssists as double),
+               try_cast(I_F_secondaryAssists as double), try_cast(OnIce_F_xGoals as double),
+               try_cast(OnIce_A_xGoals as double), now()
+        from read_csv($uri, header = true, all_varchar = true, hive_partitioning = false) as r"""),
+    "moneypuck_goalies": ("moneypuck/goalies/", f"""
+        insert into raw.moneypuck_goalies
+        select $key, {_MP_SEASON}, try_cast(playerId as bigint), name, team, situation,
+               try_cast(games_played as integer), try_cast(icetime as double), try_cast(xGoals as double),
+               try_cast(goals as double), try_cast(ongoal as double), now()
+        from read_csv($uri, header = true, all_varchar = true, hive_partitioning = false) as r"""),
+    "moneypuck_lines": ("moneypuck/lines/", f"""
+        insert into raw.moneypuck_lines
+        select $key, {_MP_SEASON}, lineId, name, team, position, situation,
+               try_cast(games_played as integer), try_cast(icetime as double), now()
+        from read_csv($uri, header = true, all_varchar = true, hive_partitioning = false) as r"""),
+}
 
 
 def tune(con: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
@@ -183,6 +268,41 @@ class Warehouse:
         loaded, skipped = len(changed), len(keys) - len(changed)
         logger.info("Loaded play-by-play", extra={"loaded": loaded, "skipped": skipped})
         self.split_lists(batch_size=batch_size)
+        return {"loaded": loaded, "skipped": skipped}
+
+    def load_trade_block_sources(self) -> Dict[str, int]:
+        """Load the landed NHL roster snapshots and MoneyPuck skaters/goalies/lines files into their raw tables.
+        A file is loaded when its fingerprint differs from the manifest's; its old rows are replaced in one
+        transaction. Safe to re-run; an empty lake loads nothing."""
+        manifest = dict(self.query("select source_key, fingerprint from raw.load_manifest"))
+        loaded = skipped = 0
+        todo = [(table, key) for table, (prefix, _) in PLAYER_FILE_LOADS.items() for key in self.lake.list(prefix)]
+        todo += [("nhl_rosters", key) for key in self.lake.list("nhl/roster/")]
+        for table, key in todo:
+            fingerprint = self.lake.fingerprint(key)
+            if manifest.get(key) == fingerprint:
+                skipped += 1
+                continue
+            self.con.execute("begin")
+            try:
+                if table == "nhl_rosters":
+                    parts = dict(p.split("=", 1) for p in key.split("/") if "=" in p)
+                    self.con.execute("delete from raw.nhl_rosters where source_key = ?", [key])
+                    self.con.execute("insert into raw.nhl_rosters values (?, ?, ?, ?, now())",
+                                     [key, int(parts["season"]), parts["team"].removesuffix(".json"),
+                                      self.lake.get_text(key)])
+                else:
+                    self.con.execute(f"delete from raw.{table} where source_key = ?", [key])
+                    self.con.execute(PLAYER_FILE_LOADS[table][1], {"key": key, "uri": self.lake.uri(key)})
+                rows = self.con.execute(f"select count(*) from raw.{table} where source_key = ?", [key]).fetchone()[0]
+                self.con.execute("insert or replace into raw.load_manifest values (?, ?, ?, now())",
+                                 [key, fingerprint, rows])
+                self.con.execute("commit")
+            except Exception:
+                self.con.execute("rollback")
+                raise
+            loaded += 1
+        logger.info("Loaded Trade Block sources", extra={"loaded": loaded, "skipped": skipped})
         return {"loaded": loaded, "skipped": skipped}
 
     def split_lists(self, batch_size: int = 500) -> int:
