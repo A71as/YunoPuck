@@ -41,7 +41,7 @@ pushes `puckiq-pipeline` to GitHub. That does **not** deploy anything: the old d
 - [ ] Create an AWS account at aws.amazon.com, or sign in.
 - [ ] Turn on MFA for the root user (top right menu → Security credentials → Assign MFA device).
 - [ ] Set a budget alarm: Billing → Budgets → Create budget → "Zero spend" or a $5 monthly budget, alert to your email.
-- [ ] Use region **US East (N. Virginia), us-east-1** throughout (top right of the console).
+- [ ] Use region **US East (Ohio), us-east-2** throughout (top right of the console). It is your AWS project's Region, and a new-experience project only allows resources there.
 
 ### 2b. The bucket
 S3 → Create bucket:
@@ -83,7 +83,7 @@ cd C:\Users\Atlas\Coding\SkateIQ
 ```
 
 ```powershell
-$env:PYTHONPATH = "src;."; $env:AWS_REGION = "us-east-1"; $env:AWS_ACCESS_KEY_ID = Read-Host "Access key ID"
+$env:PYTHONPATH = "src;."; $env:AWS_REGION = "us-east-2"; $env:AWS_ACCESS_KEY_ID = Read-Host "Access key ID"
 ```
 
 ```powershell
@@ -123,7 +123,7 @@ Get-Content $HOME\.ssh\id_ed25519.pub
 
 ### 4b. Create the droplet
 Create a Digital Ocean account (digitalocean.com), then Create → Droplets:
-- [ ] **Region:** New York (close to the NHL API and us-east-1).
+- [ ] **Region:** New York (close to the NHL API and us-east-2).
 - [ ] **Image:** Ubuntu **24.04 (LTS) x64**.
 - [ ] **Size:** Basic → Regular → **2 vCPU / 4 GB** at minimum (the setup script adds 4 GB of swap). **8 GB** is safer
       for the warehouse build and the xG scoring.
@@ -177,7 +177,7 @@ Set these lines (`Ctrl+O`, Enter to save, `Ctrl+X` to exit):
 | `PUCKIQ_LAKE_URL=` | `s3://BUCKET/PREFIX` |
 | `AWS_ACCESS_KEY_ID=` | the pipeline user's access key ID |
 | `AWS_SECRET_ACCESS_KEY=` | its secret |
-| `AWS_REGION=` | `us-east-1` |
+| `AWS_REGION=` | `us-east-2` |
 | `DISCORD_WEBHOOK_URL=` | optional: a Discord channel webhook for failure alerts (Channel → Edit → Integrations → Webhooks) |
 
 Leave the generated ones alone (`PUCKIQ_DB_PASSWORD`, `AIRFLOW_*`, `JWT_SECRET_KEY`).

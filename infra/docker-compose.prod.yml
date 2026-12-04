@@ -30,7 +30,7 @@ x-airflow-common: &airflow-common
     PUCKIQ_S3_ENDPOINT: ""
     AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?set it in .env}
     AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set it in .env}
-    AWS_REGION: ${AWS_REGION:-us-east-1}
+    AWS_REGION: ${AWS_REGION:-us-east-2}
     # Everything the pipeline writes lives in the puckiq_data volume; the repo is mounted read-only.
     PUCKIQ_WAREHOUSE: /opt/puckiq-data/warehouse/puckiq.duckdb
     PUCKIQ_ARTIFACTS: /opt/puckiq-data/artifacts
@@ -96,7 +96,7 @@ services:
       PUCKIQ_LAKE_URL: ${PUCKIQ_LAKE_URL:?set it in .env (s3://bucket/prefix)}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?set it in .env}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?set it in .env}
-      AWS_REGION: ${AWS_REGION:-us-east-1}
+      AWS_REGION: ${AWS_REGION:-us-east-2}
     restart: "no"
 
   airflow-db:
