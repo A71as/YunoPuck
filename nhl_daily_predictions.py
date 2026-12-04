@@ -551,7 +551,7 @@ def explain_prediction(home_team: str, away_team: str, home_prob: int, features:
                        context: Optional[Dict[str, Any]] = None) -> str:
     """Why this pick: a lead sentence and a few labeled bullets (see pick_explanation). The win probability is
     already on the card, so it is not repeated here."""
-    text = explain_pick(home_team, away_team, features, context)
+    text = explain_pick(home_team, away_team, features, context, home_prob=home_prob)
     if text:
         return text
     pick, chance = (home_team, home_prob) if home_prob >= 50 else (away_team, 100 - home_prob)

@@ -60,11 +60,18 @@ def test_no_model_citation_and_no_win_probability_line():
 
 
 def test_a_negative_impact_names_the_away_team_as_the_edge():
+    """Changed with the user's fix (lead must support the pick): the away goalie edge is still named, as
+    "Working against" under a home pick, and leads when the away team is the pick."""
+    from nhl_daily_predictions import explain_prediction
     ctx = copy.deepcopy(CONTEXT)
     ctx["impact"] = {"goalie": -0.4, "rest": 0.1, "form": 0.0, "xg": 0.0, "elo": 0.0, "lineup": 0.0}
     ctx["home"]["goalie"], ctx["away"]["goalie"] = ({"name": "Vladar", "sv_pct": 0.898, "starts": 15},
                                                      {"name": "Skinner", "sv_pct": 0.925, "starts": 15})
-    assert lines(explain(context=ctx))[0].startswith("Calgary")
+    home_pick = lines(explain(context=ctx))
+    assert home_pick[0].startswith("Edmonton")
+    assert any(ln.startswith("- **Working against:** Goaltending favors Calgary") for ln in home_pick)
+    away_pick = lines(explain_prediction(HOME, AWAY, 40, FEATURES, ctx))
+    assert away_pick[0].startswith("Calgary")
 
 
 def test_missing_facts_are_left_out_not_invented():
@@ -118,3 +125,25 @@ def test_context_is_served_through_the_export_and_the_api(warehouse, app_db):   
     assert "SV%" in data["analysis_text"] and "metrics.md" not in data["analysis_text"]
     pick = TestClient(app.app).get("/api/picks/2026-12-03").json()["picks"][0]
     assert "SV%" in pick["analysis"]
+
+
+def test_lead_supports_the_pick_and_opposing_factors_are_labeled():
+    """The preview showed "San Jose has the edge in goal" as the lead of an Islanders pick. The lead is the
+    strongest reason FOR the pick; a factor favoring the other team is shown as "Working against"."""
+    from nhl_daily_predictions import explain_prediction
+    ctx = copy.deepcopy(CONTEXT)
+    ctx["impact"] = {"goalie": 0.30, "form": 0.12, "xg": 0.08, "rest": 0.20, "elo": 0.05, "lineup": 0.0}
+    out = lines(explain_prediction(HOME, AWAY, 38, FEATURES, ctx))          # the model picks Calgary (away) at 62%
+    assert out[0].startswith("Calgary") or "Calgary" in out[0].split(":")[0], out[0]
+    against = [ln for ln in out if ln.startswith("- **Working against:**")]
+    assert against and "Edmonton" in against[0]
+    assert len([ln for ln in out if ln.startswith("- ")]) <= 3
+
+
+def test_possessive_of_a_plural_team_name():
+    from pick_explanation import possessive
+    assert possessive("Islanders") == "Islanders'" and possessive("Edmonton") == "Edmonton's"
+    from nhl_daily_predictions import explain_prediction
+    ctx = copy.deepcopy(CONTEXT)
+    out = explain_prediction("New York Islanders", "San Jose Sharks", 57, FEATURES, ctx)
+    assert "'s'" not in out and "Islanders's" not in out

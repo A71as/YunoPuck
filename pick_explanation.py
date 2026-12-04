@@ -27,6 +27,11 @@ def place_name(team: str) -> str:
     return head or tail
 
 
+def possessive(name: str) -> str:
+    """'Edmonton' -> "Edmonton's"; 'Islanders' -> "Islanders'"."""
+    return f"{name}'" if name.endswith("s") else f"{name}'s"
+
+
 def _sign(x: float, tol: float = 1e-9) -> int:
     return 1 if x > tol else -1 if x < -tol else 0
 
@@ -146,7 +151,7 @@ def _h2h(g: _Game, ctx: dict, features: dict) -> Optional[Factor]:
              ("last_season", "last season")) for s in [h2h.get(key)] if s]
     if not parts:
         return None
-    text = f"{g.name[1]}'s record vs {g.name[-1]}: {', '.join(parts)}"
+    text = f"{possessive(g.name[1])} record vs {g.name[-1]}: {', '.join(parts)}"
     return 0, "", "Head-to-head", text
 
 
@@ -155,8 +160,11 @@ FACTORS: Dict[str, Callable[[_Game, dict, dict], Optional[Factor]]] = {
 
 
 def explain_pick(home_team: str, away_team: str, features: Optional[Dict[str, Any]],
-                 context: Optional[Dict[str, Any]] = None) -> str:
-    """Lead sentence plus up to three '- **Label:** text' bullets, one per line."""
+                 context: Optional[Dict[str, Any]] = None, home_prob: Optional[float] = None) -> str:
+    """Lead sentence plus up to three '- **Label:** text' bullets, one per line.
+
+    With ``home_prob`` (0-100) the lead is the strongest factor for the picked team, and the strongest factor for
+    the other team, if any, is shown last as "Working against", so the text never argues against its own pick."""
     features, ctx = features or {}, context or {}
     impact = ctx.get("impact") or {}
     game = _Game(home_team, away_team)
@@ -173,8 +181,29 @@ def explain_pick(home_team: str, away_team: str, features: Optional[Dict[str, An
     ranked.sort(key=lambda r: (r[0], r[1]), reverse=True)
     if not ranked:
         return ""
+    if home_prob is not None:
+        return _for_pick(game, ranked, 1 if home_prob >= 50 else -1, max(home_prob, 100 - home_prob))
     lead = next((r for r in ranked if r[3][1]), ranked[0])
     rest = [r for r in ranked if r is not lead][:MAX_BULLETS]
     lines = [lead[3][1] or f"{lead[3][2]}: {lead[3][3]}."]
     lines += [f"- **{r[3][2]}:** {r[3][3]}" for r in rest]
+    return "\n".join(lines)
+
+
+def _for_pick(game: _Game, ranked: list, picked: int, chance: float) -> str:
+    support = [r for r in ranked if r[3][0] == picked]
+    against = [r for r in ranked if r[3][0] == -picked]
+    neutral = [r for r in ranked if r[3][0] == 0]
+    lead = next((r for r in support if r[3][1]), None)
+    if lead is not None:
+        lines = [lead[3][1]]
+        support = [r for r in support if r is not lead]
+    else:
+        lines = [f"{game.name[picked]} is the pick at {chance:.0f}%, even though the factors below lean the other way."]
+    room = MAX_BULLETS - (1 if against else 0)
+    shown = (support + neutral)[:room]
+    lines += [f"- **{r[3][2]}:** {r[3][3]}" for r in shown]
+    if against:
+        r = against[0]
+        lines.append(f"- **Working against:** {r[3][2]} favors {game.name[-picked]}: {r[3][3]}")
     return "\n".join(lines)
