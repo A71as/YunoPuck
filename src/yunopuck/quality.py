@@ -8,6 +8,7 @@ fails and ``DISCORD_WEBHOOK_URL`` is set, posts a summary to Discord. Exit
 code 1 when any check fails, so an orchestrator marks the task failed.
 """
 import argparse
+import json
 import logging
 import os
 import sys
@@ -37,6 +38,7 @@ MISSING_COORDS_WARN, MISSING_COORDS_FAIL = 0.02, 0.10
 # Shot coordinates exist from 2009-10 on (D18); earlier seasons are not held to this check.
 XG_FIRST_SEASON = 20092010
 RECENT_GAMES = 300      # the coordinate check reads at most this many of the newest games (about two weeks of play)
+SHOT_TYPES = ("goal", "shot-on-goal", "missed-shot")   # unblocked attempts
 
 
 class CheckResult(NamedTuple):
@@ -83,22 +85,28 @@ def run_checks(con: duckdb.DuckDBPyConnection, now: Optional[datetime] = None) -
     new = sorted({key for _, k in keys for key in k} - set(KNOWN_KEYS))
     results.append(CheckResult("schema_new_keys", "warn" if new else "pass", len(new), "0", ", ".join(new)))
 
-    # Only the newest games of the latest load: this check watches incoming data; history is settled by D18. The
-    # games are picked BEFORE any play is unnested: a full rebuild loads every game at once, and unnesting all of
-    # them ran DuckDB out of its 2 GB on the server.
-    total, no_coords = q(f"""
-        with recent as (
-            select payload from raw.play_by_play
-            where season >= {XG_FIRST_SEASON}
-              and loaded_at >= (select max(loaded_at) from raw.play_by_play) - interval 1 day
-            order by game_date desc, game_id desc
-            limit {int(RECENT_GAMES)}
-        )
-        select count(*), count(*) filter (where (play->'$.details.xCoord') is null or (play->'$.details.yCoord') is null)
-        from recent, unnest(cast(payload->'$.plays' as json[])) as p(play)
-        where play->>'$.typeDescKey' in ('goal', 'shot-on-goal', 'missed-shot')
-          and coalesce(play->>'$.periodDescriptor.periodType', '') <> 'SO'
-    """)[0]
+    # Only the newest games of the latest load: this check watches incoming data; history is settled by D18. A full
+    # rebuild loads every game at once, so the newest game ids are picked first from the small columns. Each game's
+    # payload is then fetched as text and its plays counted in Python: sorting rows that carry every payload, and
+    # unnesting plays in DuckDB (even one game at a time), ran DuckDB out of its 2 GB on the server.
+    recent = [gid for (gid,) in q(f"""
+        select game_id from raw.play_by_play
+        where season >= {XG_FIRST_SEASON}
+          and loaded_at >= (select max(loaded_at) from raw.play_by_play) - interval 1 day
+        order by game_date desc, game_id desc
+        limit {int(RECENT_GAMES)}
+    """)]
+    total = no_coords = 0
+    for gid in recent:
+        (raw,) = con.execute("select payload::varchar from raw.play_by_play where game_id = ?", [gid]).fetchone()
+        for play in (json.loads(raw) or {}).get("plays") or []:
+            if play.get("typeDescKey") not in SHOT_TYPES:
+                continue
+            if (play.get("periodDescriptor") or {}).get("periodType") == "SO":
+                continue
+            details = play.get("details") or {}
+            total += 1
+            no_coords += details.get("xCoord") is None or details.get("yCoord") is None
     share = no_coords / total if total else 0.0
     results.append(CheckResult("shot_missing_coordinates", _grade(share, MISSING_COORDS_WARN, MISSING_COORDS_FAIL),
                                round(share, 4), f"warn>{MISSING_COORDS_WARN:.0%} fail>{MISSING_COORDS_FAIL:.0%}",
