@@ -252,6 +252,13 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-04 · First boot on EC2 failed at dbt: the root-only .env (fixed in code)
+
+- First boot rebuilt the warehouse from S3 (`loaded 24880, skipped 0`), then `dbt build` failed: `PermissionError: [Errno 13] Permission denied: '/opt/yunopuck/.env'`.
+- Cause: dbt's CLI runs `load_dotenv(find_dotenv(usecwd=True))` on import and finds the server's `.env` (root, mode 600) in the mounted repo; the Airflow containers run as uid 50000. Our `database.py`, `config.py`, `auth.py`, `nhl_daily_predictions.py` and `migrate_live_scores.py` call `load_dotenv()` too, and the next steps (restore, export) import `database`.
+- Fix, test-first: `pipeline.dbt_build` runs dbt from an empty temp folder (the real-dbt tests in `tests/test_dbt.py` still pass); a new `local_env.load_local_env()` skips a `.env` the process can't read. Compose already passes every value the containers need, so nothing is lost.
+- Evidence: `pytest` → 529 passed, 1 skipped.
+
 ### 2026-12-04 · Site: logo still said PUCKIQ; design audit with the skills from the imported tweets (done)
 
 User: "site still shows PuckIQ instead of yunopuck, audit the site aesthetic as well".

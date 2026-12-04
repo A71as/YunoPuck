@@ -4,9 +4,9 @@ Centralized configuration with validation and environment support
 """
 from typing import Optional
 from pydantic import BaseSettings, validator, Field
-from dotenv import load_dotenv
+from local_env import load_local_env
 
-load_dotenv()
+load_local_env()
 
 
 class Settings(BaseSettings):

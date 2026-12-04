@@ -12,11 +12,11 @@ from sqlalchemy.orm import Session
 import logging
 import os
 import secrets
-from dotenv import load_dotenv
+from local_env import load_local_env
 
 from database import get_db, User
 
-load_dotenv()
+load_local_env()
 logger = logging.getLogger(__name__)
 
 # Example values that appear in this repo's docs and compose files. Anything

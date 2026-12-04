@@ -14,7 +14,7 @@ from logging_config import setup_logging
 from nhl_rosters import RosterService, default_rosters
 import site_pages
 from teams import canonical_name, game_date_str, team_abbrev
-from dotenv import load_dotenv
+from local_env import load_local_env
 import hashlib
 import asyncio
 import logging
@@ -43,7 +43,7 @@ from auth import (
 )
 
 # Load environment variables
-load_dotenv()
+load_local_env()
 
 # Structured logging: one JSON object per line (LOG_FORMAT=text for colored console output)
 setup_logging(log_level=os.getenv("LOG_LEVEL", "INFO"))

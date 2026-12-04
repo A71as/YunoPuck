@@ -14,6 +14,7 @@ WSL under Airflow, and later on a server:
 import logging
 import os
 import subprocess
+import tempfile
 from datetime import date
 from pathlib import Path
 from typing import Callable, Dict, Optional
@@ -108,8 +109,12 @@ def dbt_build(run: Callable = subprocess.run, dbt: Optional[str] = None, project
     """`dbt build` (models + tests) against the warehouse; raises if any model or test fails."""
     project_dir = project_dir or str(REPO / "dbt" / "yunopuck")
     env = dict(os.environ, YUNOPUCK_WAREHOUSE=warehouse or warehouse_path())
-    run([dbt or os.getenv("YUNOPUCK_DBT", "dbt"), "build", "--project-dir", project_dir, "--profiles-dir", project_dir],
-        env=env, check=True, cwd=project_dir)
+    # Run from an empty temp folder: dbt's CLI loads the first .env it finds walking up from the working directory,
+    # and from the repo that is the server's root-only secrets file. dbt needs nothing from it (paths are absolute
+    # or relative to the project), and on the server the airflow user can't read it.
+    with tempfile.TemporaryDirectory(prefix="dbt-") as cwd:
+        run([dbt or os.getenv("YUNOPUCK_DBT", "dbt"), "build", "--project-dir", project_dir,
+             "--profiles-dir", project_dir], env=env, check=True, cwd=cwd)
 
 
 def quality(warehouse: Optional[str] = None, webhook: Optional[str] = None, post: Callable = requests.post) -> list:

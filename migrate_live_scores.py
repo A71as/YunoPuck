@@ -5,9 +5,9 @@ Adds is_locked, game_status, live_home_score, live_away_score fields to predicti
 """
 import os
 from sqlalchemy import create_engine, text
-from dotenv import load_dotenv
+from local_env import load_local_env
 
-load_dotenv()
+load_local_env()
 
 # Database URL
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./skateiq.db")

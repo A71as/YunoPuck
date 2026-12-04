@@ -7,9 +7,9 @@ from sqlalchemy.orm import declarative_base, sessionmaker, relationship
 from datetime import datetime, timezone
 import logging
 import os
-from dotenv import load_dotenv
+from local_env import load_local_env
 
-load_dotenv()
+load_local_env()
 
 logger = logging.getLogger(__name__)
 

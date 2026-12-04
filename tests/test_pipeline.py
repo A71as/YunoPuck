@@ -131,3 +131,21 @@ def test_failure_callback_without_webhook_does_nothing():
     from yunopuck.pipeline import notify_failure
     assert notify_failure({"dag": SimpleNamespace(dag_id="d"), "task_instance": SimpleNamespace(task_id="t")},
                           webhook=None, post=lambda *a, **k: pytest.fail("should not post")) is False
+
+
+def test_dbt_build_runs_outside_the_repo_so_dbt_never_reads_the_env_file():
+    """dbt's CLI calls load_dotenv(find_dotenv(usecwd=True)) on import: it walks up from the working directory and
+    loads the first .env it finds. Run from the repo, that is the server's secrets file (root-only, mode 600), which
+    the airflow user can't read: first boot failed with PermissionError on /opt/yunopuck/.env (2026-12-04)."""
+    from pathlib import Path
+    from yunopuck.pipeline import REPO, dbt_build
+    seen = {}
+
+    def run(cmd, env, check, cwd):
+        seen["cwd"] = Path(cwd).resolve()
+        return subprocess.CompletedProcess(cmd, 0)
+
+    dbt_build(run=run, dbt="dbt", project_dir=str(REPO / "dbt" / "yunopuck"), warehouse="/data/wh.duckdb")
+    cwd = seen["cwd"]
+    assert REPO.resolve() not in (cwd, *cwd.parents)
+    assert not any((d / ".env").exists() for d in (cwd, *cwd.parents))
