@@ -46,6 +46,11 @@ class CheckResult(NamedTuple):
     detail: str = ""
 
 
+# Every check run_checks makes, in order (the site counts them; tests/test_site_summary.py keeps this in step).
+CHECK_NAMES = ("raw_freshness", "duplicate_games", "games_without_plays", "schema_required_keys", "schema_new_keys",
+               "shot_missing_coordinates")
+
+
 def _grade(value: float, warn: float, fail: float) -> str:
     return "fail" if value > fail else "warn" if value > warn else "pass"
 

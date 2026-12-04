@@ -66,6 +66,22 @@ def _forward_test(con: duckdb.DuckDBPyConnection) -> dict:
     }
 
 
+def _dbt_test_count() -> Optional[int]:
+    """Tests in dbt's manifest (written by every dbt build), or None before the first build."""
+    target = Path(os.getenv("DBT_TARGET_PATH") or Path(__file__).resolve().parents[2] / "dbt" / "yunopuck" / "target")
+    try:
+        nodes = json.loads((target / "manifest.json").read_text(encoding="utf-8"))["nodes"]
+    except (OSError, ValueError, KeyError):
+        return None
+    return sum(1 for n in nodes.values() if n.get("resource_type") == "test")
+
+
+def _checks() -> dict:
+    from yunopuck.quality import CHECK_NAMES
+    dbt_tests = _dbt_test_count()
+    return {"quality": len(CHECK_NAMES), "dbt_tests": dbt_tests, "total": len(CHECK_NAMES) + (dbt_tests or 0)}
+
+
 def build_summary(con: duckdb.DuckDBPyConnection, artifacts) -> dict:
     artifacts = Path(artifacts)
     base = collect(con, artifacts, None)
@@ -83,6 +99,7 @@ def build_summary(con: duckdb.DuckDBPyConnection, artifacts) -> dict:
                  "first_season": min(seasons) if seasons else None,
                  "last_season": max(seasons) if seasons else None},
         "quality": [{"check": r[0], "status": r[1]} for r in base["dq"]],
+        "checks": _checks(),
         "xg": xg,
         "winprob": _latest_model(artifacts, "winprob"),
         "forward_test": forward,

@@ -255,3 +255,13 @@ def test_our_css_and_js_urls_change_when_the_file_changes(client, path):
         rel, _, version = url.partition("?v=")
         expected = hashlib.sha256((REPO / rel.lstrip("/")).read_bytes()).hexdigest()[:10]
         assert version == expected, url
+
+
+def test_copy_fixes_from_the_site_review():
+    """Confidence heading in title case; the trust line has no pipeline or alert talk and no typed-in count."""
+    record = (REPO / "templates" / "record.html").read_text(encoding="utf-8")
+    how = (REPO / "templates" / "how.html").read_text(encoding="utf-8")
+    assert "When the model is surer" not in record and "Performance by Confidence Level" in record
+    assert "37" not in how, "check counts come from the pipeline summary, not typed in"
+    assert "Data validated through {{ checks.total }} automated checks daily." in how
+    assert "pipeline stops and alerts" not in how

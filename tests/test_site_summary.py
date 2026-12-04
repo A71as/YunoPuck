@@ -166,3 +166,28 @@ def test_pipeline_step_also_serves_the_summary_in_the_app_database(warehouse, ar
     assert len(rows) == 1
     assert json.loads(rows[0].payload)["xg"]["log_loss"] == XG["log_loss"]
     assert (tmp_path / "model_summary.json").exists()          # the file stays as a fallback
+
+
+def test_check_count_comes_from_the_pipeline_even_before_a_quality_run(warehouse, artifacts, tmp_path, monkeypatch):
+    """The live page said "0 automated checks": it counted rows of the last quality run, and the server's
+    warehouse had none yet. The count is the checks the pipeline defines plus the dbt tests it builds."""
+    from yunopuck.quality import CHECK_NAMES
+    from yunopuck.site_summary import build_summary
+    target = tmp_path / "dbt_target"
+    target.mkdir()
+    nodes = {f"test.yunopuck.t{i}": {"resource_type": "test"} for i in range(40)}
+    nodes["model.yunopuck.m"] = {"resource_type": "model"}
+    (target / "manifest.json").write_text(json.dumps({"nodes": nodes}))
+    monkeypatch.setenv("DBT_TARGET_PATH", str(target))
+    con = duckdb.connect(warehouse)
+    checks = build_summary(con, artifacts)["checks"]
+    con.close()
+    assert checks == {"quality": len(CHECK_NAMES), "dbt_tests": 40, "total": len(CHECK_NAMES) + 40}
+
+
+def test_quality_check_names_match_what_the_run_checks():
+    import inspect
+    from yunopuck import quality
+    source = inspect.getsource(quality.run_checks)
+    assert quality.CHECK_NAMES and all(f'"{name}"' in source for name in quality.CHECK_NAMES)
+    assert source.count("CheckResult(") == len(quality.CHECK_NAMES)

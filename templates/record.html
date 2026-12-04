@@ -62,7 +62,7 @@
         <td class="right">{{ m.games | thousands }}{% if m.small %} (not charted){% endif %}</td><td class="right">{{ m.accuracy | pct }}</td></tr>{% endfor %}{% endcall %}
     </div>
     <div class="chart-card">
-      <h2 class="chart-title">When the model is surer</h2>
+      <h2 class="chart-title">Performance by Confidence Level</h2>
       <div class="chart-container"><canvas id="calibrationChart" role="img"
         aria-label="For each band of the picked team's win chance, how often the pick actually won; the table below has the numbers."></canvas></div>
       <p class="chart-note">Picks grouped by the model’s win chance for the team it picked. If the chances are honest,

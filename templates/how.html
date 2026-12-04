@@ -15,6 +15,7 @@
 {% set xg = s.xg if s else none %}
 {% set win = s.winprob if s else none %}
 {% set ft = s.forward_test if s else none %}
+{% set checks = s.checks if s and s.checks and s.checks.dbt_tests else none %}
 
 <header class="page-head">
   <div class="container">
@@ -36,8 +37,8 @@
       <li><h3>Collect every game</h3><p>Every shot, goal and penalty from the NHL’s own play-by-play feed:
         {{ d.games | thousands }} games and {{ d.shot_attempts | thousands }} shots over {{ d.seasons }} seasons, stored
         exactly as received.</p></li>
-      <li><h3>Check the data</h3><p>{{ s.quality | length }} automated checks and 37 data tests run every day.
-        If something looks wrong, the pipeline stops and alerts instead of publishing bad numbers.</p></li>
+      <li><h3>Check the data</h3><p>{% if checks %}Data validated through {{ checks.total }} automated checks daily.
+        {%- else %}Data validated by automated checks daily.{% endif %}</p></li>
       <li><h3>Learn what makes a shot dangerous</h3><p>An expected-goals model rates every shot by where it came from,
         the angle, the shot type and the game situation.{% if xg %} On a season it never saw, it predicts goals
         {{ xg.improvement_pct }}% better than giving every shot the league-average chance.{% endif %}</p></li>
@@ -79,8 +80,8 @@
         <li><strong>Ingest</strong><span>NHL API, rate-limited, validated</span></li>
         <li><strong>Lake</strong><span>raw JSON, never edited</span></li>
         <li><strong>Warehouse</strong><span>DuckDB, idempotent loads</span></li>
-        <li><strong>dbt</strong><span>staging → marts, 37 tests</span></li>
-        <li><strong>Quality</strong><span>{{ s.quality | length }} checks, alerts</span></li>
+        <li><strong>dbt</strong><span>staging → marts{% if checks %}, {{ checks.dbt_tests }} tests{% endif %}</span></li>
+        <li><strong>Quality</strong><span>{% if checks %}{{ checks.quality }} checks{% else %}automated checks{% endif %}</span></li>
         <li><strong>Models</strong><span>xG + win probability</span></li>
         <li><strong>App</strong><span>locked before puck drop</span></li>
       </ol>
@@ -122,8 +123,9 @@
           <p><strong>Flow:</strong> a rate-limited, schema-validated client lands raw JSON in a lake (local or
             S3-compatible) under deterministic keys. DuckDB loads it idempotently by file fingerprint. dbt builds staging,
             intermediate and mart layers, including an incremental shot-feature mart and player identity resolution.</p>
-          <p><strong>Quality:</strong> {{ s.quality | length }} checks on every run (freshness, duplicates, empty games,
-            schema drift, missing coordinates) plus 37 dbt tests. A failure stops the run and alerts.</p>
+          <p><strong>Quality:</strong> checks on every run for freshness, duplicates, empty games, schema drift and
+            missing coordinates{% if checks %} ({{ checks.quality }} checks, plus {{ checks.dbt_tests }} dbt tests){% endif %}.
+            A failed check stops the run before anything is published.</p>
         </div>
       </details>
       <details class="deep">

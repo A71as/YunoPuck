@@ -254,6 +254,13 @@ Only skills installed on this Claude instance (checked 2026-12-02). The old name
 - Evidence: `.venv\Scripts\python.exe -m pytest test_suite.py test_accuracy.py -q -p no:warnings` → `38 passed in 4.89s`.
 - Metrics: baseline tests = 38 collected (37 in `test_suite.py`, 1 in `test_accuracy.py`), all passing after the fix. Bare `pytest`: `38 passed, 9 warnings in 4.78s`. Caveat found in the plan audit: the `test_accuracy.py` test cannot fail (see T0.2a), so the honest count is 37 real tests until T0.2a lands.
 
+### 2026-12-04 · Site review, part 1: copy fixes and the "0 automated checks" bug (done)
+
+User's site review (6 parts; order chosen: copy first, then Tonight explanations, team view, Record charts, How it works, Trade Block). Cap data: hand-kept contracts CSV. Impact metrics: both on-ice xG +/- per 60 and MoneyPuck Game Score, each labeled.
+- Bug: How it works said "0 automated checks". It counted rows of the latest `marts.dq_results` run, and the server's warehouse had none when the summary was built. The typed-in "37 data tests" was stale too (dbt has 40). Fix, test-first: `quality.CHECK_NAMES` lists the 6 checks (a test keeps it in step with `run_checks`); the summary gets `checks` = those plus the test count from dbt's `manifest.json` (`DBT_TARGET_PATH`). Copy: "Data validated through {total} automated checks daily." (46 today), without the pipeline/alerts wording.
+- Record: "When the model is surer" → "Performance by Confidence Level".
+- Evidence: summary, pages and quality tests `47 passed`.
+
 ### 2026-12-04 · dbt fits the 4 GB server: the loader splits each game's JSON in batches
 
 - Cause, measured on a copy of the full warehouse at 1500MB and 2 threads: anything that pulls a large piece out of every whole payload (~140 KB per game) runs out of memory: unnesting `plays` or `rosterSpots`, copying a list out, even a dozen scalar fields at once. One scalar field or `json_keys` fits.
