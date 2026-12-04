@@ -135,6 +135,7 @@ main { flex: 1; padding-block-end: var(--s8); }
 /* ---- controls --------------------------------------------------------- */
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); margin-block: var(--s5); }
 .controls label { color: var(--muted); font-size: var(--text-sm); }
+.picks-note { margin-block: calc(-1 * var(--s3)) var(--s4); color: var(--muted); font-size: var(--text-sm); }
 .controls input[type="date"] { background-color: var(--surface-2); color: var(--ice); border: 1px solid var(--line-strong);
   border-radius: var(--radius); padding: var(--s2) var(--s3); font: inherit; min-block-size: 44px; }
 .date-badge { font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); letter-spacing: 0.04em;

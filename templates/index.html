@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}YunoPuck · Tonight's NHL picks{% endblock %}
+{% block title %}YunoPuck · NHL Games and Picks{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ asset('css/team.css') }}">{% endblock %}
 {% block content %}
 <div class="container">
@@ -30,7 +30,7 @@
   {% include "_backtest_note.html" %}
 {% else %}
   <section class="record-empty">
-    <h1>Tonight’s NHL picks</h1>
+    <h1>NHL Games and Picks</h1>
     <p class="lede">No graded picks yet. The record starts once the first picked games are final.
       <a href="/how-it-works">How it works</a></p>
   </section>
@@ -51,6 +51,7 @@
         <button class="btn btn-secondary" type="button" id="refreshBtn">Refresh</button>
       </div>
     </div>
+    <p class="picks-note">Picks and percentages are subject to change until puck drop.</p>
 
     <div class="loading" id="loading" role="status">
       <div class="spinner" aria-hidden="true"></div>

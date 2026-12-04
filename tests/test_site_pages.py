@@ -293,3 +293,9 @@ def test_trade_block_is_a_work_in_progress_notice_by_default(client, monkeypatch
         assert promise in html.lower(), promise
     assert 'class="tb-' not in html                                  # none of the unfinished page's markup
     assert 'href="/trade-block"' in html                             # still in the nav
+
+
+def test_games_page_says_picks_can_change_until_puck_drop(client):
+    html = client.get("/").text
+    assert "<title>YunoPuck · NHL Games and Picks</title>" in html
+    assert "Picks and percentages are subject to change until puck drop." in html

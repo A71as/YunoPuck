@@ -123,9 +123,11 @@ def _graded(app_db, day, home_prob, winner, note=""):
     s.close()
 
 
-def test_nav_is_tonight_record_how_it_works(client):
+def test_nav_is_games_record_how_it_works(client):
+    """The first page was "Tonight" until the user renamed it "Games" (2026-12-04)."""
     html = client.get("/").text
-    for href, label in (("/", "Tonight"), ("/record", "Record"), ("/how-it-works", "How it works")):
+    assert ">Tonight</a>" not in html
+    for href, label in (("/", "Games"), ("/record", "Record"), ("/how-it-works", "How it works")):
         assert f'href="{href}"' in html and f">{label}</a>" in html
     assert ">Our Model<" not in html and ">Analytics<" not in html
 
